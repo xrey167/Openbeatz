@@ -164,7 +164,6 @@ describe("TicketPAY marketing ingestion workflow", () => {
         externalId: "product-42",
         data: {
           name: "Weekend Ticket",
-          productType: undefined,
           listedAmountCents: 12900
         }
       })

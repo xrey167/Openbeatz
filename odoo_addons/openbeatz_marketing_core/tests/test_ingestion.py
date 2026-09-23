@@ -75,6 +75,36 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
         with self.assertRaises(ValidationError):
             identities.bind("get", "company", "42", "res.partner", second.id)
 
+    def test_organization_mapping_preserves_company_profile_fields_without_verified_matching(self):
+        response = self.ingestion.ingest(
+            {
+                "source": "get",
+                "entityType": "organization",
+                "externalId": "company-42",
+                "occurredAt": "2026-09-23 12:00:00",
+                "correlationId": "company-42",
+                "versionOrHash": "company-42-v1",
+                "data": {
+                    "name": "OpenBeatz GmbH",
+                    "email": "office@example.test",
+                    "emailVerified": False,
+                    "street": "Beispielstraße 1",
+                    "zip": "10115",
+                    "city": "Berlin",
+                    "vat": "DE123456789",
+                    "countryCode": "DE",
+                },
+            }
+        )
+        partner = self.env["res.partner"].browse(response["targetId"])
+        self.assertEqual(response["outcome"], "accepted")
+        self.assertEqual(partner.company_type, "company")
+        self.assertEqual(partner.street, "Beispielstraße 1")
+        self.assertEqual(partner.zip, "10115")
+        self.assertEqual(partner.city, "Berlin")
+        self.assertEqual(partner.vat, "DE123456789")
+        self.assertEqual(partner.country_id.code, "DE")
+
     def test_mapping_failure_after_savepoint_records_a_terminal_run_and_dlq(self):
         failed_event = {**self.event, "externalId": "constraint-failure-42", "correlationId": "constraint-failure-42"}
         with patch.object(

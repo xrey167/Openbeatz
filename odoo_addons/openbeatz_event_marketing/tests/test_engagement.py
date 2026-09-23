@@ -74,6 +74,27 @@ class TestOpenBeatzEventEngagement(SavepointCase):
             "OpenBeatz 2026",
         )
 
+    def test_product_definition_is_projected_with_an_external_identity(self):
+        product = {
+            "source": "ticketpay",
+            "entityType": "product",
+            "externalId": "ticket-2026",
+            "occurredAt": "2026-09-23 12:00:00",
+            "correlationId": "ticket-2026",
+            "versionOrHash": "ticket-2026-v1",
+            "data": {"name": "Weekend Ticket", "barcode": "1234567890123"},
+        }
+        accepted = self.ingestion.ingest(product)
+        replay = self.ingestion.ingest(product)
+
+        self.assertEqual(accepted["outcome"], "accepted")
+        self.assertEqual(accepted["targetModel"], "product.product")
+        self.assertEqual(replay["outcome"], "idempotentReplay")
+        self.assertEqual(
+            self.env["product.product"].browse(accepted["targetId"]).barcode,
+            "1234567890123",
+        )
+
     def test_order_without_a_customer_id_replays_after_steward_review(self):
         partner = self.env["res.partner"].create({"name": "Reviewed Ticket Buyer"})
         order = {

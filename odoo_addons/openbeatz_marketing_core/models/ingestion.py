@@ -75,15 +75,28 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         partner = candidates[:1]
         if not partner:
             company_type = "company" if event["entityType"] == "organization" else "person"
-            partner = self.env["res.partner"].create(
-                {
-                    "name": data.get("name") or data.get("email") or event["externalId"],
-                    "email": data.get("email") or False,
-                    "phone": data.get("phone") or False,
-                    "mobile": data.get("mobile") or False,
-                    "company_type": company_type,
-                }
-            )
+            partner_values = {
+                "name": data.get("name") or data.get("email") or event["externalId"],
+                "email": data.get("email") or False,
+                "phone": data.get("phone") or False,
+                "mobile": data.get("mobile") or False,
+                "company_type": company_type,
+            }
+            if company_type == "company":
+                partner_values.update(
+                    {
+                        "street": data.get("street") or False,
+                        "zip": data.get("zip") or False,
+                        "city": data.get("city") or False,
+                        "vat": data.get("vat") or False,
+                    }
+                )
+                country_code = str(data.get("countryCode") or "").strip().upper()
+                if country_code:
+                    country = self.env["res.country"].search([("code", "=", country_code)], limit=1)
+                    if country:
+                        partner_values["country_id"] = country.id
+            partner = self.env["res.partner"].create(partner_values)
         self.env["openbeatz.marketing.external.identity"].bind(
             event["source"],
             event["entityType"],

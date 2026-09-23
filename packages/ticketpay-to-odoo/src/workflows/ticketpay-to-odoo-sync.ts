@@ -3,7 +3,7 @@ import type {
   MarketingIngestionPort,
   MarketingIngestionResponse
 } from "@openbeatz/marketing-ingestion";
-import type { TicketpayOrder } from "@openbeatz/ticketpay-client";
+import type { TicketpayEvent, TicketpayOrder, TicketpayProduct, TicketpayRecord } from "@openbeatz/ticketpay-client";
 
 export interface TicketPayToOdooDependencies {
   readonly audit: AuditSink;
@@ -36,12 +36,10 @@ const addResults = (left: SyncResult, right: SyncResult): SyncResult => ({
   skipped: left.skipped + right.skipped
 });
 
-const occurredAtFor = (order: TicketpayOrder): string => {
-  const occurredAt = order.updated_iso ?? order.created_iso;
+const occurredAtFor = (record: TicketpayRecord, entityName: string): string => {
+  const occurredAt = record.updated_iso ?? record.created_iso;
   if (!occurredAt)
-    throw new TypeError(
-      "TicketPAY order requires updated_iso or created_iso for marketing ingestion"
-    );
+    throw new TypeError(`TicketPAY ${entityName} requires updated_iso or created_iso for marketing ingestion`);
   return occurredAt;
 };
 
@@ -69,7 +67,7 @@ export class TicketPayToOdooSync {
       subjectId: orderId
     });
     try {
-      const occurredAt = occurredAtFor(order);
+      const occurredAt = occurredAtFor(order, "order");
       const versionOrHash = `ticketpay:order:${orderId}:${occurredAt}:${order.status ?? ""}`;
       let result: SyncResult = { created: 0, updated: 0, skipped: 0 };
       const customerId = order.sso_user_id?.trim();
@@ -143,6 +141,105 @@ export class TicketPayToOdooSync {
         outcome: "failed",
         subjectType: "order",
         subjectId: orderId
+      });
+      throw error;
+    }
+  }
+
+  public async syncEvent(event: TicketpayEvent, correlationId: string): Promise<SyncResult> {
+    const eventId = String(event.id);
+    await this.dependencies.audit.record({
+      occurredAt: new Date().toISOString(),
+      correlationId,
+      action: "ticketpay.event.sync",
+      outcome: "started",
+      subjectType: "event",
+      subjectId: eventId
+    });
+    try {
+      if (!event.start_time || !event.end_time) {
+        throw new TypeError("TicketPAY event requires start_time and end_time for an Odoo event projection");
+      }
+      const occurredAt = occurredAtFor(event, "event");
+      const response = await this.dependencies.marketingIngestion.ingest({
+        source: "ticketpay",
+        entityType: "event",
+        externalId: eventId,
+        occurredAt,
+        correlationId,
+        versionOrHash: `ticketpay:event:${eventId}:${occurredAt}`,
+        data: {
+          name: event.name_de ?? event.name_en ?? `TicketPAY event ${eventId}`,
+          startsAt: event.start_time,
+          endsAt: event.end_time
+        }
+      });
+      const result = resultFor(response);
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "ticketpay.event.sync",
+        outcome: "succeeded",
+        subjectType: "event",
+        subjectId: eventId
+      });
+      return result;
+    } catch (error) {
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "ticketpay.event.sync",
+        outcome: "failed",
+        subjectType: "event",
+        subjectId: eventId
+      });
+      throw error;
+    }
+  }
+
+  public async syncProduct(product: TicketpayProduct, correlationId: string): Promise<SyncResult> {
+    const productId = String(product.id);
+    await this.dependencies.audit.record({
+      occurredAt: new Date().toISOString(),
+      correlationId,
+      action: "ticketpay.product.sync",
+      outcome: "started",
+      subjectType: "product",
+      subjectId: productId
+    });
+    try {
+      const occurredAt = occurredAtFor(product, "product");
+      const response = await this.dependencies.marketingIngestion.ingest({
+        source: "ticketpay",
+        entityType: "product",
+        externalId: productId,
+        occurredAt,
+        correlationId,
+        versionOrHash: `ticketpay:product:${productId}:${occurredAt}`,
+        data: {
+          name: product.name_de ?? product.name_en ?? `TicketPAY product ${productId}`,
+          ...(product.type ? { productType: product.type } : {}),
+          ...(product.amount_cents === undefined ? {} : { listedAmountCents: product.amount_cents })
+        }
+      });
+      const result = resultFor(response);
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "ticketpay.product.sync",
+        outcome: "succeeded",
+        subjectType: "product",
+        subjectId: productId
+      });
+      return result;
+    } catch (error) {
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "ticketpay.product.sync",
+        outcome: "failed",
+        subjectType: "product",
+        subjectId: productId
       });
       throw error;
     }

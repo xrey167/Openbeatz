@@ -12,6 +12,8 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         data = event["data"]
         if event["entityType"] == "event":
             return self._ingest_event_definition(event, run)
+        if event["entityType"] == "product":
+            return self._ingest_product_definition(event, run)
         engagement_type = data.get("engagementType")
         if engagement_type not in {
             "purchase",
@@ -89,6 +91,27 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             event["versionOrHash"],
         )
         return self._complete(run, "accepted", "event.event", event_record.id)
+
+    @api.model
+    def _ingest_product_definition(self, event, run):
+        data = event["data"]
+        name = str(data.get("name") or "").strip()
+        if not name:
+            return self._reject(run, _("Product definitions require a name."))
+        template = self.env["product.template"].create({"name": name})
+        product = template.product_variant_id
+        barcode = str(data.get("barcode") or "").strip()
+        if barcode:
+            product.write({"barcode": barcode})
+        self.env["openbeatz.marketing.external.identity"].bind(
+            event["source"],
+            event["entityType"],
+            event["externalId"],
+            "product.product",
+            product.id,
+            event["versionOrHash"],
+        )
+        return self._complete(run, "accepted", "product.product", product.id)
 
     @api.model
     def _resolve_partner_reference(self, reference):

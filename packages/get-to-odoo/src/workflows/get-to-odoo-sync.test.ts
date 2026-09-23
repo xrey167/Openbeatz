@@ -108,12 +108,7 @@ describe("GET marketing ingestion workflow", () => {
         data: {
           name: "OpenBeatz Veranstaltungs GmbH",
           email: "office@example.test",
-          emailVerified: false,
-          street: undefined,
-          zip: undefined,
-          city: undefined,
-          vat: undefined,
-          countryCode: undefined
+          emailVerified: false
         }
       })
     ]);

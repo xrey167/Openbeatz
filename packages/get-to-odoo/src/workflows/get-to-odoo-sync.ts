@@ -1,5 +1,5 @@
 import { isAuditSink, type AuditSink, type SyncResult } from "@openbeatz/integration-core";
-import type { GetProject } from "@openbeatz/get-client";
+import type { GetCompany, GetProduct, GetProject } from "@openbeatz/get-client";
 import type {
   MarketingIngestionPort,
   MarketingIngestionResponse
@@ -81,6 +81,103 @@ export class GetToOdooSync {
         outcome: "failed",
         subjectType: "project",
         subjectId: project.id
+      });
+      throw error;
+    }
+  }
+
+  public async syncCompany(company: GetCompany, correlationId: string): Promise<SyncResult> {
+    await this.dependencies.audit.record({
+      occurredAt: new Date().toISOString(),
+      correlationId,
+      action: "get.company.sync",
+      outcome: "started",
+      subjectType: "company",
+      subjectId: company.id
+    });
+    try {
+      const response = await this.dependencies.marketingIngestion.ingest({
+        source: "get",
+        entityType: "organization",
+        externalId: company.id,
+        occurredAt: company.updateDate,
+        correlationId,
+        versionOrHash: `get:company:${company.id}:${company.updateDate}`,
+        data: {
+          name: company.name ?? `GET company ${company.id}`,
+          emailVerified: false,
+          ...(company.contactEmail ? { email: company.contactEmail } : {}),
+          ...(company.addressStreet ? { street: company.addressStreet } : {}),
+          ...(company.addressPostalCode ? { zip: company.addressPostalCode } : {}),
+          ...(company.addressCity ? { city: company.addressCity } : {}),
+          ...(company.vatId ? { vat: company.vatId } : {}),
+          ...(company.addressCountryIso ? { countryCode: company.addressCountryIso } : {})
+        }
+      });
+      const result = resultFor(response);
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "get.company.sync",
+        outcome: "succeeded",
+        subjectType: "company",
+        subjectId: company.id
+      });
+      return result;
+    } catch (error) {
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "get.company.sync",
+        outcome: "failed",
+        subjectType: "company",
+        subjectId: company.id
+      });
+      throw error;
+    }
+  }
+
+  public async syncProduct(product: GetProduct, correlationId: string): Promise<SyncResult> {
+    await this.dependencies.audit.record({
+      occurredAt: new Date().toISOString(),
+      correlationId,
+      action: "get.product.sync",
+      outcome: "started",
+      subjectType: "product",
+      subjectId: product.id
+    });
+    try {
+      const response = await this.dependencies.marketingIngestion.ingest({
+        source: "get",
+        entityType: "product",
+        externalId: product.id,
+        occurredAt: product.updateDate,
+        correlationId,
+        versionOrHash: `get:product:${product.id}:${product.updateDate}`,
+        data: {
+          name: product.name ?? `GET product ${product.id}`,
+          productType: product.type,
+          ...(product.ean ? { barcode: product.ean } : {})
+        }
+      });
+      const result = resultFor(response);
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "get.product.sync",
+        outcome: "succeeded",
+        subjectType: "product",
+        subjectId: product.id
+      });
+      return result;
+    } catch (error) {
+      await this.dependencies.audit.record({
+        occurredAt: new Date().toISOString(),
+        correlationId,
+        action: "get.product.sync",
+        outcome: "failed",
+        subjectType: "product",
+        subjectId: product.id
       });
       throw error;
     }
