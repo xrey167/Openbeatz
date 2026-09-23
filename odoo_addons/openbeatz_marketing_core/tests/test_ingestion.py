@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import json
+import time
 from unittest.mock import patch
 
 from odoo import fields
@@ -21,6 +25,33 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             "versionOrHash": "sha256:test-42",
             "payloadReference": "vault://ticketpay/customer-42",
             "data": {"name": "Test Contact", "email": "contact@example.test"},
+        }
+
+    def _signed_delivery_request(self, secret, event):
+        raw_body = json.dumps({"event": event}, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        timestamp = str(int(time.time()))
+        signature = "sha256=" + hmac.new(
+            secret.encode("utf-8"), timestamp.encode("ascii") + b"." + raw_body, hashlib.sha256
+        ).hexdigest()
+        return timestamp, signature, raw_body
+
+    def _delivery_event(self, external_id, event_type="hard_bounce"):
+        return {
+            "externalId": external_id,
+            "occurredAt": "2026-09-24 12:00:00",
+            "correlationId": "correlation-%s" % external_id,
+            "versionOrHash": "sha256:%s" % external_id,
+            "payloadReference": "vault://esp/events/%s" % external_id,
+            "data": {
+                "channel": "email",
+                "eventType": event_type,
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "customer-42",
+                },
+                "messageReference": "message-%s" % external_id,
+            },
         }
 
     def test_same_external_event_is_idempotent(self):
@@ -399,3 +430,104 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
                 partner.id, "email", "newsletter"
             )
         )
+
+    def test_signed_delivery_webhook_is_idempotent_and_creates_hard_bounce_suppression(self):
+        contact = self.ingestion.ingest(self.event)
+        secret = "unit-test-webhook-secret"
+        self.env["ir.config_parameter"].sudo().set_param(
+            "openbeatz_marketing.delivery_webhook_secret.test-esp", secret
+        )
+        self.env["openbeatz.marketing.delivery.provider"].create(
+            {"name": "Test ESP", "code": "test-esp", "rate_limit_per_minute": 10}
+        )
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-bounce-42")
+        )
+        webhook = self.env["openbeatz.marketing.delivery.webhook"]
+        accepted = webhook.process("test-esp", timestamp, signature, raw_body)
+        replay = webhook.process("test-esp", timestamp, signature, raw_body)
+
+        self.assertEqual(contact["outcome"], "accepted")
+        self.assertEqual(accepted["outcome"], "accepted")
+        self.assertEqual(replay["outcome"], "idempotentReplay")
+        self.assertEqual(
+            self.env["openbeatz.marketing.delivery.webhook.receipt"].search_count([]), 1
+        )
+        self.assertEqual(
+            self.env["openbeatz.marketing.suppression"].search_count(
+                [("partner_id", "=", contact["targetId"]), ("channel", "=", "email")]
+            ),
+            1,
+        )
+
+    def test_delivery_webhook_rejects_a_tampered_signature_before_any_business_write(self):
+        secret = "unit-test-tampered-signature-secret"
+        self.env["ir.config_parameter"].sudo().set_param(
+            "openbeatz_marketing.delivery_webhook_secret.secure-esp", secret
+        )
+        self.env["openbeatz.marketing.delivery.provider"].create(
+            {"name": "Secure ESP", "code": "secure-esp"}
+        )
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-invalid-signature-42")
+        )
+
+        result = self.env["openbeatz.marketing.delivery.webhook"].process(
+            "secure-esp", timestamp, signature + "tampered", raw_body
+        )
+
+        self.assertEqual(result["errorCode"], "invalid_signature")
+        self.assertFalse(self.env["openbeatz.marketing.delivery.event"].search_count([]))
+        self.assertFalse(self.env["openbeatz.marketing.delivery.webhook.receipt"].search_count([]))
+
+    def test_delivery_webhook_rate_limit_and_provider_timeout_are_visible_as_alerts(self):
+        self.ingestion.ingest(self.event)
+        secret = "unit-test-alert-secret"
+        self.env["ir.config_parameter"].sudo().set_param(
+            "openbeatz_marketing.delivery_webhook_secret.alert-esp", secret
+        )
+        provider = self.env["openbeatz.marketing.delivery.provider"].create(
+            {
+                "name": "Alert ESP",
+                "code": "alert-esp",
+                "rate_limit_per_minute": 10,
+                "timeout_alert_threshold": 1,
+            }
+        )
+        webhook = self.env["openbeatz.marketing.delivery.webhook"]
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-timeout-42", "provider_timeout")
+        )
+        accepted = webhook.process("alert-esp", timestamp, signature, raw_body)
+        self.assertEqual(accepted["outcome"], "accepted")
+        timeout_alert = self.env["openbeatz.marketing.delivery.alert"].search(
+            [("provider_id", "=", provider.id), ("alert_type", "=", "provider_timeout")]
+        )
+        self.assertEqual(timeout_alert.state, "open")
+
+        provider.write({"rate_limit_per_minute": 1})
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-rate-limited-42", "delivered")
+        )
+        limited = webhook.process("alert-esp", timestamp, signature, raw_body)
+        self.assertEqual(limited["errorCode"], "rate_limited")
+        self.assertTrue(
+            self.env["openbeatz.marketing.delivery.alert"].search_count(
+                [("provider_id", "=", provider.id), ("alert_type", "=", "rate_limit")]
+            )
+        )
+        operations_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_operations"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        operations_user = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Marketing Operations",
+                "login": "operations-delivery-alert@example.test",
+                "groups_id": [(6, 0, [internal_user_group.id, operations_group.id])],
+            }
+        )
+        timeout_alert.with_user(operations_user).action_acknowledge()
+        self.assertEqual(timeout_alert.state, "acknowledged")
+        with self.assertRaises(AccessError):
+            timeout_alert.with_user(operations_user).write({"observed_count": 0})

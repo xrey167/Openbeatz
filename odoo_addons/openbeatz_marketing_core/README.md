@@ -5,3 +5,51 @@ Install this addon before `openbeatz_event_marketing`. It owns canonical profile
 The authenticated JSON-RPC endpoint is `/openbeatz/marketing/ingest` and accepts `{ "event": { ... } }` in its `params` object. Authenticate the integration user with an Odoo API key using `Authorization: bearer <key>`; that user requires the **OpenBeatz / Marketing Integrator** group. The request contract is deliberately versioned by `versionOrHash` and contains `source`, `entityType`, `externalId`, `occurredAt`, `correlationId`, `payloadReference` and `data`.
 
 No raw payload is persisted by this addon. Store any source blob in the controlled integration service and send only its protected reference.
+
+## Delivery-provider webhooks
+
+The provider-neutral ingress endpoint is:
+
+```text
+POST /openbeatz/marketing/delivery/webhook/<provider-code>
+```
+
+A Marketing Manager creates an active **Delivery Provider** record. A system
+administrator sets its secret outside the business record, as the system parameter
+`openbeatz_marketing.delivery_webhook_secret.<provider-code>`. Missing secrets,
+unknown/inactive providers, invalid signatures, old timestamps and rate-limit
+violations fail closed.
+
+An ESP-specific adapter must send UTF-8 JSON in this envelope; the adapter must
+not send a trusted `source` or `entityType`, because Odoo fixes these to the
+configured provider code and `delivery`:
+
+```json
+{
+  "event": {
+    "externalId": "esp-event-123",
+    "occurredAt": "2026-09-24 12:00:00",
+    "correlationId": "transport-correlation-123",
+    "versionOrHash": "sha256:original-event",
+    "payloadReference": "vault://esp/events/123",
+    "data": {
+      "channel": "email",
+      "eventType": "hard_bounce",
+      "partnerIdentity": {
+        "source": "ticketpay",
+        "entityType": "contact",
+        "externalId": "customer-42"
+      },
+      "messageReference": "provider-message-id"
+    }
+  }
+}
+```
+
+The adapter signs the raw request body with `HMAC-SHA256(secret,
+"<unix-epoch-seconds>.<raw-body>")` and sends the headers
+`X-OpenBeatz-Timestamp` and `X-OpenBeatz-Signature: sha256=<hex>`. Odoo stores
+only the body hash, processing receipt and canonical Sync Run; provider payloads
+remain in the protected external vault. A duplicate signed body is an idempotent
+replay. Provider timeout bursts and rate-limit denials create visible Delivery
+Alerts for Marketing Operations.

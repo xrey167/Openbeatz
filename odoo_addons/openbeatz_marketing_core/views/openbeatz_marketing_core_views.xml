@@ -38,6 +38,41 @@
             <list><field name="occurred_at"/><field name="channel"/><field name="event_type"/><field name="partner_id"/><field name="source"/><field name="message_reference"/></list>
         </field>
     </record>
+    <record id="view_openbeatz_delivery_provider_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.provider.tree</field>
+        <field name="model">openbeatz.marketing.delivery.provider</field>
+        <field name="arch" type="xml">
+            <list><field name="name"/><field name="code"/><field name="active"/><field name="rate_limit_per_minute"/><field name="signature_max_age_seconds"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_provider_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.provider.form</field>
+        <field name="model">openbeatz.marketing.delivery.provider</field>
+        <field name="arch" type="xml">
+            <form><sheet><group><field name="name"/><field name="code"/><field name="active"/></group><group string="Safety limits"><field name="rate_limit_per_minute"/><field name="signature_max_age_seconds"/><field name="timeout_alert_threshold"/><field name="timeout_alert_window_minutes"/></group><div class="alert alert-info" role="alert">The webhook secret is stored as the system parameter <code>openbeatz_marketing.delivery_webhook_secret.&amp;lt;provider-code&amp;gt;</code> and is never displayed here.</div></sheet></form>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_receipt_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.webhook.receipt.tree</field>
+        <field name="model">openbeatz.marketing.delivery.webhook.receipt</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0"><field name="received_at"/><field name="provider_id"/><field name="external_id"/><field name="outcome"/><field name="run_id"/><field name="error_code"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_alert_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.alert.tree</field>
+        <field name="model">openbeatz.marketing.delivery.alert</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0"><field name="state"/><field name="alert_type"/><field name="provider_id"/><field name="observed_count"/><field name="threshold"/><field name="last_seen_at"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_alert_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.alert.form</field>
+        <field name="model">openbeatz.marketing.delivery.alert</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0"><header><button name="action_acknowledge" type="object" string="Acknowledge" class="btn-primary" invisible="state != 'open'"/></header><sheet><group><field name="state" readonly="1"/><field name="alert_type" readonly="1"/><field name="provider_id" readonly="1"/><field name="observed_count" readonly="1"/><field name="threshold" readonly="1"/><field name="detected_at" readonly="1"/><field name="last_seen_at" readonly="1"/><field name="acknowledged_at" readonly="1"/><field name="acknowledged_by" readonly="1"/></group></sheet></form>
+        </field>
+    </record>
     <record id="view_openbeatz_replay_request_tree" model="ir.ui.view">
         <field name="name">openbeatz.marketing.replay.request.tree</field>
         <field name="model">openbeatz.marketing.replay.request</field>
@@ -60,6 +95,15 @@
     <record id="action_openbeatz_delivery_event" model="ir.actions.act_window">
         <field name="name">Delivery Events</field><field name="res_model">openbeatz.marketing.delivery.event</field><field name="view_mode">list</field>
     </record>
+    <record id="action_openbeatz_delivery_provider" model="ir.actions.act_window">
+        <field name="name">Delivery Providers</field><field name="res_model">openbeatz.marketing.delivery.provider</field><field name="view_mode">list,form</field>
+    </record>
+    <record id="action_openbeatz_delivery_receipt" model="ir.actions.act_window">
+        <field name="name">Webhook Receipts</field><field name="res_model">openbeatz.marketing.delivery.webhook.receipt</field><field name="view_mode">list</field>
+    </record>
+    <record id="action_openbeatz_delivery_alert" model="ir.actions.act_window">
+        <field name="name">Delivery Alerts</field><field name="res_model">openbeatz.marketing.delivery.alert</field><field name="view_mode">list,form</field><field name="domain">[('state','=','open')]</field>
+    </record>
     <record id="action_openbeatz_replay_request" model="ir.actions.act_window">
         <field name="name">Source Replays</field><field name="res_model">openbeatz.marketing.replay.request</field><field name="view_mode">list</field><field name="domain">[('state','!=','processed')]</field>
     </record>
@@ -69,5 +113,8 @@
     <menuitem id="menu_openbeatz_sync_run" name="Sync Runs" parent="menu_openbeatz_marketing_root" action="action_openbeatz_sync_run" sequence="30"/>
     <menuitem id="menu_openbeatz_dead_letter" name="Dead Letters" parent="menu_openbeatz_marketing_root" action="action_openbeatz_dead_letter" sequence="40"/>
     <menuitem id="menu_openbeatz_delivery_event" name="Delivery Events" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_event" sequence="50"/>
+    <menuitem id="menu_openbeatz_delivery_provider" name="Delivery Providers" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_provider" sequence="51" groups="group_openbeatz_marketing_manager"/>
+    <menuitem id="menu_openbeatz_delivery_receipt" name="Webhook Receipts" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_receipt" sequence="52" groups="group_openbeatz_marketing_manager,group_openbeatz_marketing_operations"/>
+    <menuitem id="menu_openbeatz_delivery_alert" name="Delivery Alerts" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_alert" sequence="53" groups="group_openbeatz_marketing_manager,group_openbeatz_marketing_operations"/>
     <menuitem id="menu_openbeatz_replay_request" name="Source Replays" parent="menu_openbeatz_marketing_root" action="action_openbeatz_replay_request" sequence="55" groups="group_openbeatz_marketing_data_steward,group_openbeatz_marketing_operations"/>
 </odoo>
