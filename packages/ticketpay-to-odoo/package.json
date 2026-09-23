@@ -1,0 +1,31 @@
+{
+  "name": "@openbeatz/ticketpay-to-odoo",
+  "version": "0.1.0",
+  "description": "TicketPAY-to-Odoo synchronisation workflows.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/odoo-client": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^"
+  }
+}

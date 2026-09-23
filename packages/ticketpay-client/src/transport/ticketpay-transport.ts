@@ -1,0 +1,196 @@
+import { IntegrationError, type QueryValue } from "@openbeatz/integration-core";
+import type { z } from "zod";
+
+export const TICKETPAY_API_BASE_URL = "https://tnapi.ticketpay.de";
+
+export interface TicketpayFetchResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
+  json(): Promise<unknown>;
+}
+
+export interface TicketpayFetchInit {
+  readonly method: "GET";
+  readonly headers: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+}
+
+export type TicketpayFetch = (
+  url: string,
+  init: TicketpayFetchInit
+) => Promise<TicketpayFetchResponse>;
+
+export interface TicketpayRetryOptions {
+  readonly maxAttempts?: number;
+  readonly baseDelayMs?: number;
+  readonly maxDelayMs?: number;
+}
+
+export interface TicketpayTransportOptions {
+  readonly apiKey: string;
+  readonly baseUrl?: string;
+  readonly fetch?: TicketpayFetch;
+  readonly timeoutMs?: number;
+  readonly retry?: TicketpayRetryOptions;
+}
+
+export class TicketpayApiError extends IntegrationError {
+  public constructor(
+    message: string,
+    public readonly status: number,
+    retryable: boolean,
+    public readonly retryAfterMs?: number,
+    cause?: unknown
+  ) {
+    super(message, "TICKETPAY_API_ERROR", retryable, cause);
+    this.name = "TicketpayApiError";
+  }
+}
+
+export class TicketpayResponseValidationError extends IntegrationError {
+  public constructor(cause: unknown) {
+    super(
+      "TicketPAY response failed contract validation",
+      "TICKETPAY_VALIDATION_ERROR",
+      false,
+      cause
+    );
+    this.name = "TicketpayResponseValidationError";
+  }
+}
+
+interface ResolvedRetryOptions {
+  readonly maxAttempts: number;
+  readonly baseDelayMs: number;
+  readonly maxDelayMs: number;
+}
+
+const delay = async (durationMs: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, durationMs));
+
+const parseRetryAfter = (value: string | null | undefined): number | undefined => {
+  if (value === null || value === undefined) return undefined;
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined;
+};
+
+export class TicketpayTransport {
+  private readonly baseUrl: string;
+  private readonly fetchImplementation: TicketpayFetch;
+  private readonly apiKey: string;
+  private readonly timeoutMs: number;
+  private readonly retry: ResolvedRetryOptions;
+
+  public constructor(options: TicketpayTransportOptions) {
+    if (options.apiKey.trim().length === 0) {
+      throw new TicketpayApiError("A TicketPAY API key is required", 0, false);
+    }
+    this.baseUrl = (options.baseUrl ?? TICKETPAY_API_BASE_URL).replace(/\/$/, "");
+    const nativeFetch = globalThis.fetch as unknown as TicketpayFetch | undefined;
+    const fetchImplementation = options.fetch ?? nativeFetch;
+    if (fetchImplementation === undefined) {
+      throw new TicketpayApiError(
+        "A Fetch implementation must be provided in this runtime",
+        0,
+        false
+      );
+    }
+    this.fetchImplementation = fetchImplementation;
+    this.apiKey = options.apiKey;
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.retry = {
+      maxAttempts: options.retry?.maxAttempts ?? 4,
+      baseDelayMs: options.retry?.baseDelayMs ?? 250,
+      maxDelayMs: options.retry?.maxDelayMs ?? 4_000
+    };
+    if (this.retry.maxAttempts < 1 || this.retry.baseDelayMs < 0 || this.retry.maxDelayMs < 0) {
+      throw new TicketpayApiError("Invalid TicketPAY retry configuration", 0, false);
+    }
+  }
+
+  public async request<T>(
+    path: string,
+    query: Readonly<Record<string, QueryValue>>,
+    schema: z.ZodType<T>
+  ): Promise<T> {
+    const search = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) {
+      if (value === undefined) continue;
+      for (const part of Array.isArray(value) ? value : [value]) search.append(name, String(part));
+    }
+    const queryString = search.toString();
+    const url = `${this.baseUrl}${path}${queryString.length === 0 ? "" : `?${queryString}`}`;
+
+    let lastError: TicketpayApiError | undefined;
+    for (let attempt = 1; attempt <= this.retry.maxAttempts; attempt += 1) {
+      try {
+        const response = await this.fetchWithTimeout(url);
+        if (!response.ok) {
+          const retryAfterMs = parseRetryAfter(response.headers?.get("retry-after"));
+          const retryable =
+            response.status === 408 || response.status === 429 || response.status >= 500;
+          throw new TicketpayApiError(
+            `TicketPAY request failed with HTTP ${response.status}`,
+            response.status,
+            retryable,
+            retryAfterMs
+          );
+        }
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch (cause) {
+          throw new TicketpayApiError(
+            "TicketPAY returned invalid JSON",
+            response.status,
+            false,
+            undefined,
+            cause
+          );
+        }
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) throw new TicketpayResponseValidationError(parsed.error);
+        return parsed.data;
+      } catch (error) {
+        if (error instanceof TicketpayResponseValidationError) throw error;
+        lastError =
+          error instanceof TicketpayApiError
+            ? error
+            : new TicketpayApiError("TicketPAY network request failed", 0, true, undefined, error);
+        if (!lastError.retryable || attempt === this.retry.maxAttempts) throw lastError;
+        const exponentialDelay = Math.min(
+          this.retry.baseDelayMs * 2 ** (attempt - 1),
+          this.retry.maxDelayMs
+        );
+        await delay(lastError.retryAfterMs ?? exponentialDelay);
+      }
+    }
+    throw lastError ?? new TicketpayApiError("TicketPAY request failed", 0, false);
+  }
+
+  private async fetchWithTimeout(url: string): Promise<TicketpayFetchResponse> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImplementation(url, {
+        method: "GET",
+        headers: { accept: "application/json", authorization: this.apiKey },
+        signal: controller.signal
+      });
+    } catch (cause) {
+      if (controller.signal.aborted) {
+        throw new TicketpayApiError(
+          `TicketPAY request timed out after ${this.timeoutMs}ms`,
+          0,
+          true,
+          undefined,
+          cause
+        );
+      }
+      throw cause;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}

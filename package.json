@@ -1,0 +1,36 @@
+{
+  "name": "openbeatz",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OpenBeatz integration packages and connectors.",
+  "scripts": {
+    "build": "pnpm -r --if-present run build",
+    "changeset": "changeset",
+    "clean": "pnpm -r --if-present run clean",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "release": "pnpm build && changeset publish",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "version-packages": "changeset version"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@eslint/js": "10.0.1",
+    "eslint": "10.11.0",
+    "prettier": "3.9.9",
+    "prettier-plugin-packagejson": "3.0.2",
+    "tsup": "8.5.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.70.1",
+    "vitest": "5.0.1"
+  },
+  "packageManager": "pnpm@11.19.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=11.0.0"
+  }
+}

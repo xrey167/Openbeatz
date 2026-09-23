@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "paths": {
+      "@openbeatz/integration-core": ["packages/integration-core/src/index.ts"],
+      "@openbeatz/ticketpay-client": ["packages/ticketpay-client/src/index.ts"],
+      "@openbeatz/get-client": ["packages/get-client/src/index.ts"],
+      "@openbeatz/odoo-client": ["packages/odoo-client/src/index.ts"],
+      "@openbeatz/sso-client": ["packages/sso-client/src/index.ts"]
+    },
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  }
+}
