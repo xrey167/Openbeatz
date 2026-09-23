@@ -1,5 +1,6 @@
-import { IntegrationError } from "@openbeatz/integration-core";
+import { IntegrationError, isWithSchema, parseWithSchema } from "@openbeatz/integration-core";
 import type { OdooApiErrorData, OdooId, OdooJsonRpcResponse } from "../models/index.js";
+import { z } from "zod";
 
 export const ODOO_JSON_RPC_PATH = "/jsonrpc";
 export interface OdooFetchResponse {
@@ -18,6 +19,13 @@ export interface OdooRetryPolicy {
   readonly maxAttempts: number;
   readonly baseDelayMs: number;
 }
+export const odooRetryPolicySchema = z.object({
+  maxAttempts: z.number().int().min(1).max(10),
+  baseDelayMs: z.number().int().min(0).max(60_000)
+});
+export const parseOdooRetryPolicy = (input: unknown): OdooRetryPolicy =>
+  parseWithSchema(odooRetryPolicySchema, input, "Odoo retry policy");
+export const isOdooRetryPolicy = isWithSchema<OdooRetryPolicy>(odooRetryPolicySchema);
 export interface OdooClientOptions {
   readonly url: string;
   readonly database: string;
@@ -27,6 +35,19 @@ export interface OdooClientOptions {
   readonly requestTimeoutMs?: number;
   readonly retryPolicy?: OdooRetryPolicy;
 }
+export const isOdooFetch = (input: unknown): input is OdooFetch => typeof input === "function";
+export const odooClientOptionsSchema = z.object({
+  url: z.string().url(),
+  database: z.string().trim().min(1),
+  login: z.string().trim().min(1),
+  credential: z.string().min(1),
+  fetch: z.custom<OdooFetch>(isOdooFetch).optional(),
+  requestTimeoutMs: z.number().finite().positive().optional(),
+  retryPolicy: odooRetryPolicySchema.optional()
+});
+export const parseOdooClientOptions = (input: unknown): OdooClientOptions =>
+  parseWithSchema(odooClientOptionsSchema, input, "Odoo client options") as OdooClientOptions;
+export const isOdooClientOptions = isWithSchema<OdooClientOptions>(odooClientOptionsSchema as z.ZodType<OdooClientOptions>);
 
 export class OdooApiError extends IntegrationError {
   public constructor(
@@ -85,10 +106,12 @@ export class OdooJsonRpcTransport {
   private readonly endpoint: string;
   private readonly fetchImplementation: OdooFetch;
   private readonly retry: OdooRetryPolicy;
+  private readonly options: OdooClientOptions;
   private requestId = 1;
   private uid: OdooId | undefined;
   private authentication: Promise<OdooId> | undefined;
-  public constructor(private readonly options: OdooClientOptions) {
+  public constructor(options: OdooClientOptions) {
+    this.options = parseOdooClientOptions(options);
     if (
       !options.url.trim() ||
       !options.database.trim() ||

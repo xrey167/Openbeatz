@@ -1,4 +1,4 @@
-import type { AuditSink, ExternalIdMappingStore, SyncResult } from "@openbeatz/integration-core";
+import { isAuditSink, isExternalIdMappingStore, type AuditSink, type ExternalIdMappingStore, type SyncResult } from "@openbeatz/integration-core";
 import type { GetProject } from "@openbeatz/get-client";
 import type { OdooPartner } from "@openbeatz/odoo-client";
 
@@ -10,9 +10,15 @@ export interface GetToOdooDependencies {
     existingId?: string
   ) => Promise<OdooPartner>;
 }
+export const isGetToOdooDependencies = (input: unknown): input is GetToOdooDependencies => {
+  const value = input as Partial<GetToOdooDependencies> | null;
+  return typeof value === "object" && value !== null && isExternalIdMappingStore(value.mappings) && isAuditSink(value.audit) && typeof value.upsertPartner === "function";
+};
 
 export class GetToOdooSync {
-  public constructor(private readonly dependencies: GetToOdooDependencies) {}
+  public constructor(private readonly dependencies: GetToOdooDependencies) {
+    if (!isGetToOdooDependencies(dependencies)) throw new TypeError("Invalid GET-to-Odoo dependencies");
+  }
 
   public async syncProject(project: GetProject, correlationId: string): Promise<SyncResult> {
     const mapping = await this.dependencies.mappings.find("get", project.id);

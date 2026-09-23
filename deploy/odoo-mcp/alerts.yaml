@@ -1,0 +1,18 @@
+groups:
+  - name: openbeatz-odoo-mcp
+    rules:
+      - alert: OpenBeatzOdooMcpNotReady
+        expr: openbeatz_odoo_mcp_ready == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Odoo MCP bridge cannot authenticate to Odoo" }
+      - alert: OpenBeatzOdooMcpFailureRateHigh
+        expr: sum(rate(openbeatz_odoo_mcp_failures_total[5m])) / clamp_min(sum(rate(openbeatz_odoo_mcp_requests_total[5m])), 1) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Odoo MCP bridge failure rate is above 5%" }
+      - alert: OpenBeatzOdooMcpAuthorizationFailures
+        expr: increase(openbeatz_odoo_mcp_authorization_failures_total[5m]) > 20
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Odoo MCP bridge is receiving repeated invalid bearer tokens" }

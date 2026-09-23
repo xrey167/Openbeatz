@@ -2,3 +2,4 @@
 export * from "./client/index.js";
 export * from "./models/index.js";
 export * from "./server/index.js";
+export * from "./host/index.js";

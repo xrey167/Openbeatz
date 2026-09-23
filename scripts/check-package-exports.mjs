@@ -4,11 +4,13 @@ import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = ["get-client", "odoo-client", "sso-client", "ticketpay-client"];
-const subpaths = ["api", "models", "transport"];
+const subpaths = ["", "api", "models", "transport"];
 
 for (const packageName of packages) {
   const packageRoot = resolve(root, "packages", packageName);
-  const importNames = subpaths.map((subpath) => `@openbeatz/${packageName}/${subpath}`);
+  const importNames = subpaths.map((subpath) =>
+    subpath.length === 0 ? `@openbeatz/${packageName}` : `@openbeatz/${packageName}/${subpath}`
+  );
   const check = spawnSync(
     process.execPath,
     [
@@ -22,7 +24,9 @@ for (const packageName of packages) {
     process.stderr.write(`${packageName} subpath imports failed\n${check.stderr}`);
     process.exitCode = 1;
   } else {
-    process.stdout.write(`${packageName}: /api, /models and /transport imported successfully\n`);
+    process.stdout.write(
+      `${packageName}: root, /api, /models and /transport imported successfully\n`
+    );
   }
   const commonjsNames = JSON.stringify(importNames);
   const commonjsCheck = spawnSync(
@@ -34,6 +38,6 @@ for (const packageName of packages) {
     process.stderr.write(`${packageName} CommonJS subpath imports failed\n${commonjsCheck.stderr}`);
     process.exitCode = 1;
   } else {
-    process.stdout.write(`${packageName}: CommonJS subpaths imported successfully\n`);
+    process.stdout.write(`${packageName}: CommonJS root and subpaths imported successfully\n`);
   }
 }

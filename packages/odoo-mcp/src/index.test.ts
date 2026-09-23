@@ -4,8 +4,13 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { OdooClient, type OdooFetch } from "@openbeatz/odoo-client";
 import {
   createOdooMcpServer,
+  isBridgeAuthorized,
+  isOdooMcpClientOptions,
+  isOdooToolPolicy,
   OdooMcpClient,
   OdooToolService,
+  parseOdooMcpBridgeConfig,
+  parseOdooMcpClientOptions,
   type McpFetch,
   type OdooToolPolicy
 } from "./index.js";
@@ -27,6 +32,18 @@ const odooResponse = (request: Record<string, unknown>, result: unknown) =>
   });
 
 describe("OdooMcpClient", () => {
+  it("exports matching runtime parser and type guard for client configuration", () => {
+    const options = {
+      url: "https://odoo.example.test",
+      bearerToken: "native-token",
+      database: "openbeatz",
+      requestTimeoutMs: 1_000
+    };
+    expect(isOdooMcpClientOptions(options)).toBe(true);
+    expect(parseOdooMcpClientOptions(options)).toEqual(options);
+    expect(isOdooMcpClientOptions({ url: "not-a-url" })).toBe(false);
+    expect(() => parseOdooMcpClientOptions({ url: "not-a-url" })).toThrow("validation");
+  });
   it("uses Odoo's native MCP endpoint, authentication, database routing, and session", async () => {
     const requests: Array<{
       url: string;
@@ -217,5 +234,37 @@ describe("OdooToolService", () => {
       await client.close();
       await server.close();
     }
+  });
+});
+
+describe("Odoo MCP bridge configuration", () => {
+  const environment = {
+    ODOO_URL: "https://odoo.example.test",
+    ODOO_DATABASE: "openbeatz",
+    ODOO_LOGIN: "integration@example.test",
+    ODOO_CREDENTIAL: "odoo-api-key",
+    ODOO_REQUEST_TIMEOUT_MS: "1000",
+    MCP_GATEWAY_BEARER_TOKEN: "0123456789abcdef0123456789abcdef",
+    ODOO_MCP_POLICY_JSON: '{"models":["res.partner"]}'
+  };
+
+  it("validates bridge environment and supports overlapping gateway-token rotation", () => {
+    const config = parseOdooMcpBridgeConfig({
+      ...environment,
+      MCP_GATEWAY_PREVIOUS_BEARER_TOKEN: "abcdef0123456789abcdef0123456789"
+    });
+    expect(isOdooToolPolicy(config.policy)).toBe(true);
+    expect(isBridgeAuthorized("Bearer 0123456789abcdef0123456789abcdef", config)).toBe(true);
+    expect(isBridgeAuthorized("Bearer abcdef0123456789abcdef0123456789", config)).toBe(true);
+    expect(isBridgeAuthorized("Bearer invalid", config)).toBe(false);
+  });
+
+  it("rejects invalid policy documents before a bridge can start", () => {
+    expect(() =>
+      parseOdooMcpBridgeConfig({
+        ...environment,
+        ODOO_MCP_POLICY_JSON: '{"models":[]}'
+      })
+    ).toThrow("validation");
   });
 });

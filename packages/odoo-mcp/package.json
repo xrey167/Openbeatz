@@ -25,6 +25,11 @@
       "types": "./dist/models/index.d.ts",
       "import": "./dist/models/index.js",
       "require": "./dist/models/index.cjs"
+    },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js",
+      "require": "./dist/host/index.cjs"
     }
   },
   "main": "./dist/index.cjs",
@@ -33,13 +38,17 @@
   "files": [
     "dist"
   ],
+  "bin": {
+    "openbeatz-odoo-mcp": "./dist/bridge.js"
+  },
   "scripts": {
-    "build": "tsup src/index.ts src/client/index.ts src/server/index.ts src/models/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "build": "tsup src/index.ts src/client/index.ts src/server/index.ts src/models/index.ts src/host/index.ts src/bridge.ts --format esm,cjs --dts --clean --sourcemap",
     "clean": "tsup --clean",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.30.1",
+    "@openbeatz/integration-core": "workspace:^",
     "@openbeatz/odoo-client": "workspace:^",
     "zod": "4.6.5"
   }

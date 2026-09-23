@@ -1,22 +1,15 @@
-import type {
-  McpClientInfo,
-  McpFetch,
-  McpFetchInit,
-  McpInitializeResult,
-  McpToolCallResult,
-  McpToolDefinition
+import {
+  parseMcpClientInfo,
+  parseOdooMcpClientOptions,
+  type McpClientInfo,
+  type McpFetch,
+  type McpFetchInit,
+  type McpInitializeResult,
+  type McpToolCallResult,
+  type McpToolDefinition,
+  type OdooMcpClientOptions
 } from "../models/index.js";
-
 export const ODOO_MCP_PATH = "/mcp";
-
-export interface OdooMcpClientOptions {
-  /** Odoo base URL or its full /mcp endpoint URL. */
-  readonly url: string;
-  readonly bearerToken?: string;
-  readonly database?: string;
-  readonly fetch?: McpFetch;
-  readonly requestTimeoutMs?: number;
-}
 
 export class OdooMcpError extends Error {
   public constructor(
@@ -70,17 +63,19 @@ export class OdooMcpClient {
   private readonly endpoint: string;
   private readonly fetchImplementation: McpFetch;
   private readonly timeoutMs: number | undefined;
+  private readonly options: OdooMcpClientOptions;
   private requestId = 1;
   private sessionId: string | undefined;
   private protocolVersion: string | undefined;
 
-  public constructor(private readonly options: OdooMcpClientOptions) {
-    this.endpoint = endpointFor(options.url);
+  public constructor(options: OdooMcpClientOptions) {
+    this.options = parseOdooMcpClientOptions(options);
+    this.endpoint = endpointFor(this.options.url);
     const nativeFetch = (globalThis as unknown as { readonly fetch?: McpFetch }).fetch;
-    if (options.fetch === undefined && nativeFetch === undefined)
+    if (this.options.fetch === undefined && nativeFetch === undefined)
       throw new Error("A Fetch implementation must be provided in this runtime");
-    this.fetchImplementation = options.fetch ?? nativeFetch!;
-    this.timeoutMs = options.requestTimeoutMs;
+    this.fetchImplementation = this.options.fetch ?? nativeFetch!;
+    this.timeoutMs = this.options.requestTimeoutMs;
     if (this.timeoutMs !== undefined && (!Number.isFinite(this.timeoutMs) || this.timeoutMs <= 0))
       throw new Error("requestTimeoutMs must be a positive number");
   }
@@ -89,6 +84,7 @@ export class OdooMcpClient {
     clientInfo: McpClientInfo,
     protocolVersion = "2025-11-25"
   ): Promise<McpInitializeResult> {
+    parseMcpClientInfo(clientInfo);
     const result = asRecord(
       await this.request("initialize", {
         protocolVersion,

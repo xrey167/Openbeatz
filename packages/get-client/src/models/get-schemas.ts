@@ -1,4 +1,4 @@
-import { type Page, type PageRequest } from "@openbeatz/integration-core";
+import { isWithSchema, parseWithSchema, pageRequestSchema, type Page, type PageRequest } from "@openbeatz/integration-core";
 import { z } from "zod";
 
 const guidSchema = z.string().uuid();
@@ -18,8 +18,12 @@ export const projectSchema = z
   })
   .passthrough();
 export type GetProject = z.infer<typeof projectSchema>;
+export const parseGetProject = (input: unknown): GetProject => parseWithSchema(projectSchema, input, "GET project");
+export const isGetProject = isWithSchema<GetProject>(projectSchema);
 export const siteSchema = z.object({ id: guidSchema, updateDate: dateTimeSchema }).passthrough();
 export type GetSite = z.infer<typeof siteSchema>;
+export const parseGetSite = (input: unknown): GetSite => parseWithSchema(siteSchema, input, "GET site");
+export const isGetSite = isWithSchema<GetSite>(siteSchema);
 export const areaSchema = z
   .object({
     id: guidSchema,
@@ -35,6 +39,8 @@ export const areaSchema = z
   })
   .passthrough();
 export type GetArea = z.infer<typeof areaSchema>;
+export const parseGetArea = (input: unknown): GetArea => parseWithSchema(areaSchema, input, "GET area");
+export const isGetArea = isWithSchema<GetArea>(areaSchema);
 export const companySchema = z
   .object({
     projectId: guidSchema,
@@ -54,6 +60,8 @@ export const companySchema = z
   })
   .passthrough();
 export type GetCompany = z.infer<typeof companySchema>;
+export const parseGetCompany = (input: unknown): GetCompany => parseWithSchema(companySchema, input, "GET company");
+export const isGetCompany = isWithSchema<GetCompany>(companySchema);
 export const productListSchema = z
   .object({
     id: guidSchema,
@@ -64,6 +72,8 @@ export const productListSchema = z
   })
   .passthrough();
 export type GetProductList = z.infer<typeof productListSchema>;
+export const parseGetProductList = (input: unknown): GetProductList => parseWithSchema(productListSchema, input, "GET product list");
+export const isGetProductList = isWithSchema<GetProductList>(productListSchema);
 export const productVariantSchema = z
   .object({
     externalId: optionalString,
@@ -77,6 +87,8 @@ export const productVariantSchema = z
   })
   .passthrough();
 export type GetProductVariant = z.infer<typeof productVariantSchema>;
+export const parseGetProductVariant = (input: unknown): GetProductVariant => parseWithSchema(productVariantSchema, input, "GET product variant");
+export const isGetProductVariant = isWithSchema<GetProductVariant>(productVariantSchema);
 export const productSchema = z
   .object({
     id: guidSchema,
@@ -92,10 +104,14 @@ export const productSchema = z
   })
   .passthrough();
 export type GetProduct = z.infer<typeof productSchema>;
+export const parseGetProduct = (input: unknown): GetProduct => parseWithSchema(productSchema, input, "GET product");
+export const isGetProduct = isWithSchema<GetProduct>(productSchema);
 export const accountingCategorySchema = z
   .object({ id: guidSchema, key: optionalString, name: optionalString, updateDate: dateTimeSchema })
   .passthrough();
 export type GetAccountingCategory = z.infer<typeof accountingCategorySchema>;
+export const parseGetAccountingCategory = (input: unknown): GetAccountingCategory => parseWithSchema(accountingCategorySchema, input, "GET accounting category");
+export const isGetAccountingCategory = isWithSchema<GetAccountingCategory>(accountingCategorySchema);
 export const ticketSchema = z
   .object({
     id: guidSchema,
@@ -121,6 +137,8 @@ export const ticketSchema = z
   })
   .passthrough();
 export type GetTicket = z.infer<typeof ticketSchema>;
+export const parseGetTicket = (input: unknown): GetTicket => parseWithSchema(ticketSchema, input, "GET ticket");
+export const isGetTicket = isWithSchema<GetTicket>(ticketSchema);
 export const transactionSchema = z
   .object({
     id: guidSchema,
@@ -143,6 +161,8 @@ export const transactionSchema = z
   })
   .passthrough();
 export type GetTransaction = z.infer<typeof transactionSchema>;
+export const parseGetTransaction = (input: unknown): GetTransaction => parseWithSchema(transactionSchema, input, "GET transaction");
+export const isGetTransaction = isWithSchema<GetTransaction>(transactionSchema);
 
 export const idEntitySchema = z.object({ id: guidSchema }).passthrough();
 export const tagOverviewSchema = z.object({}).passthrough();
@@ -168,15 +188,23 @@ export interface GetTransactionFilter extends PageRequest {
   readonly receivedFrom?: string;
   readonly receivedUntil?: string;
 }
+export const getTransactionFilterSchema = pageRequestSchema.extend({
+  siteIds: z.array(z.string().min(1)).optional(),
+  unitIds: z.array(z.string().min(1)).optional(),
+  transactionItemTypes: z.array(z.string().min(1)).optional(),
+  receivedFrom: dateTimeSchema.optional(),
+  receivedUntil: dateTimeSchema.optional()
+});
+export const parseGetTransactionFilter = (input: unknown): GetTransactionFilter =>
+  parseWithSchema(getTransactionFilterSchema, input, "GET transaction filter") as GetTransactionFilter;
 export const isGetTransactionFilter = (
-  request: PageRequest | GetTransactionFilter
-): request is GetTransactionFilter =>
-  "siteIds" in request ||
-  "unitIds" in request ||
-  "transactionItemTypes" in request ||
-  "receivedFrom" in request ||
-  "receivedUntil" in request;
+  request: unknown
+): request is GetTransactionFilter => getTransactionFilterSchema.safeParse(request).success;
 export interface GetClientConfig {
   readonly defaultPageSize?: number;
 }
+export const getClientConfigSchema = z.object({ defaultPageSize: z.number().int().positive().max(500).optional() });
+export const parseGetClientConfig = (input: unknown): GetClientConfig =>
+  parseWithSchema(getClientConfigSchema, input, "GET client configuration") as GetClientConfig;
+export const isGetClientConfig = isWithSchema<GetClientConfig>(getClientConfigSchema as z.ZodType<GetClientConfig>);
 export type GetPage<T> = Page<T>;

@@ -1,4 +1,4 @@
-import { type Page, createCursor } from "@openbeatz/integration-core";
+import { isWithSchema, parseWithSchema, type Page, createCursor } from "@openbeatz/integration-core";
 import { z } from "zod";
 
 export const TICKETPAY_DEFAULT_PAGE_SIZE = 100;
@@ -16,6 +16,8 @@ export const ticketpayRecordSchema = z
 
 /** A forward-compatible TicketPAY export record. */
 export type TicketpayRecord = z.infer<typeof ticketpayRecordSchema>;
+export const parseTicketpayRecord = (input: unknown): TicketpayRecord => parseWithSchema(ticketpayRecordSchema, input, "TicketPAY record");
+export const isTicketpayRecord = isWithSchema<TicketpayRecord>(ticketpayRecordSchema);
 
 export const ticketpayProductSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
@@ -37,6 +39,8 @@ export const ticketpayProductSchema = ticketpayRecordSchema.extend({
   valid_until: z.string().datetime({ offset: true }).optional()
 });
 export type TicketpayProduct = z.infer<typeof ticketpayProductSchema>;
+export const parseTicketpayProduct = (input: unknown): TicketpayProduct => parseWithSchema(ticketpayProductSchema, input, "TicketPAY product");
+export const isTicketpayProduct = isWithSchema<TicketpayProduct>(ticketpayProductSchema);
 
 export const ticketpayEventSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
@@ -48,6 +52,8 @@ export const ticketpayEventSchema = ticketpayRecordSchema.extend({
   location_address: z.string().optional()
 });
 export type TicketpayEvent = z.infer<typeof ticketpayEventSchema>;
+export const parseTicketpayEvent = (input: unknown): TicketpayEvent => parseWithSchema(ticketpayEventSchema, input, "TicketPAY event");
+export const isTicketpayEvent = isWithSchema<TicketpayEvent>(ticketpayEventSchema);
 
 export const ticketpayOrderSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
@@ -55,18 +61,29 @@ export const ticketpayOrderSchema = ticketpayRecordSchema.extend({
   sso_user_id: z.string().optional()
 });
 export type TicketpayOrder = z.infer<typeof ticketpayOrderSchema>;
+export const parseTicketpayOrder = (input: unknown): TicketpayOrder => parseWithSchema(ticketpayOrderSchema, input, "TicketPAY order");
+export const isTicketpayOrder = isWithSchema<TicketpayOrder>(ticketpayOrderSchema);
 
 export const ticketpayTransactionSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
   shop_order_id: z.union([z.string(), z.number()]).optional()
 });
 export type TicketpayTransaction = z.infer<typeof ticketpayTransactionSchema>;
+export const parseTicketpayTransaction = (input: unknown): TicketpayTransaction => parseWithSchema(ticketpayTransactionSchema, input, "TicketPAY transaction");
+export const isTicketpayTransaction = isWithSchema<TicketpayTransaction>(ticketpayTransactionSchema);
 
 export interface TicketpayPageRequest {
   /** One-based TicketPAY page number. Omit to request the first page. */
   readonly page?: number;
   readonly perPage?: number;
 }
+export const ticketpayPageRequestSchema = z.object({
+  page: z.number().int().positive().optional(),
+  perPage: z.number().int().positive().max(500).optional()
+});
+export const parseTicketpayPageRequest = (input: unknown): TicketpayPageRequest =>
+  parseWithSchema(ticketpayPageRequestSchema, input, "TicketPAY page request") as TicketpayPageRequest;
+export const isTicketpayPageRequest = isWithSchema<TicketpayPageRequest>(ticketpayPageRequestSchema as z.ZodType<TicketpayPageRequest>);
 
 export interface TicketpayExportFilter extends TicketpayPageRequest {
   readonly from?: string;
@@ -79,15 +96,40 @@ export interface TicketpayExportFilter extends TicketpayPageRequest {
   readonly eventId?: string | number;
   readonly status?: string;
 }
+export const ticketpayExportFilterSchema = ticketpayPageRequestSchema.extend({
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+  filterBy: z.enum(["updated_iso", "created_iso"]).optional(),
+  timePeriod: z.string().min(1).optional(),
+  timeRange: z.string().min(1).optional(),
+  id: z.union([z.string(), z.number()]).optional(),
+  shopId: z.union([z.string(), z.number()]).optional(),
+  eventId: z.union([z.string(), z.number()]).optional(),
+  status: z.string().min(1).optional()
+});
+export const parseTicketpayExportFilter = (input: unknown): TicketpayExportFilter =>
+  parseWithSchema(ticketpayExportFilterSchema, input, "TicketPAY export filter") as TicketpayExportFilter;
+export const isTicketpayExportFilter = isWithSchema<TicketpayExportFilter>(ticketpayExportFilterSchema as z.ZodType<TicketpayExportFilter>);
 
 export interface TicketpayOrderFilter extends TicketpayExportFilter {
   readonly email?: string;
   readonly ssoUserId?: string;
 }
+export const ticketpayOrderFilterSchema = ticketpayExportFilterSchema.extend({
+  email: z.string().email().optional(),
+  ssoUserId: z.string().min(1).optional()
+});
+export const parseTicketpayOrderFilter = (input: unknown): TicketpayOrderFilter =>
+  parseWithSchema(ticketpayOrderFilterSchema, input, "TicketPAY order filter") as TicketpayOrderFilter;
+export const isTicketpayOrderFilter = isWithSchema<TicketpayOrderFilter>(ticketpayOrderFilterSchema as z.ZodType<TicketpayOrderFilter>);
 
 export interface TicketpayTransactionFilter extends TicketpayExportFilter {
   readonly shopOrderId?: string | number;
 }
+export const ticketpayTransactionFilterSchema = ticketpayExportFilterSchema.extend({ shopOrderId: z.union([z.string(), z.number()]).optional() });
+export const parseTicketpayTransactionFilter = (input: unknown): TicketpayTransactionFilter =>
+  parseWithSchema(ticketpayTransactionFilterSchema, input, "TicketPAY transaction filter") as TicketpayTransactionFilter;
+export const isTicketpayTransactionFilter = isWithSchema<TicketpayTransactionFilter>(ticketpayTransactionFilterSchema as z.ZodType<TicketpayTransactionFilter>);
 
 export interface TicketpayPage<T> extends Page<T> {
   readonly total: number;

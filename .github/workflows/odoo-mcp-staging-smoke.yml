@@ -1,0 +1,24 @@
+name: Odoo MCP staging smoke
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: odoo-staging
+    permissions: { contents: read }
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Run protected live smoke
+        env:
+          ODOO_NATIVE_MCP_URL: ${{ secrets.ODOO_NATIVE_MCP_URL }}
+          ODOO_NATIVE_MCP_TOKEN: ${{ secrets.ODOO_NATIVE_MCP_TOKEN }}
+          ODOO_SMOKE_DATABASE: ${{ secrets.ODOO_SMOKE_DATABASE }}
+          ODOO_MCP_BRIDGE_URL: ${{ secrets.ODOO_MCP_BRIDGE_URL }}
+          MCP_GATEWAY_BEARER_TOKEN: ${{ secrets.MCP_GATEWAY_BEARER_TOKEN }}
+          ODOO_SMOKE_DELAY_PROXY_URL: ${{ secrets.ODOO_SMOKE_DELAY_PROXY_URL }}
+        run: node scripts/odoo-mcp-smoke.mjs

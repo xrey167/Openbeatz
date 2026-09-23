@@ -1,2 +1,2 @@
-/** Shared HTTP transport contract accepted by the SSO endpoint client. */
-export type { HttpTransport } from "@openbeatz/integration-core";
+/** Fetch contract accepted by the native OIDC client. */
+export type SsoFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;

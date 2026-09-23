@@ -1,4 +1,4 @@
-import type { AuditSink, ExternalIdMappingStore, SyncResult } from "@openbeatz/integration-core";
+import { isAuditSink, isExternalIdMappingStore, type AuditSink, type ExternalIdMappingStore, type SyncResult } from "@openbeatz/integration-core";
 import type { OdooPartner } from "@openbeatz/odoo-client";
 import type { TicketpayOrder } from "@openbeatz/ticketpay-client";
 
@@ -10,9 +10,15 @@ export interface TicketPayToOdooDependencies {
     existingId?: string
   ) => Promise<OdooPartner>;
 }
+export const isTicketPayToOdooDependencies = (input: unknown): input is TicketPayToOdooDependencies => {
+  const value = input as Partial<TicketPayToOdooDependencies> | null;
+  return typeof value === "object" && value !== null && isExternalIdMappingStore(value.mappings) && isAuditSink(value.audit) && typeof value.upsertPartner === "function";
+};
 
 export class TicketPayToOdooSync {
-  public constructor(private readonly dependencies: TicketPayToOdooDependencies) {}
+  public constructor(private readonly dependencies: TicketPayToOdooDependencies) {
+    if (!isTicketPayToOdooDependencies(dependencies)) throw new TypeError("Invalid TicketPAY-to-Odoo dependencies");
+  }
 
   public async syncOrder(order: TicketpayOrder, correlationId: string): Promise<SyncResult> {
     const orderId = String(order.id);

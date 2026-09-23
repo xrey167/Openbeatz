@@ -6,7 +6,7 @@ import type {
   OdooPagination
 } from "@openbeatz/odoo-client";
 import { z } from "zod";
-import type { McpToolDefinition, OdooToolPolicy } from "../models/index.js";
+import { parseOdooToolPolicy, type McpToolDefinition, type OdooToolPolicy } from "../models/index.js";
 
 const recordSchema = z.record(z.string(), z.unknown());
 const modelSchema = z.string().trim().min(1);
@@ -156,10 +156,13 @@ const asIds = (value: readonly number[]): readonly OdooId[] => value;
 export class OdooToolService {
   public constructor(
     private readonly client: OdooClient,
-    private readonly policy: OdooToolPolicy
+    policy: OdooToolPolicy
   ) {
+    this.policy = parseOdooToolPolicy(policy);
     if (policy.models.length === 0) throw new Error("At least one Odoo model must be allowed");
   }
+
+  private readonly policy: OdooToolPolicy;
 
   public listTools(): readonly McpToolDefinition[] {
     return (Object.keys(toolDefinitions) as OdooToolName[])

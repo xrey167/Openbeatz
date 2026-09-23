@@ -1,7 +1,6 @@
 import { InMemoryExternalIdentityRegistry } from "@openbeatz/integration-core";
 import { describe, expect, it } from "vitest";
-import { OdooClient } from "@openbeatz/odoo-client";
-import type { OdooFetch } from "@openbeatz/odoo-client/transport";
+import { OdooClient, type OdooFetch } from "@openbeatz/odoo-client";
 import { OdooStandardAdapter } from "./odoo-standard-adapter.js";
 
 const clientFor = (fetch: OdooFetch) =>
@@ -19,6 +18,11 @@ const response = (payload: Record<string, unknown>, result: unknown) =>
     status: 200,
     json: () => Promise.resolve({ jsonrpc: "2.0", id: payload.id, result })
   });
+const requestPayload = (body: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(body);
+  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  throw new TypeError("Expected an Odoo JSON-RPC request object");
+};
 const adapterFor = (client: OdooClient, identities = new InMemoryExternalIdentityRegistry()) =>
   new OdooStandardAdapter(client, { identities });
 
@@ -26,7 +30,7 @@ describe("OdooClient", () => {
   it("authenticates once and invokes execute_kw for scoped models", async () => {
     const calls: Record<string, unknown>[] = [];
     const client = clientFor((_url, init) => {
-      const payload = JSON.parse(init.body) as Record<string, unknown>;
+      const payload = requestPayload(init.body);
       calls.push(payload);
       const params = payload.params as { method: string };
       return response(payload, params.method === "authenticate" ? 42 : [{ id: 7, name: "Ada" }]);
@@ -59,7 +63,7 @@ describe("OdooClient", () => {
     const client = clientFor((_url, init) => {
       calls += 1;
       if (calls === 1) return Promise.reject(new Error("temporary"));
-      const payload = JSON.parse(init.body) as Record<string, unknown>;
+      const payload = requestPayload(init.body);
       return response(payload, 42);
     });
     await expect(client.authenticate()).resolves.toBe(42);
@@ -69,7 +73,7 @@ describe("OdooClient", () => {
   it("uses the identity registry for idempotent product upserts without querying ref", async () => {
     const calls: Record<string, unknown>[] = [];
     const client = clientFor((_url, init) => {
-      const payload = JSON.parse(init.body) as Record<string, unknown>;
+      const payload = requestPayload(init.body);
       calls.push(payload);
       const params = payload.params as { method: string; args: unknown[] };
       if (params.method === "authenticate") return response(payload, 42);
@@ -101,7 +105,7 @@ describe("OdooClient", () => {
 
   it("reports an optional missing budget module while core capabilities remain usable", async () => {
     const client = clientFor((_url, init) => {
-      const payload = JSON.parse(init.body) as Record<string, unknown>;
+      const payload = requestPayload(init.body);
       const params = payload.params as { method: string; args: unknown[] };
       if (params.method === "authenticate") return response(payload, 42);
       const model = params.args[3];

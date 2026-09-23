@@ -1,6 +1,9 @@
 import {
   externalIdentitySchema,
   IdentityResolutionError,
+  isExternalIdentityRegistry,
+  isWithSchema,
+  parseWithSchema,
   type ExternalIdentity,
   type ExternalIdentityRegistry
 } from "@openbeatz/integration-core";
@@ -38,12 +41,25 @@ export const odooStandardModelNames: OdooStandardModelNames = {
   budgetLines: "crossovered.budget.lines",
   vendorBills: "account.move"
 };
+export const odooStandardModelNamesSchema = z.object({
+  contacts: z.string().min(1), productTemplates: z.string().min(1), productVariants: z.string().min(1),
+  projects: z.string().min(1), tasks: z.string().min(1), analyticAccounts: z.string().min(1),
+  budgets: z.string().min(1), budgetLines: z.string().min(1), vendorBills: z.string().min(1)
+});
+export const parseOdooStandardModelNames = (input: unknown): OdooStandardModelNames =>
+  parseWithSchema(odooStandardModelNamesSchema, input, "Odoo standard model names");
+export const isOdooStandardModelNames = isWithSchema<OdooStandardModelNames>(odooStandardModelNamesSchema);
 
 export interface OdooStandardAdapterOptions {
   /** Durable source of truth for external IDs. A database/custom Odoo model is required in production. */
   readonly identities: ExternalIdentityRegistry;
   readonly models?: Partial<OdooStandardModelNames>;
 }
+export const isOdooStandardAdapterOptions = (input: unknown): input is OdooStandardAdapterOptions => {
+  const value = input as Partial<OdooStandardAdapterOptions> | null;
+  return typeof value === "object" && value !== null && isExternalIdentityRegistry(value.identities) &&
+    (value.models === undefined || odooStandardModelNamesSchema.partial().safeParse(value.models).success);
+};
 
 export interface ExternalUpsertInput {
   /** Stored only in the identity registry, never in a native Odoo field. */
@@ -51,6 +67,9 @@ export interface ExternalUpsertInput {
   readonly source?: string;
   readonly entityType?: string;
 }
+export const externalUpsertInputSchema = z.object({ externalReference: z.string().trim().min(1), source: z.string().trim().min(1).optional(), entityType: z.string().trim().min(1).optional() });
+export const parseExternalUpsertInput = (input: unknown): ExternalUpsertInput => parseWithSchema(externalUpsertInputSchema, input, "External upsert input") as ExternalUpsertInput;
+export const isExternalUpsertInput = isWithSchema<ExternalUpsertInput>(externalUpsertInputSchema as z.ZodType<ExternalUpsertInput>);
 export interface UpsertContactInput extends ExternalUpsertInput {
   readonly name: string;
   readonly email?: string;
@@ -58,17 +77,26 @@ export interface UpsertContactInput extends ExternalUpsertInput {
   readonly companyType?: "company" | "person";
   readonly values?: OdooFields;
 }
+export const upsertContactInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), email: z.string().email().optional(), phone: z.string().min(1).optional(), companyType: z.enum(["company", "person"]).optional(), values: z.record(z.string(), z.unknown()).optional() });
+export const parseUpsertContactInput = (input: unknown): UpsertContactInput => parseWithSchema(upsertContactInputSchema, input, "Odoo contact upsert") as UpsertContactInput;
+export const isUpsertContactInput = isWithSchema<UpsertContactInput>(upsertContactInputSchema as z.ZodType<UpsertContactInput>);
 export interface UpsertProductInput extends ExternalUpsertInput {
   readonly name: string;
   readonly saleOk?: boolean;
   readonly purchaseOk?: boolean;
   readonly values?: OdooFields;
 }
+export const upsertProductInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), saleOk: z.boolean().optional(), purchaseOk: z.boolean().optional(), values: z.record(z.string(), z.unknown()).optional() });
+export const parseUpsertProductInput = (input: unknown): UpsertProductInput => parseWithSchema(upsertProductInputSchema, input, "Odoo product upsert") as UpsertProductInput;
+export const isUpsertProductInput = isWithSchema<UpsertProductInput>(upsertProductInputSchema as z.ZodType<UpsertProductInput>);
 export interface UpsertProjectInput extends ExternalUpsertInput {
   readonly name: string;
   readonly partnerId?: OdooId;
   readonly values?: OdooFields;
 }
+export const upsertProjectInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), partnerId: z.number().int().positive().optional(), values: z.record(z.string(), z.unknown()).optional() });
+export const parseUpsertProjectInput = (input: unknown): UpsertProjectInput => parseWithSchema(upsertProjectInputSchema, input, "Odoo project upsert") as UpsertProjectInput;
+export const isUpsertProjectInput = isWithSchema<UpsertProjectInput>(upsertProjectInputSchema as z.ZodType<UpsertProjectInput>);
 export interface BudgetInput {
   readonly name: string;
   readonly dateFrom: string;
@@ -92,6 +120,8 @@ export const odooCapabilityReasonSchema = z.enum([
   "remote_error"
 ]);
 export type OdooCapabilityReason = z.infer<typeof odooCapabilityReasonSchema>;
+export const parseOdooCapabilityReason = (input: unknown): OdooCapabilityReason => parseWithSchema(odooCapabilityReasonSchema, input, "Odoo capability reason");
+export const isOdooCapabilityReason = isWithSchema<OdooCapabilityReason>(odooCapabilityReasonSchema);
 export const odooCapabilitySchema = z.object({
   available: z.boolean(),
   model: z.string(),
@@ -103,11 +133,15 @@ export const odooCapabilitySchema = z.object({
   detail: z.string().optional()
 });
 export type OdooCapability = z.infer<typeof odooCapabilitySchema>;
+export const parseOdooCapability = (input: unknown): OdooCapability => parseWithSchema(odooCapabilitySchema, input, "Odoo capability");
+export const isOdooCapability = isWithSchema<OdooCapability>(odooCapabilitySchema);
 export const odooCapabilityReportSchema = z.object({
   ready: z.boolean(),
   capabilities: z.record(z.string(), odooCapabilitySchema)
 });
 export type OdooCapabilityReport = z.infer<typeof odooCapabilityReportSchema>;
+export const parseOdooCapabilityReport = (input: unknown): OdooCapabilityReport => parseWithSchema(odooCapabilityReportSchema, input, "Odoo capability report");
+export const isOdooCapabilityReport = isWithSchema<OdooCapabilityReport>(odooCapabilityReportSchema);
 
 type AccessOperation = "read" | "create" | "write";
 type CapabilityTarget = {

@@ -1,23 +1,90 @@
 # SSO client
 
-Typed SSO OAuth boundary with no target-system mapping.
+Standards-based OpenID Connect client for the OpenBeatz realm and compatible issuers. It supports
+Authorization Code with PKCE for user sign-in and Client Credentials for service-to-service calls.
+The package discovers endpoints from the issuer; it does not store tokens, manage sessions, or make
+authorization decisions for the consuming application.
 
-## Structure
+The default issuer is `https://identity.openbeatz.de/realms/openbeatz`. Supply `issuer` to use a
+test or future environment.
 
-```text
-src/api/        OAuth endpoint class
-src/models/     validated token response and public type
-src/transport/  shared HTTP transport contract
-src/index.ts    stable public exports
-```
+## Browser or desktop sign-in
 
-## API
+Create the client with the public client registration ID. Begin an authorization transaction, store
+the returned `state`, `codeVerifier`, and `nonce` in the caller-owned session, then redirect the
+user to `authorizationUrl`.
 
 ```ts
 import { SsoClient } from "@openbeatz/sso-client";
 
-const sso = new SsoClient(transport);
-const token = await sso.issueClientCredentialsToken(clientId, clientSecret);
+const sso = new SsoClient({ clientId: "openbeatz-web" });
+const transaction = await sso.beginAuthorization({
+  redirectUri: "https://app.openbeatz.de/auth/callback",
+  scopes: ["profile", "email"]
+});
+
+sessionStorage.setItem("oidc-transaction", JSON.stringify(transaction));
+window.location.assign(transaction.authorizationUrl);
 ```
 
-The caller supplies an `HttpTransport`, which owns authentication transport configuration, timeouts, retries and error handling for its runtime. `issueClientCredentialsToken()` validates its response against `ssoTokenSchema` before returning `SsoToken`.
+At the callback route, retrieve and remove that transaction before exchanging the code. Never put a
+client secret in a browser or desktop bundle.
+
+```ts
+const transaction = JSON.parse(sessionStorage.getItem("oidc-transaction") ?? "{}");
+const { code } = sso.validateAuthorizationCallback({
+  callbackUrl: window.location.href,
+  expectedState: transaction.state
+});
+const tokens = await sso.exchangeAuthorizationCode({
+  code,
+  codeVerifier: transaction.codeVerifier,
+  redirectUri: "https://app.openbeatz.de/auth/callback"
+});
+const identity = tokens.idToken
+  ? await sso.verifyIdToken(tokens.idToken, { nonce: transaction.nonce })
+  : undefined;
+```
+
+The default scope is `openid`. Add `profile`, `email`, `roles`, `offline_access`, or an
+application-specific scope only when the application needs it. Requesting `offline_access` is what
+allows a realm to issue a refresh token.
+
+## Service account
+
+Use a separate confidential client with service accounts enabled. Retrieve its client secret from
+the host's secret manager or injected environment; never commit it to source control.
+
+```ts
+import { SsoClient } from "@openbeatz/sso-client";
+
+const sso = new SsoClient({ clientId: process.env.OPENBEATZ_SERVICE_CLIENT_ID ?? "" });
+const token = await sso.issueClientCredentialsToken({
+  clientSecret: process.env.OPENBEATZ_SERVICE_CLIENT_SECRET ?? "",
+  scopes: ["shop"]
+});
+```
+
+Client-credentials requests use `client_secret_basic`. Authorization-code and refresh requests are
+public by default, but accept a client secret for confidential web applications.
+
+Service-account calls omit the OAuth `scope` parameter unless the caller supplies `scopes`. This
+lets the realm apply the confidential client's configured default scopes; supplied service scopes
+are sent exactly as requested and do not receive an implicit `openid` scope. A transient discovery
+failure is safe to retry with the same `SsoClient` instance.
+
+## Token lifecycle
+
+Callers own persistence, expiry scheduling, and bearer-token injection. The client exposes
+`refreshToken()`, `getUserInfo()`, `revokeToken()`, and `createLogoutUrl()` to support those
+lifecycle operations without retaining any token internally.
+
+## Realm registration requirements
+
+- Use distinct public and confidential client registrations when both user sign-in and service
+  access are needed.
+- Enable Authorization Code and PKCE `S256` for public clients; do not enable implicit or password
+  grants for this integration.
+- Register exact HTTPS redirect and post-logout redirect URIs. Development registrations can use a
+  local callback only where the realm's security policy explicitly permits it.
+- Grant the smallest required scopes and test against a non-production registration before release.
