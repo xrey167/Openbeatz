@@ -7,6 +7,7 @@
       "@openbeatz/ticketpay-client": ["packages/ticketpay-client/src/index.ts"],
       "@openbeatz/get-client": ["packages/get-client/src/index.ts"],
       "@openbeatz/odoo-client": ["packages/odoo-client/src/index.ts"],
+      "@openbeatz/odoo-mcp": ["packages/odoo-mcp/src/index.ts"],
       "@openbeatz/sso-client": ["packages/sso-client/src/index.ts"]
     },
     "target": "ES2024",

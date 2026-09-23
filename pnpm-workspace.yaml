@@ -9,3 +9,4 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - prettier@3.9.9
+  - "@modelcontextprotocol/sdk@1.30.1"

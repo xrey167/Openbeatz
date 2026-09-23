@@ -24,6 +24,7 @@ Cross-system transformations are deliberately not client responsibilities.
 | `@openbeatz/ticketpay-client`  | Typed TicketPAY API boundary.                                                        |
 | `@openbeatz/get-client`        | Typed GET API boundary.                                                              |
 | `@openbeatz/odoo-client`       | Typed Odoo API boundary.                                                             |
+| `@openbeatz/odoo-mcp`          | Native Odoo MCP client and policy-controlled MCP tool server adapter.                |
 | `@openbeatz/sso-client`        | Typed SSO API boundary.                                                              |
 | `@openbeatz/ticketpay-to-odoo` | TicketPAY-to-Odoo synchronisation orchestration.                                     |
 | `@openbeatz/get-to-odoo`       | GET-to-Odoo synchronisation orchestration.                                           |
