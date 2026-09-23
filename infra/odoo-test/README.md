@@ -14,7 +14,8 @@ replacement for an ESP sandbox or a production-like staging acceptance.
 
 Copy `.env.example` to `.env` and adjust image versions only to the Odoo and
 PostgreSQL versions approved for production. The supplied database password is
-test-only and must never be reused.
+test-only and must never be reused. Compose builds a minimal Odoo test image
+that adds Git solely for the immutable-release upgrade suite.
 
 ## Fresh installation and regression suite
 
