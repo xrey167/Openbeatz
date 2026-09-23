@@ -4,7 +4,7 @@ import type {
   MarketingIngestionResponse,
   NormalizedMarketingEvent
 } from "@openbeatz/marketing-ingestion";
-import type { TicketpayOrder } from "@openbeatz/ticketpay-client";
+import type { TicketpayEvent, TicketpayOrder, TicketpayProduct } from "@openbeatz/ticketpay-client";
 import { describe, expect, it } from "vitest";
 import { TicketPayToOdooSync } from "./ticketpay-to-odoo-sync.js";
 
@@ -19,6 +19,21 @@ const order: TicketpayOrder = {
 };
 
 const accepted: MarketingIngestionResponse = { outcome: "accepted", runId: 1, targetId: 1 };
+
+const event: TicketpayEvent = {
+  id: "event-2026",
+  name_de: "OpenBeatz Festival",
+  start_time: "2026-07-24T12:00:00.000Z",
+  end_time: "2026-07-26T12:00:00.000Z",
+  updated_iso: "2026-06-01T12:00:00.000Z"
+};
+
+const product: TicketpayProduct = {
+  id: "product-42",
+  name_de: "Weekend Ticket",
+  amount_cents: 12900,
+  updated_iso: "2026-06-01T12:00:00.000Z"
+};
 
 describe("TicketPAY marketing ingestion workflow", () => {
   it("projects a customer identity and purchase instead of creating an order partner", async () => {
@@ -92,5 +107,67 @@ describe("TicketPAY marketing ingestion workflow", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ entityType: "order", externalId: "order-42" });
     expect(events[0]?.data).not.toHaveProperty("partnerIdentity");
+  });
+
+  it("projects a dated TicketPAY event definition before orders reference it", async () => {
+    const events: NormalizedMarketingEvent[] = [];
+    const workflow = new TicketPayToOdooSync({
+      marketingIngestion: {
+        ingest: (payload) => {
+          events.push(payload);
+          return Promise.resolve(accepted);
+        }
+      },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(workflow.syncEvent(event, "ticketpay-event-2026")).resolves.toEqual({
+      created: 1,
+      updated: 0,
+      skipped: 0
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        source: "ticketpay",
+        entityType: "event",
+        externalId: "event-2026",
+        data: {
+          name: "OpenBeatz Festival",
+          startsAt: "2026-07-24T12:00:00.000Z",
+          endsAt: "2026-07-26T12:00:00.000Z"
+        }
+      })
+    ]);
+  });
+
+  it("projects a TicketPAY product definition without treating its list price as recognised revenue", async () => {
+    const events: NormalizedMarketingEvent[] = [];
+    const workflow = new TicketPayToOdooSync({
+      marketingIngestion: {
+        ingest: (payload) => {
+          events.push(payload);
+          return Promise.resolve(accepted);
+        }
+      },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(workflow.syncProduct(product, "ticketpay-product-42")).resolves.toEqual({
+      created: 1,
+      updated: 0,
+      skipped: 0
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        source: "ticketpay",
+        entityType: "product",
+        externalId: "product-42",
+        data: {
+          name: "Weekend Ticket",
+          productType: undefined,
+          listedAmountCents: 12900
+        }
+      })
+    ]);
   });
 });
