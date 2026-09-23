@@ -651,15 +651,19 @@ interface OdooRenewableLeaseStore {
   renew(key: string, leaseId: string, leaseDurationMs: number): Promise<boolean>;
 }
 
-/** Keeps a claimed lease alive until the protected operation settles. */
-const executeWithLeaseHeartbeat = async <T>(
+interface OdooLeaseHeartbeat {
+  assertHeld(): Promise<void>;
+  stop(): void;
+}
+
+/** Keeps a claimed lease alive from its claim through its terminal store operation. */
+const createLeaseHeartbeat = (
   store: OdooRenewableLeaseStore,
   key: string,
   leaseId: string,
   leaseDurationMs: number,
-  work: () => Promise<T>,
   description: string
-): Promise<T> => {
+): OdooLeaseHeartbeat => {
   let stopped = false;
   let lost = false;
   let renewal: Promise<void> | undefined;
@@ -671,16 +675,17 @@ const executeWithLeaseHeartbeat = async <T>(
     ).finally(() => { renewal = undefined; });
   };
   const timer = setInterval(heartbeat, Math.max(250, Math.floor(leaseDurationMs / 3)));
-  try {
-    const result = await work();
+  return {
+    assertHeld: async (): Promise<void> => {
     await renewal;
     if (lost || !await store.renew(key, leaseId, leaseDurationMs))
       throw new Error(`Odoo ${description} lease was lost before completion`);
-    return result;
-  } finally {
-    stopped = true;
-    clearInterval(timer);
-  }
+    },
+    stop: (): void => {
+      stopped = true;
+      clearInterval(timer);
+    }
+  };
 };
 
 export interface OdooActionExecutorOptions {
@@ -737,15 +742,10 @@ export class OdooActionExecutor {
       throw new Error(`Odoo action ${action.idempotencyKey} was already completed`);
     if (claim.status === "in_progress")
       throw new Error(`Odoo action ${action.idempotencyKey} is already in progress`);
+    const heartbeat = createLeaseHeartbeat(this.store, key, leaseId, this.leaseDurationMs, "action");
     try {
-      const response = await executeWithLeaseHeartbeat(
-        this.store,
-        key,
-        leaseId,
-        this.leaseDurationMs,
-        () => this.hooks.execute<T>(transport, operationForOdooAction(action)),
-        "action"
-      );
+      const response = await this.hooks.execute<T>(transport, operationForOdooAction(action));
+      await heartbeat.assertHeld();
       if (!await this.store.complete(key, leaseId))
         throw new Error("Odoo action lease was lost before completion");
       return response;
@@ -756,6 +756,8 @@ export class OdooActionExecutor {
         // Preserve the transport error; durable stores report release failures independently.
       }
       throw error;
+    } finally {
+      heartbeat.stop();
     }
   }
 }
@@ -786,22 +788,19 @@ export class OdooReactionDispatcher {
     if (claim.status === "duplicate") return { status: "duplicate", handledBy: [] };
     if (claim.status === "in_progress") return { status: "in_progress", handledBy: [] };
     const handledBy: string[] = [];
+    const heartbeat = createLeaseHeartbeat(this.store, event.eventId, leaseId, this.leaseDurationMs, "event");
     try {
       for (const reaction of this.reactions) {
         if (!reaction.supports(event) || await this.store.isReactionCompleted(event.eventId, reaction.name))
           continue;
-        await executeWithLeaseHeartbeat(
-          this.store,
-          event.eventId,
-          leaseId,
-          this.leaseDurationMs,
-          () => reaction.handle(event),
-          "event"
-        );
+        await heartbeat.assertHeld();
+        await reaction.handle(event);
+        await heartbeat.assertHeld();
         if (!await this.store.markReactionCompleted(event.eventId, leaseId, reaction.name))
           throw new Error("Odoo event lease was lost before reaction completion");
         handledBy.push(reaction.name);
       }
+      await heartbeat.assertHeld();
       if (!await this.store.complete(event.eventId, leaseId))
         throw new Error("Odoo event lease was lost before completion");
       return { status: "handled", handledBy };
@@ -812,6 +811,8 @@ export class OdooReactionDispatcher {
         // Preserve the business error; durable stores report release failures independently.
       }
       throw error;
+    } finally {
+      heartbeat.stop();
     }
   }
 }
