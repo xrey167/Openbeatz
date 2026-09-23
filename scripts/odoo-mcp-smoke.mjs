@@ -111,6 +111,8 @@ const rejected = await rpc(nativeUrl, "invalid-token", database, {
 if (rejected.response.ok) throw new Error("Native Odoo MCP accepted an invalid token");
 
 const bridgeToken = process.env.MCP_GATEWAY_BEARER_TOKEN ?? (await serviceToken());
+if (process.env.ODOO_MCP_BRIDGE_URL && !bridgeToken)
+  throw new Error("Bridge smoke requires OIDC service credentials or a transition gateway token");
 if (process.env.ODOO_MCP_BRIDGE_URL && bridgeToken) {
   const bridge = await rpc(
     process.env.ODOO_MCP_BRIDGE_URL,
