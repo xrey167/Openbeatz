@@ -101,7 +101,9 @@ if (isOdooDomain(domain)) {
 Use an in-memory, origin-scoped `OdooSessionCookieJar` only for an explicit web session. It never
 accepts `Domain` cookies, is not persistent, and bounds both the cookie count and the potential
 `Cookie` header size. Keep the jar and credentials in process memory or a managed secret boundary;
-never serialize the jar or put session cookies in caller-provided headers.
+never serialize the jar or put session cookies in caller-provided headers. Captured cookies without
+an explicit `Path` inherit the issuing response route's directory, and matching cookies are emitted
+most-specific-path first.
 
 ```ts
 import {

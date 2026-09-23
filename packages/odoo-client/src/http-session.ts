@@ -57,6 +57,11 @@ const isPathMatch = (requestPath: string, cookiePathValue: string): boolean =>
   requestPath === cookiePathValue ||
   (requestPath.startsWith(cookiePathValue) &&
     (cookiePathValue.endsWith("/") || requestPath[cookiePathValue.length] === "/"));
+const defaultCookiePath = (responseUrl: URL): string => {
+  const path = responseUrl.pathname;
+  const separator = path.lastIndexOf("/");
+  return separator <= 0 ? "/" : path.slice(0, separator);
+};
 
 /**
  * An origin-scoped, in-memory cookie jar for explicit Odoo web-session integrations.
@@ -98,15 +103,22 @@ export class OdooSessionCookieJar {
     this.cookies.set(key, cookie);
   }
 
-  /** Stores one Set-Cookie header. Domain cookies are rejected to keep the jar origin-scoped. */
-  public setFromHeader(value: string): void {
+  /**
+   * Stores one Set-Cookie header. Domain cookies are rejected to keep the jar origin-scoped.
+   * When supplied, the response URL determines the RFC default path for cookies without Path.
+   */
+  public setFromHeader(value: string, responseUrl?: string): void {
+    const response = responseUrl === undefined ? undefined : new URL(responseUrl);
+    if (response !== undefined && response.origin !== this.origin)
+      throw new TypeError("Set-Cookie response URL must match the cookie jar origin");
     const segments = value.split(";").map((segment) => segment.trim());
     const pair = segments.shift();
     const separator = pair?.indexOf("=") ?? -1;
     if (separator <= 0 || pair === undefined) throw new TypeError("Invalid Set-Cookie header");
     const cookie: Record<string, unknown> = {
       name: pair.slice(0, separator),
-      value: pair.slice(separator + 1)
+      value: pair.slice(separator + 1),
+      ...(response === undefined ? {} : { path: defaultCookiePath(response) })
     };
     let maxAge: number | undefined;
     let expiresAt: number | undefined;
@@ -140,16 +152,21 @@ export class OdooSessionCookieJar {
     const target = new URL(url);
     if (target.origin !== this.origin) return undefined;
     const now = Date.now();
-    const values: string[] = [];
+    const matches: OdooSessionCookie[] = [];
     for (const [key, cookie] of this.cookies) {
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) {
         this.cookies.delete(key);
         continue;
       }
       if (cookie.secure && target.protocol !== "https:") continue;
-      if (isPathMatch(target.pathname, cookie.path)) values.push(`${cookie.name}=${cookie.value}`);
+      if (isPathMatch(target.pathname, cookie.path)) matches.push(cookie);
     }
-    return values.length === 0 ? undefined : values.join("; ");
+    return matches.length === 0
+      ? undefined
+      : matches
+          .sort((left, right) => right.path.length - left.path.length)
+          .map((cookie) => `${cookie.name}=${cookie.value}`)
+          .join("; ");
   }
 
   private removeExpired(now = Date.now()): void {

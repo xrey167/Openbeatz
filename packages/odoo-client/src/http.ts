@@ -923,7 +923,7 @@ export class OdooHttpClient {
       if (!isOdooHttpFetchResponse(response))
         throw new OdooHttpError("Fetch adapter returned an invalid response", "protocol", 0);
       for (const value of response.headers.getSetCookie?.() ?? [])
-        this.options.session?.setFromHeader(value);
+        this.options.session?.setFromHeader(value, url);
       return response;
     } catch (cause) {
       if (cause instanceof OdooHttpError) throw cause;

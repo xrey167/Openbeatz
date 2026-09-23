@@ -410,6 +410,25 @@ describe("OdooSessionCookieJar", () => {
     expect(jar.headerFor("https://odoo.example.test/")).toBeUndefined();
   });
 
+  it("derives captured cookie paths from their response URL and emits specific paths first", () => {
+    const jar = new OdooSessionCookieJar({ origin: "https://odoo.example.test" });
+    jar.setFromHeader(
+      "session_id=scoped; Secure",
+      "https://odoo.example.test/web/session/authenticate"
+    );
+    expect(jar.headerFor("https://odoo.example.test/web/session/info")).toBe("session_id=scoped");
+    expect(jar.headerFor("https://odoo.example.test/web/content/42")).toBeUndefined();
+    expect(() =>
+      jar.setFromHeader("session_id=attacker; Secure", "https://elsewhere.example.test/web/session")
+    ).toThrow("origin");
+
+    jar.set({ name: "session_id", value: "root", path: "/", secure: true, httpOnly: true });
+    jar.set({ name: "session_id", value: "web", path: "/web", secure: true, httpOnly: true });
+    expect(jar.headerFor("https://odoo.example.test/web/session/info")).toBe(
+      "session_id=scoped; session_id=web; session_id=root"
+    );
+  });
+
   it("bounds both captured cookie count and possible cookie-header size", () => {
     const countBounded = new OdooSessionCookieJar({
       origin: "https://odoo.example.test",
