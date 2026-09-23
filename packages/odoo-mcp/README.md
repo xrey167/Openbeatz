@@ -131,10 +131,21 @@ or bearer-token material to metrics labels or logs.
 - Roll back by redeploying the previous immutable image and prior secret version. Confirm `/readyz`,
   protected staging smoke, and the policy allow-list before restoring caller traffic.
 
-The protected `odoo-staging` GitHub environment runs the manual/nightly smoke workflow. It owns
-native MCP URL/token/database, bridge URL/token, and an optional controllable delay-proxy URL.
-The staging database must contain isolated sentinel data and least-privilege identities; never run
-the workflow with production credentials.
+The protected `odoo-staging` GitHub environment runs the manual/nightly smoke workflow. Configure
+these environment secrets before enabling it:
+
+- `ODOO_NATIVE_MCP_URL`, `ODOO_NATIVE_MCP_TOKEN`, and `ODOO_SMOKE_DATABASE` for the native Odoo
+  baseline check.
+- `ODOO_MCP_BRIDGE_URL` for the deployed OpenBeatz bridge.
+- `OIDC_ISSUER`, `ODOO_MCP_SMOKE_CLIENT_ID`, and `ODOO_MCP_SMOKE_CLIENT_SECRET` for the bridge's
+  confidential service client. The workflow deliberately does not supply a static bridge token.
+- `ODOO_SMOKE_POLICY_MODEL` and `ODOO_SMOKE_DELAY_PROXY_URL` when the corresponding optional
+  aggregate and timeout checks are deployed.
+
+Create the smoke client as a confidential Keycloak client with service accounts enabled. Assign
+only `odoo-mcp.invoke`, and use a client-scope audience mapper so its access tokens contain
+`aud: odoo-mcp`. Do not use production credentials: the staging database must contain isolated
+sentinel data and least-privilege identities.
 
 For normal, non-MCP application code, use the same operations directly:
 
