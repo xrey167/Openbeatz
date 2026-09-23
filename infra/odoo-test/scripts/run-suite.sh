@@ -5,7 +5,8 @@ set -euo pipefail
 # host state: PostgreSQL uses tmpfs and Compose removes the containers after a
 # run.  Production credentials and production databases are never accepted.
 
-readonly ADDON_NAMES="openbeatz_marketing_core,openbeatz_event_marketing,openbeatz_marketing_campaigns,openbeatz_marketing_forms,openbeatz_marketing_workspace"
+readonly BASE_ADDON_NAMES="openbeatz_marketing_core,openbeatz_event_marketing,openbeatz_marketing_campaigns,openbeatz_marketing_forms"
+readonly ADDON_NAMES="${BASE_ADDON_NAMES},openbeatz_marketing_workspace"
 readonly ODOO_BIN="${ODOO_BIN:-odoo}"
 readonly DB_NAME="${ODOO_TEST_DATABASE:-openbeatz_marketing_test}"
 readonly DB_HOST="${DB_HOST:-postgres}"
@@ -25,7 +26,6 @@ odoo_args=(
   --db_port "${DB_PORT}"
   --db_user "${DB_USER}"
   --db_password "${DB_PASSWORD}"
-  --addons-path "${addon_path}"
   --without-demo all
 )
 
@@ -54,7 +54,7 @@ PY
 }
 
 run_fresh() {
-  "${ODOO_BIN}" "${odoo_args[@]}" -i "${ADDON_NAMES}" --test-enable --stop-after-init --log-level=test
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -i "${ADDON_NAMES}" --test-enable --stop-after-init --log-level=test
 }
 
 run_upgrade() {
@@ -70,8 +70,11 @@ run_upgrade() {
   # A release checkout makes the old schema real.  The write is confined to
   # /tmp and is removed even when Odoo fails.
   legacy_workspace="$(mktemp -d)"
-  trap 'git -C /workspace worktree remove --force "${legacy_workspace}" >/dev/null 2>&1 || true' EXIT
-  git -C /workspace worktree add --detach "${legacy_workspace}" "${ODOO_LEGACY_REF}" >/dev/null
+  trap 'rm -rf "${legacy_workspace}"' EXIT
+  # /workspace is read-only in Compose.  A shared clone creates all Git
+  # metadata in /tmp while reusing the checked-out repository's objects.
+  git clone --quiet --shared --no-checkout /workspace "${legacy_workspace}"
+  git -C "${legacy_workspace}" checkout --quiet --detach "${ODOO_LEGACY_REF}"
 
   legacy_addon_path="/usr/lib/python3/dist-packages/odoo/addons"
   if [[ -n "${ODOO_ENTERPRISE_ADDONS_PATH:-}" ]]; then
@@ -79,8 +82,8 @@ run_upgrade() {
   fi
   legacy_addon_path="${legacy_addon_path},${legacy_workspace}/odoo_addons"
 
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${ADDON_NAMES}" --stop-after-init
-  "${ODOO_BIN}" "${odoo_args[@]}" -u "${ADDON_NAMES}" --test-enable --stop-after-init --log-level=test
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${BASE_ADDON_NAMES}" --stop-after-init
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${BASE_ADDON_NAMES}" -i openbeatz_marketing_workspace --test-enable --stop-after-init --log-level=test
 }
 
 wait_for_postgres

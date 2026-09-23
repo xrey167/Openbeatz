@@ -36,8 +36,8 @@ docker compose --env-file infra/odoo-test/.env \
 
 The upgrade suite must use an actual, immutable prior release. Set
 `ODOO_LEGACY_REF` to its signed Git tag or commit and select `TEST_SUITE=upgrade`.
-The runner creates a temporary Git worktree for that release, installs the old
-addons into the disposable database, then upgrades using the checked-out
+The runner creates a temporary, shared Git clone for that release, installs the
+old addons into the disposable database, then upgrades using the checked-out
 addons and runs their tests.
 
 ```bash
