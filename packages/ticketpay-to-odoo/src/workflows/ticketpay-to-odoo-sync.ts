@@ -3,7 +3,12 @@ import type {
   MarketingIngestionPort,
   MarketingIngestionResponse
 } from "@openbeatz/marketing-ingestion";
-import type { TicketpayEvent, TicketpayOrder, TicketpayProduct, TicketpayRecord } from "@openbeatz/ticketpay-client";
+import type {
+  TicketpayEvent,
+  TicketpayOrder,
+  TicketpayProduct,
+  TicketpayRecord
+} from "@openbeatz/ticketpay-client";
 
 export interface TicketPayToOdooDependencies {
   readonly audit: AuditSink;
@@ -39,7 +44,9 @@ const addResults = (left: SyncResult, right: SyncResult): SyncResult => ({
 const occurredAtFor = (record: TicketpayRecord, entityName: string): string => {
   const occurredAt = record.updated_iso ?? record.created_iso;
   if (!occurredAt)
-    throw new TypeError(`TicketPAY ${entityName} requires updated_iso or created_iso for marketing ingestion`);
+    throw new TypeError(
+      `TicketPAY ${entityName} requires updated_iso or created_iso for marketing ingestion`
+    );
   return occurredAt;
 };
 
@@ -158,7 +165,9 @@ export class TicketPayToOdooSync {
     });
     try {
       if (!event.start_time || !event.end_time) {
-        throw new TypeError("TicketPAY event requires start_time and end_time for an Odoo event projection");
+        throw new TypeError(
+          "TicketPAY event requires start_time and end_time for an Odoo event projection"
+        );
       }
       const occurredAt = occurredAtFor(event, "event");
       const response = await this.dependencies.marketingIngestion.ingest({
