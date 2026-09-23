@@ -63,11 +63,14 @@ the sole guard hook and may reject before network I/O.
 
 `OdooReactionDispatcher` claims an event before invoking any reaction, tracks each successfully
 completed reaction under that lease, and releases the lease after a failure so only unfinished
-reactions can be retried. The in-memory store is process-local and suitable only for tests or local
-development. Production must supply a durable `OdooEventStore` whose `claim`, `renew`, `complete`,
-`release`, and per-reaction completion operations are atomic (for example, a database transaction
-or a conditional Redis lease). Actions are intentionally fixed, policy-gated mappings instead of a
-general AI-accessible method executor.
+reactions can be retried. Leases are renewed while a reaction or action is running. The in-memory
+stores are process-local and suitable only for tests or local development. Production must supply a
+durable `OdooEventStore` and pass a shared `OdooActionIdempotencyStore` through
+`OdooActionExecutor` options. Their `claim`, `renew`, `complete`, `release`, and event reaction
+completion operations must be atomic (for example, a database transaction or conditional Redis
+lease). A completed action key is rejected without calling Odoo; a failed action releases its key
+for a later retry. Actions are intentionally fixed, policy-gated mappings instead of a general
+AI-accessible method executor.
 
 ## Runtime validation
 

@@ -7,8 +7,13 @@
       "@openbeatz/ticketpay-client": ["packages/ticketpay-client/src/index.ts"],
       "@openbeatz/get-client": ["packages/get-client/src/index.ts"],
       "@openbeatz/odoo-client": ["packages/odoo-client/src/index.ts"],
+      "@openbeatz/marketing-ingestion": ["packages/marketing-ingestion/src/index.ts"],
       "@openbeatz/odoo-mcp": ["packages/odoo-mcp/src/index.ts"],
-      "@openbeatz/sso-client": ["packages/sso-client/src/index.ts"]
+      "@openbeatz/sso-client": ["packages/sso-client/src/index.ts"],
+      "@openbeatz/asana-client": ["packages/asana-client/src/index.ts"],
+      "@openbeatz/dropbox-client": ["packages/dropbox-client/src/index.ts"],
+      "@openbeatz/asana-to-odoo": ["packages/asana-to-odoo/src/index.ts"],
+      "@openbeatz/dropbox-to-odoo": ["packages/dropbox-to-odoo/src/index.ts"]
     },
     "target": "ES2024",
     "lib": ["ES2024", "DOM"],

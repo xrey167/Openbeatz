@@ -1,0 +1,14 @@
+{
+    "name": "OpenBeatz Marketing Campaigns",
+    "summary": "Consent-aware event segments, campaign approval, and attribution",
+    "version": "19.0.1.3.0",
+    "category": "Marketing",
+    "license": "LGPL-3",
+    "depends": ["openbeatz_event_marketing", "mass_mailing"],
+    "data": [
+        "security/ir.model.access.csv",
+        "views/openbeatz_marketing_campaign_views.xml",
+    ],
+    "installable": True,
+    "application": False,
+}

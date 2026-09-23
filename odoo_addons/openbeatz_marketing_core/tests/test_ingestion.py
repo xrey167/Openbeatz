@@ -1,0 +1,394 @@
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests.common import SavepointCase
+
+from ..models.ingestion import OpenBeatzMarketingIngestion
+
+
+class TestOpenBeatzMarketingIngestion(SavepointCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.ingestion = cls.env["openbeatz.marketing.ingestion"]
+        cls.event = {
+            "source": "ticketpay",
+            "entityType": "contact",
+            "externalId": "customer-42",
+            "occurredAt": "2026-09-23 12:00:00",
+            "correlationId": "test-correlation-42",
+            "versionOrHash": "sha256:test-42",
+            "payloadReference": "vault://ticketpay/customer-42",
+            "data": {"name": "Test Contact", "email": "contact@example.test"},
+        }
+
+    def test_same_external_event_is_idempotent(self):
+        accepted = self.ingestion.ingest(self.event)
+        replay = self.ingestion.ingest(self.event)
+        self.assertEqual(accepted["outcome"], "accepted")
+        self.assertEqual(replay["outcome"], "idempotentReplay")
+        identity = self.env["openbeatz.marketing.external.identity"].resolve(
+            "ticketpay", "contact", "customer-42"
+        )
+        self.assertEqual(identity.target_model, "res.partner")
+        self.assertEqual(
+            self.env["res.partner"].search_count([("id", "=", identity.target_res_id)]), 1
+        )
+
+    def test_external_identity_cannot_be_rebound(self):
+        first = self.env["res.partner"].create({"name": "First"})
+        second = self.env["res.partner"].create({"name": "Second"})
+        identities = self.env["openbeatz.marketing.external.identity"]
+        identities.bind("get", "company", "42", "res.partner", first.id)
+        with self.assertRaises(ValidationError):
+            identities.bind("get", "company", "42", "res.partner", second.id)
+
+    def test_mapping_failure_after_savepoint_records_a_terminal_run_and_dlq(self):
+        failed_event = {**self.event, "externalId": "constraint-failure-42", "correlationId": "constraint-failure-42"}
+        with patch.object(
+            OpenBeatzMarketingIngestion,
+            "_route_event",
+            side_effect=RuntimeError("simulated unique constraint violation"),
+        ):
+            response = self.ingestion.ingest(failed_event)
+        run = self.env["openbeatz.marketing.sync.run"].browse(response["runId"])
+        dead_letter = self.env["openbeatz.marketing.dead.letter"].browse(response["deadLetterId"])
+        self.assertEqual(response["outcome"], "rejected")
+        self.assertEqual(run.state, "failed")
+        self.assertEqual(dead_letter.run_id, run)
+
+    def test_consent_ledger_uses_latest_status_and_is_immutable(self):
+        partner = self.env["res.partner"].create({"name": "Consent Contact"})
+        ledger = self.env["openbeatz.marketing.consent.ledger"].create(
+            {
+                "partner_id": partner.id,
+                "channel": "email",
+                "purpose": "newsletter",
+                "status": "granted",
+                "source": "double-opt-in",
+                "legal_basis": "consent",
+                "text_version": "newsletter-v1",
+                "occurred_at": "2026-09-23 12:00:00",
+                "proof_reference": "doi://proof-42",
+                "processing_source": "test",
+            }
+        )
+        self.assertTrue(
+            self.env["openbeatz.marketing.consent.ledger"].is_sendable(
+                partner.id, "email", "newsletter"
+            )
+        )
+        with self.assertRaises(UserError):
+            ledger.write({"status": "revoked"})
+
+    def test_consent_events_create_an_append_only_send_permission_history(self):
+        contact = self.ingestion.ingest(self.event)
+        consent = {
+            "source": "website",
+            "entityType": "consent",
+            "externalId": "doi-42",
+            "occurredAt": "2026-09-23 13:00:00",
+            "correlationId": "doi-42",
+            "versionOrHash": "doi-42-granted",
+            "data": {
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "customer-42",
+                },
+                "channel": "email",
+                "purpose": "newsletter",
+                "status": "granted",
+                "legalBasis": "consent",
+                "textVersion": "newsletter-v1",
+                "proofReference": "doi://proof-42",
+                "consentSource": "double-opt-in",
+            },
+        }
+        accepted = self.ingestion.ingest(consent)
+        replay = self.ingestion.ingest(consent)
+        revoked = self.ingestion.ingest(
+            {
+                **consent,
+                "externalId": "doi-42-revoked",
+                "occurredAt": "2026-09-23 14:00:00",
+                "correlationId": "doi-42-revoked",
+                "versionOrHash": "doi-42-revoked",
+                "data": {**consent["data"], "status": "revoked"},
+            }
+        )
+        self.assertEqual(contact["outcome"], "accepted")
+        self.assertEqual(accepted["outcome"], "accepted")
+        self.assertEqual(replay["outcome"], "idempotentReplay")
+        self.assertEqual(revoked["outcome"], "accepted")
+        self.assertFalse(
+            self.env["openbeatz.marketing.consent.ledger"].is_sendable(
+                contact["targetId"], "email", "newsletter"
+            )
+        )
+
+    def test_consent_without_required_evidence_is_rejected_before_review(self):
+        response = self.ingestion.ingest(
+            {
+                "source": "website",
+                "entityType": "consent",
+                "externalId": "consent-without-proof",
+                "occurredAt": "2026-09-23 14:30:00",
+                "correlationId": "consent-without-proof",
+                "versionOrHash": "consent-without-proof-v1",
+                "data": {
+                    "partnerIdentity": {
+                        "source": "ticketpay",
+                        "entityType": "contact",
+                        "externalId": "unknown-contact",
+                    },
+                    "channel": "email",
+                    "purpose": "newsletter",
+                    "status": "granted",
+                    "legalBasis": "consent",
+                    "textVersion": "newsletter-v1",
+                },
+            }
+        )
+        self.assertEqual(response["outcome"], "rejected")
+        self.assertFalse(
+            self.env["openbeatz.marketing.dedupe.review"].search_count(
+                [("external_id", "=", "consent-without-proof")]
+            )
+        )
+
+    def test_integrator_creates_a_review_through_the_restricted_ingestion_path(self):
+        self.env["res.partner"].create({"name": "First", "email": "duplicate@example.test"})
+        self.env["res.partner"].create({"name": "Second", "email": "duplicate@example.test"})
+        integrator_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_integrator"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Marketing Integrator",
+                "login": "marketing-integrator@example.test",
+                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+            }
+        )
+        response = self.ingestion.with_user(integrator).ingest(
+            {
+                "source": "ticketpay",
+                "entityType": "contact",
+                "externalId": "ambiguous-customer",
+                "occurredAt": "2026-09-23 15:00:00",
+                "correlationId": "ambiguous-customer",
+                "versionOrHash": "ambiguous-customer-v1",
+                "data": {"email": "duplicate@example.test", "emailVerified": True},
+            }
+        )
+        self.assertEqual(response["outcome"], "reviewRequired")
+        self.assertTrue(
+            self.env["openbeatz.marketing.dedupe.review"].sudo().browse(response["reviewId"]).exists()
+        )
+        with self.assertRaises(AccessError):
+            self.env["openbeatz.marketing.dedupe.review"].with_user(integrator).create(
+                {
+                    "run_id": self.env["openbeatz.marketing.sync.run"].sudo().browse(
+                        response["runId"]
+                    ).id,
+                    "source": "ticketpay",
+                    "entity_type": "contact",
+                    "external_id": "manual-review",
+                    "reason": "identity_conflict",
+                }
+            )
+
+    def test_integrator_must_use_the_evidenced_consent_ingestion_path(self):
+        partner = self.env["res.partner"].create({"name": "Consent Integrator Contact"})
+        self.env["openbeatz.marketing.external.identity"].bind(
+            "ticketpay", "contact", "consent-integrator-contact", "res.partner", partner.id
+        )
+        integrator_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_integrator"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Consent Integrator",
+                "login": "consent-integrator@example.test",
+                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+            }
+        )
+        with self.assertRaises(AccessError):
+            self.env["openbeatz.marketing.consent.ledger"].with_user(integrator).create(
+                {
+                    "partner_id": partner.id,
+                    "channel": "email",
+                    "purpose": "newsletter",
+                    "status": "granted",
+                    "source": "website",
+                    "legal_basis": "consent",
+                    "text_version": "v1",
+                    "occurred_at": "2026-09-23 16:00:00",
+                    "proof_reference": "doi://bypass",
+                    "processing_source": "website",
+                }
+            )
+        response = self.ingestion.with_user(integrator).ingest(
+            {
+                "source": "website",
+                "entityType": "consent",
+                "externalId": "doi-through-ingestion",
+                "occurredAt": "2026-09-23 16:00:00",
+                "correlationId": "doi-through-ingestion",
+                "versionOrHash": "doi-through-ingestion-v1",
+                "data": {
+                    "partnerIdentity": {
+                        "source": "ticketpay",
+                        "entityType": "contact",
+                        "externalId": "consent-integrator-contact",
+                    },
+                    "channel": "email",
+                    "purpose": "newsletter",
+                    "status": "granted",
+                    "legalBasis": "consent",
+                    "textVersion": "v1",
+                    "proofReference": "doi://through-ingestion",
+                },
+            }
+        )
+        self.assertEqual(response["outcome"], "accepted")
+
+    def test_resolved_partner_reference_replays_the_original_consent_event(self):
+        partner = self.env["res.partner"].create({"name": "Resolved Consent Contact"})
+        event = {
+            "source": "website",
+            "entityType": "consent",
+            "externalId": "doi-needs-review",
+            "occurredAt": "2026-09-23 16:00:00",
+            "correlationId": "doi-needs-review",
+            "versionOrHash": "doi-needs-review-v1",
+            "data": {
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "missing-customer",
+                },
+                "channel": "email",
+                "purpose": "newsletter",
+                "status": "granted",
+                "legalBasis": "consent",
+                "textVersion": "newsletter-v1",
+                "proofReference": "doi://needs-review",
+            },
+        }
+        pending = self.ingestion.ingest(event)
+        review = self.env["openbeatz.marketing.dedupe.review"].browse(pending["reviewId"])
+        review.action_resolve_with_partner(partner.id)
+        replay_request = self.env["openbeatz.marketing.replay.request"].search(
+            [("review_id", "=", review.id)]
+        )
+
+        self.assertEqual(pending["outcome"], "reviewRequired")
+        self.assertEqual(
+            self.env["openbeatz.marketing.external.identity"].resolve(
+                "ticketpay", "contact", "missing-customer"
+            ).target_res_id,
+            partner.id,
+        )
+        self.assertFalse(
+            self.env["openbeatz.marketing.external.identity"].resolve(
+                "website", "consent", "doi-needs-review"
+            )
+        )
+        self.assertEqual(replay_request.state, "requested")
+        integrator_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_integrator"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Replay Integrator",
+                "login": "replay-integrator@example.test",
+                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+            }
+        )
+        requests = self.env["openbeatz.marketing.replay.request"].with_user(integrator).list_requested()
+        self.assertEqual(requests[0]["replayId"], replay_request.id)
+        claim = self.env["openbeatz.marketing.replay.request"].with_user(integrator).claim_replay(
+            replay_request.id, "replay-worker"
+        )
+        self.assertTrue(claim["claimId"])
+        self.assertEqual(replay_request.state, "delivered")
+        replay = self.ingestion.ingest(event)
+        self.assertEqual(replay["outcome"], "accepted")
+        self.assertEqual(replay["targetModel"], "openbeatz.marketing.consent.ledger")
+        self.assertEqual(replay_request.state, "processed")
+        self.assertEqual(replay_request.processed_run_id.id, replay["runId"])
+
+    def test_only_data_steward_can_resolve_a_review(self):
+        self.env["res.partner"].create({"name": "First", "email": "review-role@example.test"})
+        self.env["res.partner"].create({"name": "Second", "email": "review-role@example.test"})
+        pending = self.ingestion.ingest(
+            {
+                "source": "ticketpay",
+                "entityType": "contact",
+                "externalId": "review-role-contact",
+                "occurredAt": "2026-09-23 16:30:00",
+                "correlationId": "review-role-contact",
+                "versionOrHash": "review-role-contact-v1",
+                "data": {"email": "review-role@example.test", "emailVerified": True},
+            }
+        )
+        review = self.env["openbeatz.marketing.dedupe.review"].browse(pending["reviewId"])
+        candidate = review.candidate_partner_ids[:1]
+        internal_group = self.env.ref("base.group_user")
+        author_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_user")
+        steward_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_data_steward"
+        )
+        author = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Marketing Author",
+                "login": "author-review@example.test",
+                "groups_id": [(6, 0, [internal_group.id, author_group.id])],
+            }
+        )
+        steward = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Marketing Data Steward",
+                "login": "steward-review@example.test",
+                "groups_id": [(6, 0, [internal_group.id, steward_group.id])],
+            }
+        )
+        with self.assertRaises(AccessError):
+            review.with_user(author).action_resolve_with_partner(candidate.id)
+        review.with_user(steward).action_resolve_with_partner(candidate.id)
+        self.assertEqual(review.state, "resolved")
+
+    def test_hard_bounce_suppression_wins_over_a_granted_consent(self):
+        partner = self.env["res.partner"].create({"name": "Bounced Contact"})
+        self.env["openbeatz.marketing.consent.ledger"].create(
+            {
+                "partner_id": partner.id,
+                "channel": "email",
+                "purpose": "newsletter",
+                "status": "granted",
+                "source": "double-opt-in",
+                "legal_basis": "consent",
+                "text_version": "newsletter-v1",
+                "occurred_at": "2026-09-23 12:00:00",
+                "proof_reference": "doi://proof-bounced",
+                "processing_source": "test",
+            }
+        )
+        self.env["openbeatz.marketing.suppression"].create(
+            {
+                "partner_id": partner.id,
+                "channel": "email",
+                "reason": "hard_bounce",
+                "source": "esp",
+                "proof_reference": "esp://event-42",
+            }
+        )
+        self.assertFalse(
+            self.env["openbeatz.marketing.consent.ledger"].is_sendable(
+                partner.id, "email", "newsletter"
+            )
+        )

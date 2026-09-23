@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_openbeatz_workspace_user" model="res.groups">
+        <field name="name">Workspace User</field>
+        <field name="category_id" ref="openbeatz_marketing_core.module_category_openbeatz"/>
+    </record>
+    <record id="group_openbeatz_workspace_manager" model="res.groups">
+        <field name="name">Workspace Manager</field>
+        <field name="category_id" ref="openbeatz_marketing_core.module_category_openbeatz"/>
+        <field name="implied_ids" eval="[(4, ref('group_openbeatz_workspace_user'))]"/>
+    </record>
+    <record id="group_openbeatz_workspace_integrator" model="res.groups">
+        <field name="name">Workspace Integrator</field>
+        <field name="category_id" ref="openbeatz_marketing_core.module_category_openbeatz"/>
+    </record>
+</odoo>

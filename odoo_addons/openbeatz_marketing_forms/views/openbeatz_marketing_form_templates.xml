@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="website_marketing_form" name="OpenBeatz Marketing Form">
+        <t t-call="website.layout">
+            <main class="container py-5">
+                <form t-att-action="'/openbeatz/forms/%s/submit' % form.id" method="post" class="oe_website_form">
+                    <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                    <input t-if="tracking_token" type="hidden" name="tracking" t-att-value="tracking_token"/>
+                    <div class="mb-3"><label for="ob_name" class="form-label">Name</label><input id="ob_name" class="form-control" name="name" required="required"/></div>
+                    <div class="mb-3"><label for="ob_email" class="form-label">E-Mail</label><input id="ob_email" type="email" class="form-control" name="email" required="required"/></div>
+                    <div class="d-none" aria-hidden="true"><label for="ob_website">Website</label><input id="ob_website" name="website" tabindex="-1" autocomplete="off"/></div>
+                    <div class="form-check mb-3"><input id="ob_consent" type="checkbox" class="form-check-input" name="consent" value="on" required="required"/><label class="form-check-label" for="ob_consent"><t t-out="form.consent_text_id.body_html"/></label></div>
+                    <button type="submit" class="btn btn-primary">Submit</button>
+                </form>
+            </main>
+        </t>
+    </template>
+    <template id="website_marketing_form_thank_you" name="OpenBeatz Marketing Form Thank You">
+        <t t-call="website.layout"><main class="container py-5"><t t-out="form.thank_you_message"/></main></t>
+    </template>
+</odoo>

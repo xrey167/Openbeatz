@@ -26,6 +26,6 @@
   "dependencies": {
     "@openbeatz/get-client": "workspace:^",
     "@openbeatz/integration-core": "workspace:^",
-    "@openbeatz/odoo-client": "workspace:^"
+    "@openbeatz/marketing-ingestion": "workspace:^"
   }
 }

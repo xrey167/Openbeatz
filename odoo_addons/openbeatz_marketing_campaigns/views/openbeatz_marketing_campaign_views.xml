@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_openbeatz_marketing_segment_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.segment.tree</field>
+        <field name="model">openbeatz.marketing.segment</field>
+        <field name="arch" type="xml">
+            <list><field name="name"/><field name="engagement_type"/><field name="event_id"/><field name="product_id"/><field name="member_count"/><field name="active"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_marketing_campaign_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.campaign.tree</field>
+        <field name="model">openbeatz.marketing.campaign</field>
+        <field name="arch" type="xml">
+            <list><field name="state"/><field name="name"/><field name="code"/><field name="revision"/><field name="segment_id"/><field name="channel"/><field name="eligible_count"/><field name="conversion_count"/><field name="attributed_revenue"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_marketing_campaign_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.campaign.form</field>
+        <field name="model">openbeatz.marketing.campaign</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_prepare_audience" string="Prepare Audience" type="object" invisible="state not in ['draft', 'pending_approval']"/>
+                    <button name="action_request_approval" string="Request Approval" type="object" invisible="state != 'draft'"/>
+                    <button name="action_approve" string="Approve" type="object" invisible="state != 'pending_approval'" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending_approval,approved,archived"/>
+                </header>
+                <sheet>
+                    <group><field name="name"/><field name="code"/><field name="revision" readonly="1"/><field name="approved_revision" readonly="1"/><field name="segment_id"/><field name="mailing_id"/><field name="delivery_mode"/><field name="channel"/><field name="purpose"/></group>
+                    <group string="Tracking"><field name="utm_source"/><field name="utm_medium"/><field name="utm_campaign"/></group>
+                    <group string="Reporting"><field name="eligible_count" readonly="1"/><field name="queued_trigger_count" readonly="1"/><field name="conversion_count" readonly="1"/><field name="attributed_revenue" readonly="1"/></group>
+                    <notebook><page string="Audience"><field name="recipient_ids" readonly="1"><list><field name="revision"/><field name="partner_id"/><field name="snapshot_status"/><field name="snapshot_reason"/><field name="snapshot_at"/><field name="current_delivery_status"/><field name="current_delivery_reason"/><field name="last_checked_at"/></list></field></page><page string="Approvals"><field name="approval_ids" readonly="1"><list><field name="revision"/><field name="evidence_status"/><field name="configuration_hash"/><field name="mailing_fingerprint"/><field name="audience_count"/><field name="approved_by"/><field name="approved_at"/></list></field></page></notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_openbeatz_marketing_attribution_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.campaign.attribution.tree</field>
+        <field name="model">openbeatz.marketing.campaign.attribution</field>
+        <field name="arch" type="xml">
+            <list><field name="occurred_at"/><field name="campaign_id"/><field name="partner_id"/><field name="engagement_id"/><field name="order_external_id"/><field name="revenue_amount"/></list>
+        </field>
+    </record>
+    <record id="view_openbeatz_marketing_event_trigger_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.event.trigger.tree</field>
+        <field name="model">openbeatz.marketing.event.trigger</field>
+        <field name="arch" type="xml"><list><field name="occurred_at"/><field name="state"/><field name="campaign_id"/><field name="partner_id"/><field name="engagement_id"/><field name="channel"/><field name="state_reason"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_delivery_policy_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.policy.tree</field><field name="model">openbeatz.marketing.delivery.policy</field>
+        <field name="arch" type="xml"><list><field name="channel"/><field name="purpose"/><field name="mode"/><field name="active"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_delivery_policy_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.policy.form</field><field name="model">openbeatz.marketing.delivery.policy</field>
+        <field name="arch" type="xml"><form><sheet><group><field name="channel"/><field name="purpose"/><field name="mode"/><field name="active"/></group></sheet></form></field>
+    </record>
+    <record id="view_openbeatz_marketing_campaign_outbox_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.campaign.outbox.tree</field><field name="model">openbeatz.marketing.campaign.outbox</field>
+        <field name="arch" type="xml"><list><field name="state"/><field name="campaign_id"/><field name="campaign_revision"/><field name="partner_id"/><field name="delivery_kind"/><field name="state_reason"/><button name="action_retry_failed_delivery" string="Retry" type="object" invisible="state != 'failed'" groups="openbeatz_marketing_core.group_openbeatz_marketing_operations"/></list></field>
+    </record>
+    <record id="action_openbeatz_marketing_segment" model="ir.actions.act_window"><field name="name">Segments</field><field name="res_model">openbeatz.marketing.segment</field><field name="view_mode">list,form</field></record>
+    <record id="action_openbeatz_marketing_campaign" model="ir.actions.act_window"><field name="name">Campaigns</field><field name="res_model">openbeatz.marketing.campaign</field><field name="view_mode">list,form</field></record>
+    <record id="action_openbeatz_marketing_attribution" model="ir.actions.act_window"><field name="name">Attribution</field><field name="res_model">openbeatz.marketing.campaign.attribution</field><field name="view_mode">list</field></record>
+    <record id="action_openbeatz_marketing_event_trigger" model="ir.actions.act_window"><field name="name">Event Triggers</field><field name="res_model">openbeatz.marketing.event.trigger</field><field name="view_mode">list</field></record>
+    <record id="action_openbeatz_marketing_delivery_policy" model="ir.actions.act_window"><field name="name">Delivery Policies</field><field name="res_model">openbeatz.marketing.delivery.policy</field><field name="view_mode">list,form</field></record>
+    <record id="action_openbeatz_marketing_campaign_outbox" model="ir.actions.act_window"><field name="name">External Outbox</field><field name="res_model">openbeatz.marketing.campaign.outbox</field><field name="view_mode">list</field></record>
+    <menuitem id="menu_openbeatz_marketing_segments" name="Segments" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_segment" sequence="60"/>
+    <menuitem id="menu_openbeatz_marketing_campaigns" name="Campaigns" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_campaign" sequence="70"/>
+    <menuitem id="menu_openbeatz_marketing_attribution" name="Attribution" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_attribution" sequence="80"/>
+    <menuitem id="menu_openbeatz_marketing_event_trigger" name="Event Triggers" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_event_trigger" sequence="85"/>
+    <menuitem id="menu_openbeatz_marketing_delivery_policy" name="Delivery Policies" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_delivery_policy" sequence="86"/>
+    <menuitem id="menu_openbeatz_marketing_campaign_outbox" name="External Outbox" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_campaign_outbox" sequence="87"/>
+</odoo>

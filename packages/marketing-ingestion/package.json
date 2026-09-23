@@ -1,0 +1,26 @@
+{
+  "name": "@openbeatz/marketing-ingestion",
+  "version": "0.1.0",
+  "description": "Versioned normalized-event contract for OpenBeatz marketing ingestion.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -28,6 +28,10 @@ Cross-system transformations are deliberately not client responsibilities.
 | `@openbeatz/sso-client`        | Typed SSO API boundary.                                                              |
 | `@openbeatz/ticketpay-to-odoo` | TicketPAY-to-Odoo synchronisation orchestration.                                     |
 | `@openbeatz/get-to-odoo`       | GET-to-Odoo synchronisation orchestration.                                           |
+| `@openbeatz/asana-client`      | Typed, read-only Asana source boundary for workspace migration.                      |
+| `@openbeatz/dropbox-client`    | Typed, read-only Dropbox source boundary for workspace migration.                    |
+| `@openbeatz/asana-to-odoo`     | Audited, idempotent Asana project and task migration workflow.                       |
+| `@openbeatz/dropbox-to-odoo`   | Audited, idempotent Dropbox folder and document migration workflow.                  |
 
 ## Commands
 

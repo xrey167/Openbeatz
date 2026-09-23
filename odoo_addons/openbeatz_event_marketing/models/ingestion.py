@@ -1,0 +1,116 @@
+from odoo import _, api, fields, models
+
+
+class OpenBeatzMarketingIngestion(models.AbstractModel):
+    _inherit = "openbeatz.marketing.ingestion"
+
+    @api.model
+    def _route_event(self, event, run):
+        result = super()._route_event(event, run)
+        if result is not None:
+            return result
+        data = event["data"]
+        if event["entityType"] == "event":
+            return self._ingest_event_definition(event, run)
+        engagement_type = data.get("engagementType")
+        if engagement_type not in {
+            "purchase",
+            "cancellation",
+            "check_in",
+            "event_started",
+            "event_ended",
+            "product",
+        }:
+            return None
+        partner = self._resolve_partner_reference(data.get("partnerIdentity")) or self._resolved_partner_from_review(event)
+        if not partner:
+            review = self._open_review(
+                event,
+                run,
+                "unresolved_partner",
+                resolution_reference=data.get("partnerIdentity"),
+            )
+            return self._review_required(run, review)
+        event_target = self._resolve_target_reference(data.get("eventIdentity"), "event.event")
+        product_target = self._resolve_target_reference(data.get("productIdentity"), "product.product")
+        engagement = self.env["openbeatz.marketing.event.engagement"].create(
+            {
+                "source": event["source"],
+                "external_id": event["externalId"],
+                "engagement_type": engagement_type,
+                "partner_id": partner.id,
+                "event_id": event_target.id if event_target else False,
+                "product_id": product_target.id if product_target else False,
+                "event_external_id": self._reference_external_id(data.get("eventIdentity")),
+                "product_external_id": self._reference_external_id(data.get("productIdentity")),
+                "ticket_external_id": data.get("ticketExternalId") or False,
+                "order_external_id": data.get("orderExternalId") or False,
+                "revenue_amount": data.get("revenueAmount") or 0.0,
+                "currency_code": data.get("currencyCode") or False,
+                "occurred_at": event["occurredAt"],
+                "payload_reference": event.get("payloadReference") or False,
+                "version_or_hash": event["versionOrHash"],
+            }
+        )
+        self.env["openbeatz.marketing.external.identity"].bind(
+            event["source"],
+            event["entityType"],
+            event["externalId"],
+            "openbeatz.marketing.event.engagement",
+            engagement.id,
+            event["versionOrHash"],
+        )
+        return self._complete(
+            run, "accepted", "openbeatz.marketing.event.engagement", engagement.id
+        )
+
+    @api.model
+    def _ingest_event_definition(self, event, run):
+        data = event["data"]
+        name = str(data.get("name") or "").strip()
+        starts_at = data.get("startsAt")
+        ends_at = data.get("endsAt")
+        if not name or not starts_at or not ends_at:
+            return self._reject(run, _("Event definitions require name, startsAt, and endsAt."))
+        try:
+            fields.Datetime.to_datetime(starts_at)
+            fields.Datetime.to_datetime(ends_at)
+        except (TypeError, ValueError):
+            return self._reject(run, _("Event startsAt and endsAt must be ISO datetimes."))
+        event_record = self.env["event.event"].create(
+            {"name": name, "date_begin": starts_at, "date_end": ends_at}
+        )
+        self.env["openbeatz.marketing.external.identity"].bind(
+            event["source"],
+            event["entityType"],
+            event["externalId"],
+            "event.event",
+            event_record.id,
+            event["versionOrHash"],
+        )
+        return self._complete(run, "accepted", "event.event", event_record.id)
+
+    @api.model
+    def _resolve_partner_reference(self, reference):
+        target = self._resolve_target_reference(reference, "res.partner")
+        return target if target else self.env["res.partner"]
+
+    @api.model
+    def _resolve_target_reference(self, reference, expected_model):
+        if not isinstance(reference, dict):
+            return self.env[expected_model]
+        source = str(reference.get("source") or "").strip()
+        entity_type = str(reference.get("entityType") or "").strip()
+        external_id = str(reference.get("externalId") or "").strip()
+        if not source or not entity_type or not external_id:
+            return self.env[expected_model]
+        identity = self.env["openbeatz.marketing.external.identity"].resolve(
+            source, entity_type, external_id
+        )
+        if not identity or identity.target_model != expected_model:
+            return self.env[expected_model]
+        return self.env[expected_model].browse(identity.target_res_id).exists()
+
+    @api.model
+    def _reference_external_id(self, reference):
+        return reference.get("externalId") if isinstance(reference, dict) else False

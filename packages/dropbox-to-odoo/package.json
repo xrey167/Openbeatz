@@ -1,0 +1,30 @@
+{
+  "name": "@openbeatz/dropbox-to-odoo",
+  "version": "0.1.0",
+  "description": "One-way, idempotent Dropbox-to-Odoo document migration workflows.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/dropbox-client": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^"
+  }
+}

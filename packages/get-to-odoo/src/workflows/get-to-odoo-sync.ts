@@ -1,27 +1,41 @@
-import { isAuditSink, isExternalIdMappingStore, type AuditSink, type ExternalIdMappingStore, type SyncResult } from "@openbeatz/integration-core";
+import { isAuditSink, type AuditSink, type SyncResult } from "@openbeatz/integration-core";
 import type { GetProject } from "@openbeatz/get-client";
-import type { OdooPartner } from "@openbeatz/odoo-client";
+import type {
+  MarketingIngestionPort,
+  MarketingIngestionResponse
+} from "@openbeatz/marketing-ingestion";
 
 export interface GetToOdooDependencies {
-  readonly mappings: ExternalIdMappingStore;
   readonly audit: AuditSink;
-  readonly upsertPartner: (
-    partner: Omit<OdooPartner, "id">,
-    existingId?: string
-  ) => Promise<OdooPartner>;
+  readonly marketingIngestion: MarketingIngestionPort;
 }
 export const isGetToOdooDependencies = (input: unknown): input is GetToOdooDependencies => {
   const value = input as Partial<GetToOdooDependencies> | null;
-  return typeof value === "object" && value !== null && isExternalIdMappingStore(value.mappings) && isAuditSink(value.audit) && typeof value.upsertPartner === "function";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    isAuditSink(value.audit) &&
+    typeof value.marketingIngestion?.ingest === "function"
+  );
+};
+
+const resultFor = (response: MarketingIngestionResponse): SyncResult => {
+  if (response.outcome === "accepted") return { created: 1, updated: 0, skipped: 0 };
+  if (response.outcome === "idempotentReplay" || response.outcome === "reviewRequired") {
+    return { created: 0, updated: 0, skipped: 1 };
+  }
+  throw new Error(
+    `Odoo marketing ingestion rejected the event: ${response.error ?? "unknown error"}`
+  );
 };
 
 export class GetToOdooSync {
   public constructor(private readonly dependencies: GetToOdooDependencies) {
-    if (!isGetToOdooDependencies(dependencies)) throw new TypeError("Invalid GET-to-Odoo dependencies");
+    if (!isGetToOdooDependencies(dependencies))
+      throw new TypeError("Invalid GET-to-Odoo dependencies");
   }
 
   public async syncProject(project: GetProject, correlationId: string): Promise<SyncResult> {
-    const mapping = await this.dependencies.mappings.find("get", project.id);
     await this.dependencies.audit.record({
       occurredAt: new Date().toISOString(),
       correlationId,
@@ -31,16 +45,25 @@ export class GetToOdooSync {
       subjectId: project.id
     });
     try {
-      const partner = await this.dependencies.upsertPartner(
-        { externalReference: project.id, name: project.name ?? `GET project ${project.id}` },
-        mapping?.internalId
-      );
-      await this.dependencies.mappings.upsert({
-        system: "get",
+      if (!project.beginDate || !project.endDate) {
+        throw new TypeError(
+          "GET project requires beginDate and endDate for an Odoo event projection"
+        );
+      }
+      const response = await this.dependencies.marketingIngestion.ingest({
+        source: "get",
+        entityType: "event",
         externalId: project.id,
-        internalId: partner.id,
-        updatedAt: new Date().toISOString()
+        occurredAt: project.updateDate,
+        correlationId,
+        versionOrHash: `get:project:${project.id}:${project.updateDate}`,
+        data: {
+          name: project.name ?? `GET project ${project.id}`,
+          startsAt: project.beginDate,
+          endsAt: project.endDate
+        }
       });
+      const result = resultFor(response);
       await this.dependencies.audit.record({
         occurredAt: new Date().toISOString(),
         correlationId,
@@ -49,9 +72,7 @@ export class GetToOdooSync {
         subjectType: "project",
         subjectId: project.id
       });
-      return mapping
-        ? { created: 0, updated: 1, skipped: 0 }
-        : { created: 1, updated: 0, skipped: 0 };
+      return result;
     } catch (error) {
       await this.dependencies.audit.record({
         occurredAt: new Date().toISOString(),

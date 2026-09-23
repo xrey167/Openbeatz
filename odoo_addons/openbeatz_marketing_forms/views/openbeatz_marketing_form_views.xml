@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_openbeatz_marketing_form_configuration_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.form.configuration.tree</field>
+        <field name="model">openbeatz.marketing.form.configuration</field>
+        <field name="arch" type="xml"><list><field name="name"/><field name="consent_text_id"/><field name="submission_count"/><field name="active"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_form_configuration_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.form.configuration.form</field>
+        <field name="model">openbeatz.marketing.form.configuration</field>
+        <field name="arch" type="xml">
+            <form><sheet><group><field name="name"/><field name="consent_text_id"/><field name="purpose" readonly="1"/><field name="legal_basis" readonly="1"/><field name="text_version" readonly="1"/><field name="active"/></group><group string="Privacy notice"><field name="privacy_notice" readonly="1"/></group><group string="Thank you"><field name="thank_you_message"/></group></sheet></form>
+        </field>
+    </record>
+    <record id="view_openbeatz_marketing_form_submission_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.form.submission.tree</field>
+        <field name="model">openbeatz.marketing.form.submission</field>
+        <field name="arch" type="xml"><list><field name="submitted_at"/><field name="form_id"/><field name="partner_id"/><field name="consent_granted"/><field name="utm_source"/><field name="utm_medium"/><field name="utm_campaign"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_consent_text_version_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.consent.text.version.tree</field>
+        <field name="model">openbeatz.marketing.consent.text.version</field>
+        <field name="arch" type="xml"><list><field name="name"/><field name="purpose"/><field name="version"/><field name="body_sha256"/><field name="active"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_consent_text_version_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.consent.text.version.form</field>
+        <field name="model">openbeatz.marketing.consent.text.version</field>
+        <field name="arch" type="xml"><form><sheet><group><field name="name"/><field name="purpose"/><field name="legal_basis"/><field name="version"/><field name="active"/><field name="body_sha256" readonly="1"/></group><group string="Text"><field name="body_html"/></group></sheet></form></field>
+    </record>
+    <record id="view_openbeatz_marketing_form_migration_audit_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.form.migration.audit.tree</field><field name="model">openbeatz.marketing.form.migration.audit</field>
+        <field name="arch" type="xml"><list><field name="create_date"/><field name="migration_key"/><field name="details"/></list></field>
+    </record>
+    <record id="view_openbeatz_marketing_form_migration_review_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.form.migration.review.tree</field><field name="model">openbeatz.marketing.form.migration.review</field>
+        <field name="arch" type="xml"><list><field name="state"/><field name="form_id"/><field name="reason"/><field name="details"/></list></field>
+    </record>
+    <record id="action_openbeatz_marketing_form_configuration" model="ir.actions.act_window"><field name="name">Website Forms</field><field name="res_model">openbeatz.marketing.form.configuration</field><field name="view_mode">list,form</field></record>
+    <record id="action_openbeatz_marketing_form_submission" model="ir.actions.act_window"><field name="name">Form Submissions</field><field name="res_model">openbeatz.marketing.form.submission</field><field name="view_mode">list</field></record>
+    <record id="action_openbeatz_marketing_consent_text_version" model="ir.actions.act_window"><field name="name">Consent Text Versions</field><field name="res_model">openbeatz.marketing.consent.text.version</field><field name="view_mode">list,form</field></record>
+    <record id="action_openbeatz_marketing_form_migration_audit" model="ir.actions.act_window"><field name="name">Form Migration Audit</field><field name="res_model">openbeatz.marketing.form.migration.audit</field><field name="view_mode">list</field></record>
+    <record id="action_openbeatz_marketing_form_migration_review" model="ir.actions.act_window"><field name="name">Form Migration Review</field><field name="res_model">openbeatz.marketing.form.migration.review</field><field name="view_mode">list</field></record>
+    <menuitem id="menu_openbeatz_marketing_forms" name="Website Forms" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_form_configuration" sequence="90"/>
+    <menuitem id="menu_openbeatz_marketing_form_submissions" name="Form Submissions" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_form_submission" sequence="100"/>
+    <menuitem id="menu_openbeatz_marketing_consent_text_versions" name="Consent Text Versions" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_consent_text_version" sequence="95"/>
+    <menuitem id="menu_openbeatz_marketing_form_migration_review" name="Form Migration Review" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_form_migration_review" sequence="96"/>
+    <menuitem id="menu_openbeatz_marketing_form_migration_audit" name="Form Migration Audit" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_form_migration_audit" sequence="97"/>
+</odoo>
