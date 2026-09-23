@@ -166,6 +166,8 @@ class OpenBeatzMarketingReplayRequest(models.Model):
                 "entityType": request.entity_type,
                 "externalId": request.external_id,
                 "correlationId": request.run_id.correlation_id,
+                "occurredAt": request.run_id.occurred_at,
+                "versionOrHash": request.run_id.version_or_hash,
                 "payloadReference": request.run_id.payload_reference or False,
             }
             for request in requests
@@ -199,6 +201,9 @@ class OpenBeatzMarketingReplayRequest(models.Model):
             "source": request.source,
             "entityType": request.entity_type,
             "externalId": request.external_id,
+            "correlationId": request.run_id.correlation_id,
+            "occurredAt": request.run_id.occurred_at,
+            "versionOrHash": request.run_id.version_or_hash,
             "payloadReference": request.run_id.payload_reference or False,
         }
 

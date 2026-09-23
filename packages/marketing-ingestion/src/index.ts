@@ -147,6 +147,8 @@ export interface MarketingReplayRequest {
   readonly entityType: string;
   readonly externalId: string;
   readonly correlationId: string;
+  readonly occurredAt: string;
+  readonly versionOrHash: string;
   readonly payloadReference?: string | undefined;
 }
 
@@ -169,12 +171,17 @@ function parseReplayRequest(
   const value = record(input, "Marketing replay request");
   const replayId = optionalPositiveInteger(value.replayId, "replayId");
   if (replayId === undefined) throw new TypeError("replayId must be a positive integer");
+  const occurredAt = requiredString(value.occurredAt, "occurredAt");
+  if (Number.isNaN(Date.parse(occurredAt)))
+    throw new TypeError("occurredAt must be an ISO datetime");
   const request = {
     replayId,
     source: requiredString(value.source, "source"),
     entityType: requiredString(value.entityType, "entityType"),
     externalId: requiredString(value.externalId, "externalId"),
     correlationId: requiredString(value.correlationId, "correlationId"),
+    occurredAt,
+    versionOrHash: requiredString(value.versionOrHash, "versionOrHash"),
     ...(value.payloadReference === false || value.payloadReference === undefined
       ? {}
       : { payloadReference: requiredString(value.payloadReference, "payloadReference") })
@@ -225,6 +232,17 @@ export interface MarketingReplayPayloadSource {
   loadReplay(request: ClaimedMarketingReplay): Promise<NormalizedMarketingEvent>;
 }
 
+const timestampInUtc = (value: string): number => {
+  // Odoo serializes stored UTC datetimes as "YYYY-MM-DD HH:mm:ss", whereas
+  // source connectors use ISO strings. Interpret timezone-less values as UTC
+  // so an exact stored event does not fail replay merely due to formatting.
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const normalized = hasTimezone ? value : `${value.replace(" ", "T")}Z`;
+  const timestamp = Date.parse(normalized);
+  if (Number.isNaN(timestamp)) throw new TypeError("Replay occurredAt must be an ISO datetime");
+  return timestamp;
+};
+
 /**
  * One safe replay attempt. Payload retention remains entirely in the source
  * connector; Odoo only receives the normalized event it originally accepted.
@@ -248,7 +266,10 @@ export class MarketingReplayWorker {
       if (
         event.source !== claimed.source ||
         event.entityType !== claimed.entityType ||
-        event.externalId !== claimed.externalId
+        event.externalId !== claimed.externalId ||
+        event.correlationId !== claimed.correlationId ||
+        event.versionOrHash !== claimed.versionOrHash ||
+        timestampInUtc(event.occurredAt) !== timestampInUtc(claimed.occurredAt)
       ) {
         throw new TypeError("Replay payload does not match the claimed source event");
       }

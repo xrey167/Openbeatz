@@ -226,7 +226,12 @@ class OpenBeatzMarketingCampaign(models.Model):
                 raise UserError(_("Only campaigns awaiting approval can be approved."))
             campaign._assert_campaign_delivery_path()
             campaign._write_transition({"state": "approved", "approved_revision": campaign.revision})
-            self.env["openbeatz.marketing.campaign.approval"].create(
+            # Approval evidence is created only by this controlled service
+            # action.  Marketing managers deliberately have no direct create
+            # permission on the immutable evidence model, so elevate only this
+            # write after the manager check above.  Keep the actual approver in
+            # the evidence rather than attributing it to the service user.
+            self.env["openbeatz.marketing.campaign.approval"].sudo().create(
                 {
                     "campaign_id": campaign.id,
                     "revision": campaign.revision,
@@ -342,7 +347,10 @@ class OpenBeatzMarketingCampaignRecipient(models.Model):
         self.env.cr.execute(
             """
             UPDATE openbeatz_marketing_campaign_recipient
-               SET snapshot_status = CASE WHEN status = 'eligible' THEN 'eligible' ELSE 'blocked' END,
+               SET snapshot_status = CASE
+                                        WHEN status IN ('eligible', 'sent', 'failed') THEN 'eligible'
+                                        ELSE 'blocked'
+                                     END,
                    snapshot_reason = status_reason,
                    snapshot_at = COALESCE(snapshot_at, prepared_at),
                    current_delivery_status = CASE WHEN status = 'eligible' THEN 'sendable' ELSE 'blocked' END,
@@ -362,7 +370,7 @@ class OpenBeatzMarketingCampaignRecipientEligibility(models.Model):
         "openbeatz.marketing.campaign.recipient", required=True, ondelete="cascade", index=True
     )
     campaign_id = fields.Many2one("openbeatz.marketing.campaign", required=True, ondelete="cascade", index=True)
-    campaign_revision = fields.Integer(required=True, index=True)
+    campaign_revision = fields.Integer(required=True, default=1, index=True)
     status = fields.Selection(
         [("sendable", "Sendable"), ("blocked", "Blocked")], required=True, index=True
     )
@@ -460,7 +468,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
 
     campaign_id = fields.Many2one("openbeatz.marketing.campaign", required=True, ondelete="cascade", index=True)
     partner_id = fields.Many2one("res.partner", required=True, ondelete="restrict", index=True)
-    campaign_revision = fields.Integer(required=True, index=True)
+    campaign_revision = fields.Integer(required=True, default=1, index=True)
     delivery_kind = fields.Selection([("broadcast", "Broadcast"), ("event", "Event")], required=True)
     state = fields.Selection(
         [("queued", "Queued"), ("claimed", "Claimed"), ("blocked", "Blocked"), ("dispatched", "Dispatched"), ("failed", "Failed"), ("invalidated", "Invalidated")],
@@ -469,6 +477,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
     state_reason = fields.Char()
     claim_id = fields.Char(index=True, readonly=True)
     claimed_by = fields.Char(readonly=True)
+    claimed_by_user_id = fields.Many2one("res.users", readonly=True, ondelete="restrict", index=True)
     claimed_at = fields.Datetime(readonly=True)
     claim_expires_at = fields.Datetime(readonly=True, index=True)
     provider_reference = fields.Char(readonly=True, index=True)
@@ -552,6 +561,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
                     "state_reason": "manual_retry",
                     "claim_id": False,
                     "claimed_by": False,
+                    "claimed_by_user_id": False,
                     "claimed_at": False,
                     "claim_expires_at": False,
                     "dispatch_error": False,
@@ -590,7 +600,8 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
         item._write_delivery_state(
             {
                 "state": "claimed", "state_reason": False, "claim_id": claim_id,
-                "claimed_by": worker_id, "claimed_at": now, "claim_expires_at": expires_at,
+                "claimed_by": worker_id, "claimed_by_user_id": self.env.user.id,
+                "claimed_at": now, "claim_expires_at": expires_at,
             }
         )
         partner = item.partner_id
@@ -602,18 +613,24 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
         }
 
     @api.model
-    def report_delivery_result(self, claim_id, outcome, provider_reference=False, error=False):
+    def report_delivery_result(self, claim_id, worker_id, outcome, provider_reference=False, error=False):
         if not self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_integrator"):
             raise AccessError(_("Only the marketing integrator may report deliveries."))
+        worker_id = str(worker_id or "").strip()
+        if not worker_id or len(worker_id) > 128:
+            raise ValidationError(_("A valid worker ID is required to report a delivery result."))
         if outcome not in {"dispatched", "failed", "queued"}:
             raise ValidationError(_("Delivery outcome must be dispatched, failed, or queued."))
         self.env.cr.execute(
             """
             SELECT id FROM openbeatz_marketing_campaign_outbox
-             WHERE claim_id = %s AND state = 'claimed'
+             WHERE claim_id = %s
+               AND state = 'claimed'
+               AND claimed_by = %s
+               AND claimed_by_user_id = %s
              FOR UPDATE
             """,
-            [str(claim_id or "")],
+            [str(claim_id or ""), worker_id, self.env.user.id],
         )
         row = self.env.cr.fetchone()
         item = self.sudo().browse(row[0]).exists() if row else self.browse()
@@ -694,7 +711,7 @@ class OpenBeatzMarketingEventTrigger(models.Model):
         [("email", "Email"), ("sms", "SMS"), ("whatsapp", "WhatsApp")], required=True
     )
     purpose = fields.Char(required=True)
-    campaign_revision = fields.Integer(required=True, index=True)
+    campaign_revision = fields.Integer(required=True, default=1, index=True)
     occurred_at = fields.Datetime(required=True, index=True)
     state = fields.Selection(
         [("queued", "Queued"), ("blocked", "Blocked"), ("dispatched", "Dispatched"), ("failed", "Failed"), ("invalidated", "Invalidated")],

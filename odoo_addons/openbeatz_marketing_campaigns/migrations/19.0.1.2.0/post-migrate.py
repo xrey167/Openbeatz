@@ -20,9 +20,21 @@ def migrate(cr, version):
     cr.execute(
         """
         UPDATE openbeatz_marketing_campaign_outbox
+           SET campaign_revision = 1
+         WHERE campaign_revision IS NULL
+        """
+    )
+    cr.execute(
+        """
+        UPDATE openbeatz_marketing_campaign_outbox
            SET state = 'invalidated',
-               state_reason = 'migration_requires_reapproval'
-         WHERE state = 'queued'
+               state_reason = 'migration_requires_reapproval',
+               claim_id = NULL,
+               claimed_by = NULL,
+               claimed_by_user_id = NULL,
+               claimed_at = NULL,
+               claim_expires_at = NULL
+          WHERE state IN ('queued', 'claimed')
         """
     )
     cr.execute(

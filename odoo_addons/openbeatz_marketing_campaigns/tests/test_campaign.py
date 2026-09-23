@@ -1,4 +1,7 @@
-from odoo.exceptions import AccessError, UserError
+import importlib.util
+from pathlib import Path
+
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import SavepointCase
 
 
@@ -266,6 +269,37 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         self.assertEqual(campaign.state, "draft")
         self.assertEqual(campaign.revision, 2)
 
+    def test_mailing_attachment_change_invalidates_linked_approval(self):
+        self.policy.write({"mode": "odoo_mailing"})
+        mailing = self.env["mailing.mailing"].create(
+            {
+                "subject": "Attachment evidence", "body_html": "<p>Original</p>",
+                "email_from": "marketing@example.test",
+                "mailing_model_id": self.env["ir.model"]._get_id("res.partner"),
+            }
+        )
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Attachment revision", "code": "attachment-revision-2026",
+                "segment_id": self.env["openbeatz.marketing.segment"].create(
+                    {"name": "Attachment purchasers", "engagement_type": "purchase"}
+                ).id,
+                "mailing_id": mailing.id, "channel": "email", "purpose": "newsletter",
+                "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "attachment-revision-2026",
+            }
+        )
+        campaign.action_prepare_audience()
+        campaign.action_request_approval()
+        campaign.action_approve()
+        attachment = self.env["ir.attachment"].create(
+            {"name": "campaign-terms.txt", "type": "binary", "datas": "YXBwcm92ZWQ="}
+        )
+
+        mailing.write({"attachment_ids": [(4, attachment.id)]})
+
+        self.assertEqual(campaign.state, "draft")
+        self.assertEqual(campaign.revision, 2)
+
     def test_non_material_mailing_change_keeps_approval_evidence_current(self):
         self.policy.write({"mode": "odoo_mailing"})
         mailing = self.env["mailing.mailing"].create(
@@ -317,6 +351,32 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
                 {"campaign_id": campaign.id, "partner_id": self.partner.id, "revision": 1, "status": "eligible"}
             )
 
+    def test_manager_approval_creates_evidence_through_controlled_service(self):
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Manager approval", "code": "manager-approval-2026",
+                "segment_id": self.env["openbeatz.marketing.segment"].create(
+                    {"name": "Manager approval purchasers", "engagement_type": "purchase"}
+                ).id,
+                "channel": "email", "purpose": "newsletter",
+                "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "manager-approval-2026",
+            }
+        )
+        manager_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_manager")
+        user_group = self.env.ref("base.group_user")
+        manager = self.env["res.users"].with_context(no_reset_password=True).create(
+            {"name": "Approval Manager", "login": "approval-manager@example.test", "groups_id": [(6, 0, [user_group.id, manager_group.id])]},
+        )
+        campaign.action_prepare_audience()
+        campaign.action_request_approval()
+
+        campaign.with_user(manager).action_approve()
+
+        campaign.invalidate_recordset(["state", "approved_revision", "approval_ids"])
+        self.assertEqual(campaign.state, "approved")
+        self.assertEqual(campaign.approved_revision, campaign.revision)
+        self.assertEqual(campaign.approval_ids.approved_by, manager)
+
     def test_outbox_uses_claim_and_result_instead_of_direct_write(self):
         campaign = self.env["openbeatz.marketing.campaign"].create(
             {
@@ -340,7 +400,50 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         with self.assertRaises(AccessError):
             outbox.with_user(integrator).write({"state": "dispatched"})
         claim = outbox.with_user(integrator).claim_delivery(outbox.id, "worker-a")
-        result = outbox.with_user(integrator).report_delivery_result(claim["claimId"], "dispatched", "provider-1")
+        result = outbox.with_user(integrator).report_delivery_result(
+            claim["claimId"], "worker-a", "dispatched", "provider-1"
+        )
+        self.assertEqual(result["state"], "dispatched")
+
+    def test_delivery_result_rejects_a_foreign_worker_and_integrator(self):
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Claim ownership", "code": "claim-ownership-2026",
+                "segment_id": self.env["openbeatz.marketing.segment"].create(
+                    {"name": "Claim ownership purchasers", "engagement_type": "purchase"}
+                ).id,
+                "channel": "email", "purpose": "newsletter",
+                "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "claim-ownership-2026",
+            }
+        )
+        campaign.action_prepare_audience()
+        campaign.action_request_approval()
+        campaign.action_approve()
+        outbox = self.env["openbeatz.marketing.campaign.outbox"].search(
+            [("campaign_id", "=", campaign.id)], limit=1
+        )
+        integrator_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
+        user_group = self.env.ref("base.group_user")
+        claiming_integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {"name": "Claiming Integrator", "login": "claiming-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+        )
+        foreign_integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {"name": "Foreign Integrator", "login": "foreign-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+        )
+        claim = outbox.with_user(claiming_integrator).claim_delivery(outbox.id, "worker-a")
+
+        with self.assertRaises(ValidationError):
+            outbox.with_user(foreign_integrator).report_delivery_result(
+                claim["claimId"], "worker-b", "dispatched", "provider-foreign"
+            )
+        with self.assertRaises(ValidationError):
+            outbox.with_user(claiming_integrator).report_delivery_result(
+                claim["claimId"], "worker-b", "dispatched", "provider-foreign"
+            )
+
+        result = outbox.with_user(claiming_integrator).report_delivery_result(
+            claim["claimId"], "worker-a", "dispatched", "provider-a"
+        )
         self.assertEqual(result["state"], "dispatched")
 
     def test_operations_can_retry_only_a_provider_failed_delivery(self):
@@ -370,8 +473,47 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
             {"name": "Marketing Operations", "login": "operations@example.test", "groups_id": [(6, 0, [user_group.id, operations_group.id])]},
         )
         claim = outbox.with_user(integrator).claim_delivery(outbox.id, "worker-retry")
-        outbox.with_user(integrator).report_delivery_result(claim["claimId"], "failed", error="timeout")
+        outbox.with_user(integrator).report_delivery_result(
+            claim["claimId"], "worker-retry", "failed", error="timeout"
+        )
         outbox.with_user(operations).action_retry_failed_delivery()
         self.assertEqual(outbox.state, "queued")
         with self.assertRaises(UserError):
             outbox.with_user(operations).action_retry_failed_delivery()
+
+    def test_current_version_migration_invalidates_pending_deliveries(self):
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Migration campaign", "code": "migration-campaign-2026",
+                "segment_id": self.env["openbeatz.marketing.segment"].create(
+                    {"name": "Migration purchasers", "engagement_type": "purchase"}
+                ).id,
+                "channel": "email", "purpose": "newsletter",
+                "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "migration-campaign-2026",
+            }
+        )
+        campaign._write_transition({"state": "approved", "approved_revision": campaign.revision})
+        trigger = self.env["openbeatz.marketing.event.trigger"].create(
+            {
+                "campaign_id": campaign.id, "engagement_id": self.engagement.id,
+                "partner_id": self.partner.id, "channel": "email", "purpose": "newsletter",
+                "campaign_revision": campaign.revision, "occurred_at": self.engagement.occurred_at,
+                "state": "queued",
+            }
+        )
+        outbox = self.env["openbeatz.marketing.campaign.outbox"].create_or_get(
+            campaign, self.partner, "event"
+        )
+        migration_path = Path(__file__).resolve().parents[1] / "migrations" / "19.0.1.3.0" / "post-migrate.py"
+        spec = importlib.util.spec_from_file_location("openbeatz_campaign_migration_190130", migration_path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        migration.migrate(self.env.cr, "19.0.1.3.0")
+        campaign.invalidate_recordset(["state", "approved_revision"])
+        trigger.invalidate_recordset(["state", "state_reason"])
+        outbox.invalidate_recordset(["state", "state_reason"])
+        self.assertEqual(campaign.state, "draft")
+        self.assertFalse(campaign.approved_revision)
+        self.assertEqual(trigger.state, "invalidated")
+        self.assertEqual(outbox.state, "invalidated")

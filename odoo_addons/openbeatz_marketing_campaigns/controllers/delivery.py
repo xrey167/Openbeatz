@@ -25,8 +25,8 @@ class OpenBeatzMarketingDeliveryController(http.Controller):
         csrf=False,
     )
     def report_delivery_result(
-        self, claim_id=None, outcome=None, provider_reference=False, error=False, **kwargs
+        self, claim_id=None, worker_id=None, outcome=None, provider_reference=False, error=False, **kwargs
     ):
         return request.env["openbeatz.marketing.campaign.outbox"].report_delivery_result(
-            claim_id, outcome, provider_reference, error
+            claim_id, worker_id, outcome, provider_reference, error
         )

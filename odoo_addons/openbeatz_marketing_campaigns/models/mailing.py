@@ -17,7 +17,7 @@ class OpenBeatzMarketingMailing(models.Model):
 
     _openbeatz_material_fields = {
         "subject", "body_html", "body_arch", "email_from", "reply_to", "mailing_model_id",
-        "mailing_domain", "mailing_on_mailing_list", "contact_list_ids",
+        "mailing_domain", "mailing_on_mailing_list", "contact_list_ids", "attachment_ids",
     }
 
     def _openbeatz_content_fingerprint(self):

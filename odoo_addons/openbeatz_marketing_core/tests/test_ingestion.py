@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import SavepointCase
 
@@ -311,10 +312,16 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
         )
         requests = self.env["openbeatz.marketing.replay.request"].with_user(integrator).list_requested()
         self.assertEqual(requests[0]["replayId"], replay_request.id)
+        self.assertEqual(requests[0]["correlationId"], event["correlationId"])
+        self.assertEqual(requests[0]["versionOrHash"], event["versionOrHash"])
+        self.assertEqual(fields.Datetime.to_string(requests[0]["occurredAt"]), event["occurredAt"])
         claim = self.env["openbeatz.marketing.replay.request"].with_user(integrator).claim_replay(
             replay_request.id, "replay-worker"
         )
         self.assertTrue(claim["claimId"])
+        self.assertEqual(claim["correlationId"], event["correlationId"])
+        self.assertEqual(claim["versionOrHash"], event["versionOrHash"])
+        self.assertEqual(fields.Datetime.to_string(claim["occurredAt"]), event["occurredAt"])
         self.assertEqual(replay_request.state, "delivered")
         replay = self.ingestion.ingest(event)
         self.assertEqual(replay["outcome"], "accepted")

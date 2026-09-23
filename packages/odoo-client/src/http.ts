@@ -1,5 +1,16 @@
 import { IntegrationError, isWithSchema, parseWithSchema } from "@openbeatz/integration-core";
 import { z } from "zod";
+import { isOdooSessionCookieJar, type OdooSessionCookieJar } from "./http-session.js";
+
+export {
+  OdooSessionCookieJar,
+  odooSessionCookieJarOptionsSchema,
+  odooSessionCookieSchema,
+  parseOdooSessionCookie,
+  parseOdooSessionCookieJarOptions
+} from "./http-session.js";
+export { isOdooSessionCookieJar };
+export type { OdooSessionCookie, OdooSessionCookieJarOptions } from "./http-session.js";
 
 const maxJsonDepth = 64;
 const maxJsonNodes = 10_000;
@@ -17,12 +28,7 @@ export interface OdooHttpJsonObject {
   readonly [key: string]: OdooHttpJson;
 }
 export type OdooHttpJson =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly OdooHttpJson[]
-  | OdooHttpJsonObject;
+  null | boolean | number | string | readonly OdooHttpJson[] | OdooHttpJsonObject;
 
 const isJson = (input: unknown): input is OdooHttpJson => {
   const active = new Set<object>();
@@ -52,7 +58,9 @@ const isJson = (input: unknown): input is OdooHttpJson => {
     stack.push({ value, depth: current.depth, leave: true });
     const values = Array.isArray(value)
       ? value
-      : Object.keys(value as Record<string, unknown>).map((key) => (value as Record<string, unknown>)[key]);
+      : Object.keys(value as Record<string, unknown>).map(
+          (key) => (value as Record<string, unknown>)[key]
+        );
     for (let index = values.length - 1; index >= 0; index -= 1)
       stack.push({ value: values[index], depth: current.depth + 1 });
   }
@@ -84,14 +92,25 @@ export const parseOdooHttpRouteKind = (input: unknown): OdooHttpRouteKind =>
   parseWithSchema(odooHttpRouteKindSchema, input, "Odoo HTTP route kind");
 export const isOdooHttpRouteKind = isWithSchema<OdooHttpRouteKind>(odooHttpRouteKindSchema);
 
-const headerNameSchema = z.string().trim().min(1).max(128).regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
-const headerValueSchema = z.string().max(8_192).refine((value) => !/[\r\n]/.test(value), "Header values must not contain newlines");
+const headerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
+const headerValueSchema = z
+  .string()
+  .max(8_192)
+  .refine((value) => !/[\r\n]/.test(value), "Header values must not contain newlines");
 export const odooHttpHeadersSchema = z
   .record(headerNameSchema, headerValueSchema)
   .superRefine((headers, context) => {
     for (const name of Object.keys(headers)) {
       if (forbiddenRequestHeaders.has(name.toLowerCase()))
-        context.addIssue({ code: "custom", message: `The ${name} header is managed by the transport` });
+        context.addIssue({
+          code: "custom",
+          message: `The ${name} header is managed by the transport`
+        });
     }
   });
 export type OdooHttpHeaders = z.infer<typeof odooHttpHeadersSchema>;
@@ -133,6 +152,7 @@ export const odooHttpRequestSchema = z.object({
   route: routeSchema,
   method: odooHttpMethodSchema,
   kind: odooHttpRouteKindSchema.optional(),
+  csrf: z.boolean().optional(),
   query: z.record(z.string().trim().min(1).max(128), odooHttpQueryValueSchema).optional(),
   headers: odooHttpHeadersSchema.optional(),
   body: odooHttpJsonSchema.optional()
@@ -154,9 +174,12 @@ export const isOdooHttpResponse = isWithSchema<OdooHttpResponse>(odooHttpRespons
 
 export interface OdooHttpFetchHeaders {
   get(name: string): string | null;
+  getSetCookie?(): readonly string[];
 }
 export const isOdooHttpFetchHeaders = (input: unknown): input is OdooHttpFetchHeaders =>
-  typeof input === "object" && input !== null && typeof (input as OdooHttpFetchHeaders).get === "function";
+  typeof input === "object" &&
+  input !== null &&
+  typeof (input as OdooHttpFetchHeaders).get === "function";
 
 export interface OdooHttpFetchResponse {
   readonly ok: boolean;
@@ -183,20 +206,42 @@ export interface OdooHttpFetchInit {
   readonly signal?: AbortSignal | undefined;
   readonly redirect: "error";
 }
-export type OdooHttpFetch = (url: string, init: OdooHttpFetchInit) => Promise<OdooHttpFetchResponse>;
-export const isOdooHttpFetch = (input: unknown): input is OdooHttpFetch => typeof input === "function";
+export type OdooHttpFetch = (
+  url: string,
+  init: OdooHttpFetchInit
+) => Promise<OdooHttpFetchResponse>;
+export const isOdooHttpFetch = (input: unknown): input is OdooHttpFetch =>
+  typeof input === "function";
+
+/** Supplies a CSRF token from a caller-owned authenticated session without exposing it in request contracts. */
+export interface OdooCsrfTokenProvider {
+  getToken(): string | Promise<string>;
+}
+export const isOdooCsrfTokenProvider = (input: unknown): input is OdooCsrfTokenProvider =>
+  typeof input === "object" &&
+  input !== null &&
+  typeof (input as OdooCsrfTokenProvider).getToken === "function";
 
 export const odooHttpClientOptionsSchema = z.object({
   baseUrl: z.string().url(),
   headers: odooHttpHeadersSchema.optional(),
   fetch: z.custom<OdooHttpFetch>(isOdooHttpFetch).optional(),
+  session: z.custom<OdooSessionCookieJar>(isOdooSessionCookieJar).optional(),
+  csrfTokenProvider: z.custom<OdooCsrfTokenProvider>(isOdooCsrfTokenProvider).optional(),
   requestTimeoutMs: z.number().int().positive().max(300_000).optional(),
-  maxResponseBytes: z.number().int().positive().max(128 * 1024 * 1024).optional()
+  maxResponseBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(128 * 1024 * 1024)
+    .optional()
 });
 export type OdooHttpClientOptions = z.infer<typeof odooHttpClientOptionsSchema>;
 export const parseOdooHttpClientOptions = (input: unknown): OdooHttpClientOptions =>
   parseWithSchema(odooHttpClientOptionsSchema, input, "Odoo HTTP client options");
-export const isOdooHttpClientOptions = isWithSchema<OdooHttpClientOptions>(odooHttpClientOptionsSchema);
+export const isOdooHttpClientOptions = isWithSchema<OdooHttpClientOptions>(
+  odooHttpClientOptionsSchema
+);
 
 export const odooControllerJsonRpcRequestSchema = z.object({
   route: routeSchema,
@@ -232,7 +277,8 @@ const requestUrl = (
 ): string => {
   const base = new URL(baseUrl);
   const url = new URL(route, base);
-  if (url.origin !== base.origin) throw new OdooHttpError("Odoo route escaped the configured origin", "protocol", 0);
+  if (url.origin !== base.origin)
+    throw new OdooHttpError("Odoo route escaped the configured origin", "protocol", 0);
   if (query !== undefined)
     for (const [key, value] of Object.entries(query)) {
       const values = Array.isArray(value) ? value : [value];
@@ -254,7 +300,11 @@ const decodeBody = async (response: OdooHttpFetchResponse, maxBytes: number): Pr
       bytes += next.value.byteLength;
       if (bytes > maxBytes) {
         await reader.cancel();
-        throw new OdooHttpError(`Odoo response exceeds the ${maxBytes}-byte limit`, "protocol", response.status);
+        throw new OdooHttpError(
+          `Odoo response exceeds the ${maxBytes}-byte limit`,
+          "protocol",
+          response.status
+        );
       }
       text += decoder.decode(next.value, { stream: true });
     }
@@ -275,7 +325,11 @@ const parseResponse = (response: OdooHttpFetchResponse, body: string): OdooHttpR
       throw new OdooHttpError("Odoo returned invalid JSON", "protocol", response.status, cause);
     }
   }
-  return parseOdooHttpResponse({ status: response.status, ...(type === undefined ? {} : { contentType: type }), body });
+  return parseOdooHttpResponse({
+    status: response.status,
+    ...(type === undefined ? {} : { contentType: type }),
+    body
+  });
 };
 
 /** Fixed-origin, bounded HTTP transport for known Odoo routes. */
@@ -292,17 +346,49 @@ export class OdooHttpClient {
 
   public async request(input: OdooHttpRequest): Promise<OdooHttpResponse> {
     const request = parseOdooHttpRequest(input);
-    const controller = this.options.requestTimeoutMs === undefined ? undefined : new AbortController();
-    const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), this.options.requestTimeoutMs);
+    const controller =
+      this.options.requestTimeoutMs === undefined ? undefined : new AbortController();
+    const timer =
+      controller === undefined
+        ? undefined
+        : setTimeout(() => controller.abort(), this.options.requestTimeoutMs);
     try {
-      const body = request.body === undefined ? undefined : JSON.stringify(request.body);
-      const response = await this.fetchImplementation(requestUrl(this.options.baseUrl, request.route, request.query), {
+      let requestBody = request.body;
+      if (request.csrf === true) {
+        if (this.options.csrfTokenProvider === undefined)
+          throw new OdooHttpError(
+            "A CSRF token provider is required for this Odoo request",
+            "protocol",
+            0
+          );
+        if (typeof requestBody !== "object" || requestBody === null || Array.isArray(requestBody))
+          throw new OdooHttpError(
+            "CSRF-protected Odoo requests require an object body",
+            "protocol",
+            0
+          );
+        if ("csrf_token" in requestBody)
+          throw new OdooHttpError(
+            "CSRF tokens are managed by the configured provider",
+            "protocol",
+            0
+          );
+        const token = await this.options.csrfTokenProvider.getToken();
+        if (!token.trim())
+          throw new OdooHttpError("The CSRF token provider returned an empty token", "protocol", 0);
+        requestBody = { ...requestBody, csrf_token: token };
+      }
+      const body = requestBody === undefined ? undefined : JSON.stringify(requestBody);
+      const url = requestUrl(this.options.baseUrl, request.route, request.query);
+      const cookie = this.options.session?.headerFor(url);
+      const response = await this.fetchImplementation(url, {
         method: request.method,
         headers: {
           accept: request.kind === "http" ? "application/json, text/plain" : "application/json",
           ...(body === undefined ? {} : { "content-type": "application/json" }),
           ...this.options.headers,
-          ...request.headers
+          ...request.headers,
+          ...(cookie === undefined ? {} : { cookie })
         },
         ...(body === undefined ? {} : { body }),
         ...(controller === undefined ? {} : { signal: controller.signal }),
@@ -310,9 +396,18 @@ export class OdooHttpClient {
       });
       if (!isOdooHttpFetchResponse(response))
         throw new OdooHttpError("Fetch adapter returned an invalid response", "protocol", 0);
-      const parsed = parseResponse(response, await decodeBody(response, this.options.maxResponseBytes ?? 1_048_576));
+      for (const value of response.headers.getSetCookie?.() ?? [])
+        this.options.session?.setFromHeader(value);
+      const parsed = parseResponse(
+        response,
+        await decodeBody(response, this.options.maxResponseBytes ?? 1_048_576)
+      );
       if (!response.ok)
-        throw new OdooHttpError(`Odoo HTTP request failed with HTTP ${response.status}`, "transport", response.status);
+        throw new OdooHttpError(
+          `Odoo HTTP request failed with HTTP ${response.status}`,
+          "transport",
+          response.status
+        );
       return parsed;
     } catch (cause) {
       if (cause instanceof OdooHttpError) throw cause;
@@ -346,25 +441,48 @@ export class OdooControllerClient {
       body: { jsonrpc: "2.0", method: "call", params: request.params, id: this.requestId++ }
     });
     if (typeof response.body !== "object" || response.body === null || Array.isArray(response.body))
-      throw new OdooHttpError("Odoo controller returned an invalid JSON-RPC envelope", "protocol", response.status);
+      throw new OdooHttpError(
+        "Odoo controller returned an invalid JSON-RPC envelope",
+        "protocol",
+        response.status
+      );
     const envelope = response.body as Record<string, unknown>;
     if (envelope.jsonrpc !== "2.0")
-      throw new OdooHttpError("Odoo controller returned an invalid JSON-RPC version", "protocol", response.status);
+      throw new OdooHttpError(
+        "Odoo controller returned an invalid JSON-RPC version",
+        "protocol",
+        response.status
+      );
     if ("error" in envelope)
-      throw new OdooHttpError("Odoo controller returned a JSON-RPC error", "remote", response.status);
+      throw new OdooHttpError(
+        "Odoo controller returned a JSON-RPC error",
+        "remote",
+        response.status
+      );
     if (!("result" in envelope))
-      throw new OdooHttpError("Odoo controller response did not contain a result", "protocol", response.status);
+      throw new OdooHttpError(
+        "Odoo controller response did not contain a result",
+        "protocol",
+        response.status
+      );
     try {
       return resultSchema.parse(envelope.result);
     } catch (cause) {
-      throw new OdooHttpError("Odoo controller result failed validation", "protocol", response.status, cause);
+      throw new OdooHttpError(
+        "Odoo controller result failed validation",
+        "protocol",
+        response.status,
+        cause
+      );
     }
   }
 }
 
-export const createOdooHttpClient = (options: OdooHttpClientOptions): OdooHttpClient => new OdooHttpClient(options);
+export const createOdooHttpClient = (options: OdooHttpClientOptions): OdooHttpClient =>
+  new OdooHttpClient(options);
 export const createOdooControllerClient = (options: OdooHttpClientOptions): OdooControllerClient =>
   new OdooControllerClient(createOdooHttpClient(options));
 
 /** Exposed for deterministic test adapters and telemetry byte accounting. */
-export const odooHttpBodyByteLength = (value: string): number => textEncoder.encode(value).byteLength;
+export const odooHttpBodyByteLength = (value: string): number =>
+  textEncoder.encode(value).byteLength;

@@ -73,6 +73,8 @@ describe("normalized marketing ingestion contract", () => {
               entityType: event.entityType,
               externalId: event.externalId,
               correlationId: event.correlationId,
+              occurredAt: event.occurredAt,
+              versionOrHash: event.versionOrHash,
               payloadReference: event.payloadReference
             }
           ]);
@@ -85,6 +87,9 @@ describe("normalized marketing ingestion contract", () => {
             entityType: event.entityType,
             externalId: event.externalId,
             correlationId: event.correlationId,
+            // Odoo serializes its UTC datetime field without a timezone.
+            occurredAt: "2026-09-23 12:00:00",
+            versionOrHash: event.versionOrHash,
             payloadReference: event.payloadReference
           });
         }
@@ -112,7 +117,9 @@ describe("normalized marketing ingestion contract", () => {
             source: event.source,
             entityType: event.entityType,
             externalId: event.externalId,
-            correlationId: event.correlationId
+            correlationId: event.correlationId,
+            occurredAt: event.occurredAt,
+            versionOrHash: event.versionOrHash
           }
         ]),
       claim: () =>
@@ -122,7 +129,9 @@ describe("normalized marketing ingestion contract", () => {
           source: event.source,
           entityType: event.entityType,
           externalId: event.externalId,
-          correlationId: event.correlationId
+          correlationId: event.correlationId,
+          occurredAt: event.occurredAt,
+          versionOrHash: event.versionOrHash
         }),
       reportFailure: (...args: unknown[]) => {
         failures.push(args);
@@ -133,6 +142,50 @@ describe("normalized marketing ingestion contract", () => {
       replayPort,
       { ingest: () => Promise.resolve({ outcome: "accepted" }) },
       { loadReplay: () => Promise.resolve({ ...event, externalId: "wrong-event" }) },
+      "worker-1"
+    );
+
+    await expect(worker.processNext()).rejects.toThrow("does not match");
+    expect(failures).toEqual([
+      ["lease-8", "Replay payload does not match the claimed source event"]
+    ]);
+  });
+
+  it("rejects an updated payload with the same external identity", async () => {
+    const failures: unknown[][] = [];
+    const replayPort = {
+      listRequested: () =>
+        Promise.resolve([
+          {
+            replayId: 8,
+            source: event.source,
+            entityType: event.entityType,
+            externalId: event.externalId,
+            correlationId: event.correlationId,
+            occurredAt: event.occurredAt,
+            versionOrHash: event.versionOrHash
+          }
+        ]),
+      claim: () =>
+        Promise.resolve({
+          replayId: 8,
+          claimId: "lease-8",
+          source: event.source,
+          entityType: event.entityType,
+          externalId: event.externalId,
+          correlationId: event.correlationId,
+          occurredAt: "2026-09-23 12:00:00",
+          versionOrHash: event.versionOrHash
+        }),
+      reportFailure: (...args: unknown[]) => {
+        failures.push(args);
+        return Promise.resolve();
+      }
+    };
+    const worker = new MarketingReplayWorker(
+      replayPort,
+      { ingest: () => Promise.resolve({ outcome: "accepted" }) },
+      { loadReplay: () => Promise.resolve({ ...event, versionOrHash: "sha256:updated" }) },
       "worker-1"
     );
 

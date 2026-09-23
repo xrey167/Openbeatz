@@ -5,3 +5,4 @@ export * from "./transport/index.js";
 export * from "./automation.js";
 export * from "./json2-transport.js";
 export * from "./http.js";
+export * from "./http-session.js";

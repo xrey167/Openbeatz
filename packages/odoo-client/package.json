@@ -39,7 +39,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/http.ts src/api/index.ts src/models/index.ts src/transport/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "build": "tsup src/index.ts src/http.ts src/http-session.ts src/api/index.ts src/models/index.ts src/transport/index.ts --format esm,cjs --dts --clean --sourcemap",
     "clean": "tsup --clean",
     "typecheck": "tsc --noEmit"
   },
