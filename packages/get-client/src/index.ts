@@ -3,13 +3,13 @@ export {
   GetClient,
   createGetClient,
   type GetClientConfig,
+  type GetClientOptions,
   type GetTransactionFilter
 } from "./api/index.js";
 export {
   GET_API_BASE_URL,
   GetApiError,
   GetFetchTransport,
-  type GetClientOptions,
   type GetFetch,
   type GetFetchInit,
   type GetFetchResponse

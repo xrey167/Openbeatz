@@ -8,5 +8,6 @@ export {
   GetClient,
   createGetClient,
   type GetClientConfig,
+  type GetClientOptions,
   type GetTransactionFilter
 } from "./get-client.js";

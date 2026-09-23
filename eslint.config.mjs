@@ -7,6 +7,8 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "**/node_modules/**",
+      "**/*.test.mjs",
+      "scripts/**/*.mjs",
       "eslint.config.mjs",
       "prettier.config.mjs",
       "vitest.config.mts"

@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { HttpRequest, HttpTransport } from "@openbeatz/integration-core";
-import {
-  GetClient,
-  GetFetchTransport,
-  companySchema,
-  projectSchema,
-  type GetFetch
-} from "./index.js";
+import { GetClient } from "./api/index.js";
+import { GetFetchTransport, type GetFetch } from "./transport/index.js";
+import { companySchema, projectSchema } from "./models/index.js";
 import { GetClient as ApiGetClient } from "./api/index.js";
 import { projectSchema as ModelProjectSchema } from "./models/index.js";
 

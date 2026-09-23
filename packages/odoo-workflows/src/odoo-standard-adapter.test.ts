@@ -1,6 +1,7 @@
 import { InMemoryExternalIdentityRegistry } from "@openbeatz/integration-core";
 import { describe, expect, it } from "vitest";
-import { OdooClient, type OdooFetch } from "@openbeatz/odoo-client";
+import { OdooClient } from "@openbeatz/odoo-client";
+import type { OdooFetch } from "@openbeatz/odoo-client/transport";
 import { OdooStandardAdapter } from "./odoo-standard-adapter.js";
 
 const clientFor = (fetch: OdooFetch) =>

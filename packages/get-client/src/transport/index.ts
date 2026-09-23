@@ -3,8 +3,8 @@ export {
   GET_API_BASE_URL,
   GetApiError,
   GetFetchTransport,
-  type GetClientOptions,
+  type GetFetchTransportOptions,
   type GetFetch,
   type GetFetchInit,
   type GetFetchResponse
-} from "../api/get-client.js";
+} from "./get-fetch-transport.js";
