@@ -2,6 +2,10 @@
 
 Typed Odoo JSON-RPC boundary. It exposes Odoo endpoints and standard Odoo services; source-to-Odoo transformations remain workflow concerns.
 
+The package also exposes a transport-neutral automation layer: use JSON-RPC for existing Odoo
+installations, JSON-2 with an API key for Odoo 19, and keep native MCP sessions in
+`@openbeatz/odoo-mcp`.
+
 ## Structure
 
 ```text
@@ -22,12 +26,60 @@ const partners = await odoo.partners.searchRead([], ["name", "email"]);
 
 `OdooClient` provides JSON-RPC authentication, generic `models` operations and named services for common Odoo models. Requests can be configured with `requestTimeoutMs` and `retryPolicy`; failures surface as `OdooApiError`. Mapping and external-identity handling belong to `@openbeatz/odoo-workflows`; GET-to-Odoo and TicketPAY-to-Odoo mappings live in their respective workflow packages.
 
+## Odoo 19 JSON-2 and automation
+
+`OdooJson2Transport` uses a scoped Odoo API key and accepts named arguments only. It intentionally
+does not silently fall back to JSON-RPC.
+
+```ts
+import {
+  createOdooJson2Transport,
+  OdooActionExecutor,
+  OdooCommand,
+} from "@openbeatz/odoo-client";
+
+const transport = createOdooJson2Transport({
+  url: "https://odoo.example.com",
+  apiKey: process.env.ODOO_API_KEY!,
+  database: "production",
+});
+
+const actions = new OdooActionExecutor({
+  allowedActions: ["sale.confirm"],
+});
+await actions.execute(transport, {
+  type: "sale.confirm",
+  ids: [42],
+  idempotencyKey: "sales-order-42-confirm",
+});
+
+const tagCommands = [OdooCommand.link(7), OdooCommand.set([7, 9])];
+```
+
+`OdooHookRunner` provides non-mutating request lifecycle hooks. `afterResponse` and `onError` are
+strictly observational: a failing observer is reported through `onHookError` and cannot turn a
+completed Odoo request into a failure or replace the original transport error. `beforeRequest` is
+the sole guard hook and may reject before network I/O.
+
+`OdooReactionDispatcher` claims an event before invoking any reaction, tracks each successfully
+completed reaction under that lease, and releases the lease after a failure so only unfinished
+reactions can be retried. The in-memory store is process-local and suitable only for tests or local
+development. Production must supply a durable `OdooEventStore` whose `claim`, `renew`, `complete`,
+`release`, and per-reaction completion operations are atomic (for example, a database transaction
+or a conditional Redis lease). Actions are intentionally fixed, policy-gated mappings instead of a
+general AI-accessible method executor.
+
 ## Runtime validation
 
 Public Odoo models expose parsers and type guards for validating data received across a runtime
 boundary. In particular, `parseOdooDomain()` and `isOdooDomain()` accept only Odoo scalar values,
 arrays of scalars, or Odoo field objects in a domain term; values such as `undefined` and functions
 are rejected before a JSON-RPC request is made.
+
+Generic operation arguments use the same strict JSON boundary: `parseOdooOperationRequest()` and
+`isOdooOperationRequest()` reject functions, symbols, `undefined`, `BigInt`, non-finite numbers,
+class instances, excessively deep/large values, and cycles rather than serializing a different
+request from the one that was validated.
 
 ```ts
 import { isOdooDomain, parseOdooDomain } from "@openbeatz/odoo-client";

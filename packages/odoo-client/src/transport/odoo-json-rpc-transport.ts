@@ -47,7 +47,9 @@ export const odooClientOptionsSchema = z.object({
 });
 export const parseOdooClientOptions = (input: unknown): OdooClientOptions =>
   parseWithSchema(odooClientOptionsSchema, input, "Odoo client options") as OdooClientOptions;
-export const isOdooClientOptions = isWithSchema<OdooClientOptions>(odooClientOptionsSchema as z.ZodType<OdooClientOptions>);
+export const isOdooClientOptions = isWithSchema<OdooClientOptions>(
+  odooClientOptionsSchema as z.ZodType<OdooClientOptions>
+);
 
 export class OdooApiError extends IntegrationError {
   public constructor(
@@ -76,6 +78,7 @@ const readMethods = new Set([
   "check_access_rights",
   "default_get",
   "fields_get",
+  "formatted_read_group",
   "name_get",
   "name_search",
   "read",

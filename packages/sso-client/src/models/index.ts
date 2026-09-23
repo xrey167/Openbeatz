@@ -61,6 +61,40 @@ export const parseOidcIdentity = (input: unknown): OidcIdentity =>
   parseWithSchema(oidcIdentitySchema, input, "OIDC identity");
 export const isOidcIdentity = isWithSchema<OidcIdentity>(oidcIdentitySchema);
 
+const keycloakRoleClaimSchema = z.object({ roles: z.array(nonEmptyString) }).passthrough();
+const keycloakResourceAccessSchema = z.record(nonEmptyString, keycloakRoleClaimSchema);
+
+/** A verified, normalized access-token view for a receiving API or service. */
+export const verifiedAccessTokenSchema = z.object({
+  subject: nonEmptyString,
+  issuer: urlString,
+  audience: z.array(nonEmptyString).min(1),
+  expiresAt: z.number().int().nonnegative(),
+  issuedAt: z.number().int().nonnegative(),
+  notBefore: z.number().int().nonnegative().optional(),
+  authorizedParty: nonEmptyString.optional(),
+  clientId: nonEmptyString.optional(),
+  scopes: z.array(nonEmptyString),
+  realmRoles: z.array(nonEmptyString),
+  resourceRoles: z.record(nonEmptyString, z.array(nonEmptyString)),
+  claims: z.record(z.string(), z.unknown())
+});
+export type VerifiedAccessToken = z.infer<typeof verifiedAccessTokenSchema>;
+export const parseVerifiedAccessToken = (input: unknown): VerifiedAccessToken =>
+  parseWithSchema(verifiedAccessTokenSchema, input, "Verified access token");
+export const isVerifiedAccessToken = isWithSchema<VerifiedAccessToken>(verifiedAccessTokenSchema);
+
+export const parseKeycloakRoleClaim = (input: unknown): readonly string[] =>
+  parseWithSchema(keycloakRoleClaimSchema, input, "Keycloak role claim").roles;
+export const isKeycloakRoleClaim = isWithSchema(keycloakRoleClaimSchema);
+export const parseKeycloakResourceAccess = (input: unknown): Record<string, readonly string[]> =>
+  Object.fromEntries(
+    Object.entries(
+      parseWithSchema(keycloakResourceAccessSchema, input, "Keycloak resource access")
+    ).map(([resource, value]) => [resource, value.roles])
+  );
+export const isKeycloakResourceAccess = isWithSchema(keycloakResourceAccessSchema);
+
 export const ssoClientErrorKindSchema = z.enum([
   "configuration",
   "discovery",
@@ -69,7 +103,8 @@ export const ssoClientErrorKindSchema = z.enum([
   "protocol",
   "timeout",
   "validation",
-  "id_token"
+  "id_token",
+  "access_token"
 ]);
 export type SsoClientErrorKind = z.infer<typeof ssoClientErrorKindSchema>;
 export const parseSsoClientErrorKind = (input: unknown): SsoClientErrorKind =>

@@ -1,13 +1,17 @@
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTPayload } from "jose";
 import {
   OPENBEATZ_OIDC_ISSUER,
+  parseKeycloakResourceAccess,
+  parseKeycloakRoleClaim,
   oidcDiscoverySchema,
   parseOidcIdentity,
   ssoTokenSchema,
   SsoClientError,
   type OidcDiscovery,
   type OidcIdentity,
-  type SsoToken
+  type SsoToken,
+  type VerifiedAccessToken,
+  verifiedAccessTokenSchema
 } from "../models/index.js";
 import type { SsoFetch } from "../transport/index.js";
 
@@ -91,8 +95,9 @@ const normalizedUrl = (value: string, label: string): string => {
   return parsed.toString().replace(/\/$/, "");
 };
 
-const required = (value: string, label: string): string => {
-  if (value.trim().length === 0) throw new SsoClientError(`${label} is required`, "configuration");
+const required = (value: unknown, label: string): string => {
+  if (typeof value !== "string" || value.trim().length === 0)
+    throw new SsoClientError(`${label} is required`, "configuration");
   return value;
 };
 
@@ -165,6 +170,56 @@ const identity = (payload: JWTPayload): OidcIdentity => {
       : {}),
     claims: payload
   });
+};
+
+const accessTokenIdentity = (payload: JWTPayload): VerifiedAccessToken => {
+  const audience =
+    typeof payload.aud === "string"
+      ? [payload.aud]
+      : Array.isArray(payload.aud) && payload.aud.every((value) => typeof value === "string")
+        ? payload.aud
+        : undefined;
+  const scope = payload["scope"];
+  const scopes =
+    scope === undefined
+      ? []
+      : typeof scope === "string" && scope.trim().length > 0
+        ? [...new Set(scope.trim().split(/\s+/))]
+        : undefined;
+  try {
+    const realmRoles =
+      payload["realm_access"] === undefined
+        ? []
+        : [...new Set(parseKeycloakRoleClaim(payload["realm_access"]))];
+    const resourceRoles =
+      payload["resource_access"] === undefined
+        ? {}
+        : Object.fromEntries(
+            Object.entries(parseKeycloakResourceAccess(payload["resource_access"])).map(
+              ([resource, roles]) => [resource, [...new Set(roles)]]
+            )
+          );
+    const parsed = verifiedAccessTokenSchema.safeParse({
+      subject: payload.sub,
+      issuer: payload.iss,
+      audience,
+      expiresAt: payload.exp,
+      issuedAt: payload.iat,
+      ...(typeof payload.nbf === "number" ? { notBefore: payload.nbf } : {}),
+      ...(typeof payload.azp === "string" ? { authorizedParty: payload.azp } : {}),
+      ...(typeof payload["client_id"] === "string" ? { clientId: payload["client_id"] } : {}),
+      scopes,
+      realmRoles,
+      resourceRoles,
+      claims: payload
+    });
+    if (!parsed.success)
+      throw new SsoClientError("Access token claims failed contract validation", "access_token");
+    return parsed.data;
+  } catch (error) {
+    if (error instanceof SsoClientError) throw error;
+    throw new SsoClientError("Access token claims failed contract validation", "access_token");
+  }
 };
 
 /** Standards-based OIDC client for OpenBeatz and compatible issuers. */
@@ -383,6 +438,28 @@ export class SsoClient {
     } catch (error) {
       if (error instanceof SsoClientError) throw error;
       throw new SsoClientError("ID token verification failed", "id_token");
+    }
+  }
+
+  /** Verifies a bearer access token intended for this client's configured audience. */
+  public async verifyAccessToken(accessToken: string): Promise<VerifiedAccessToken> {
+    const discovery = await this.discover();
+    this.jwks ??= createRemoteJWKSet(new URL(discovery.jwks_uri), {
+      timeoutDuration: this.timeoutMs,
+      [customFetch]: this.fetchImplementation
+    });
+    if (accessToken.trim().length === 0)
+      throw new SsoClientError("Access token verification failed", "access_token");
+    try {
+      const { payload } = await jwtVerify(accessToken, this.jwks, {
+        issuer: this.issuer,
+        audience: this.clientId,
+        clockTolerance: this.clockToleranceSeconds
+      });
+      return accessTokenIdentity(payload);
+    } catch (error) {
+      if (error instanceof SsoClientError) throw error;
+      throw new SsoClientError("Access token verification failed", "access_token");
     }
   }
 

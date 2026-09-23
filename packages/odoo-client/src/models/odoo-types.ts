@@ -51,6 +51,96 @@ export const parseOdooPagination = (input: unknown): OdooPagination =>
   parseWithSchema(odooPaginationSchema, input, "Odoo pagination");
 export const isOdooPagination = isWithSchema<OdooPagination>(odooPaginationSchema);
 
+/** A bounded server-side grouping request. `groupBy` and `aggregates` use Odoo ORM expressions. */
+export interface OdooAggregateRequest {
+  readonly model: string;
+  readonly domain?: OdooDomain | undefined;
+  readonly groupBy?: readonly string[] | undefined;
+  readonly aggregates?: readonly string[] | undefined;
+  readonly order?: string | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+}
+export const odooAggregateRequestSchema = z.object({
+  model: z.string().trim().min(1),
+  domain: odooDomainSchema.optional(),
+  groupBy: z.array(z.string().trim().min(1)).max(16).optional(),
+  aggregates: z.array(z.string().trim().min(1)).max(16).optional(),
+  order: z.string().trim().min(1).max(256).optional(),
+  limit: z.number().int().positive().max(1_000).optional(),
+  offset: z.number().int().nonnegative().max(1_000_000).optional()
+});
+export const parseOdooAggregateRequest = (input: unknown): OdooAggregateRequest =>
+  parseWithSchema(odooAggregateRequestSchema, input, "Odoo aggregate request");
+export const isOdooAggregateRequest = isWithSchema<OdooAggregateRequest>(
+  odooAggregateRequestSchema
+);
+
+/** A stable aggregate row, independent of Odoo's `read_group` response conventions. */
+export interface OdooAggregateGroup {
+  /** Group-by values and aggregate values keyed by the requested expressions. */
+  readonly values: OdooFields;
+  /** The number of source records represented by this group. */
+  readonly count: number;
+}
+export const odooAggregateGroupSchema = z.object({
+  values: odooFieldsSchema,
+  count: z.number().int().nonnegative()
+});
+export const parseOdooAggregateGroup = (input: unknown): OdooAggregateGroup =>
+  parseWithSchema(odooAggregateGroupSchema, input, "Odoo aggregate group");
+export const isOdooAggregateGroup = isWithSchema<OdooAggregateGroup>(odooAggregateGroupSchema);
+
+export interface OdooAggregateResult {
+  readonly groups: readonly OdooAggregateGroup[];
+  readonly hasMore: boolean;
+  readonly nextOffset?: number | undefined;
+}
+export const odooAggregateResultSchema = z.object({
+  groups: z.array(odooAggregateGroupSchema),
+  hasMore: z.boolean(),
+  nextOffset: z.number().int().nonnegative().optional()
+});
+export const parseOdooAggregateResult = (input: unknown): OdooAggregateResult =>
+  parseWithSchema(odooAggregateResultSchema, input, "Odoo aggregate result");
+export const isOdooAggregateResult = isWithSchema<OdooAggregateResult>(odooAggregateResultSchema);
+
+/** The authenticated Odoo user's effective context, safe to expose to an MCP client. */
+export interface OdooCurrentContext {
+  readonly userId: OdooId;
+  readonly name?: string | undefined;
+  readonly language?: string | undefined;
+  readonly timeZone?: string | undefined;
+  readonly companyId?: OdooId | undefined;
+  readonly companyIds: readonly OdooId[];
+}
+export const odooCurrentContextSchema = z.object({
+  userId: odooIdSchema,
+  name: z.string().min(1).optional(),
+  language: z.string().min(1).optional(),
+  timeZone: z.string().min(1).optional(),
+  companyId: odooIdSchema.optional(),
+  companyIds: z.array(odooIdSchema)
+});
+export const parseOdooCurrentContext = (input: unknown): OdooCurrentContext =>
+  parseWithSchema(odooCurrentContextSchema, input, "Odoo current context");
+export const isOdooCurrentContext = isWithSchema<OdooCurrentContext>(odooCurrentContextSchema);
+
+/** Base64-encoded Odoo binary content. Decode only after policy size checks. */
+export interface OdooBinaryContent {
+  readonly data: string;
+  readonly mimeType?: string | undefined;
+  readonly size: number;
+}
+export const odooBinaryContentSchema = z.object({
+  data: z.string().min(1),
+  mimeType: z.string().trim().min(1).optional(),
+  size: z.number().int().nonnegative()
+});
+export const parseOdooBinaryContent = (input: unknown): OdooBinaryContent =>
+  parseWithSchema(odooBinaryContentSchema, input, "Odoo binary content");
+export const isOdooBinaryContent = isWithSchema<OdooBinaryContent>(odooBinaryContentSchema);
+
 export interface OdooPartner {
   readonly id: string;
   readonly externalReference: string;

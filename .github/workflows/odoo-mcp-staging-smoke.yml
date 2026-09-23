@@ -20,5 +20,10 @@ jobs:
           ODOO_SMOKE_DATABASE: ${{ secrets.ODOO_SMOKE_DATABASE }}
           ODOO_MCP_BRIDGE_URL: ${{ secrets.ODOO_MCP_BRIDGE_URL }}
           MCP_GATEWAY_BEARER_TOKEN: ${{ secrets.MCP_GATEWAY_BEARER_TOKEN }}
+          OIDC_ISSUER: ${{ secrets.OIDC_ISSUER }}
+          OIDC_SERVICE_CLIENT_ID: ${{ secrets.ODOO_MCP_SMOKE_CLIENT_ID }}
+          OIDC_SERVICE_CLIENT_SECRET: ${{ secrets.ODOO_MCP_SMOKE_CLIENT_SECRET }}
+          OIDC_SERVICE_SCOPES: odoo-mcp.invoke
+          ODOO_SMOKE_POLICY_MODEL: ${{ secrets.ODOO_SMOKE_POLICY_MODEL }}
           ODOO_SMOKE_DELAY_PROXY_URL: ${{ secrets.ODOO_SMOKE_DELAY_PROXY_URL }}
         run: node scripts/odoo-mcp-smoke.mjs

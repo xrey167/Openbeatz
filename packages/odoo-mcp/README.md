@@ -46,6 +46,37 @@ await server.connect(new StdioServerTransport());
 
 The server always exposes read/search and field-metadata tools. Create, update, delete and arbitrary model methods are opt-in. `odoo_call_model_method` requires `allowModelMethods`; use `allowedModelMethods` to restrict it further.
 
+## AI-safe tools, resources, and policy
+
+The bridge additionally exposes `odoo_get_current_context`, `odoo_list_models`,
+`odoo_list_resource_templates`, and `odoo_aggregate_records`. Models are listed from the
+gateway policy only; the bridge never enumerates Odoo's unrestricted model catalog. Chatter
+posting (`odoo_post_message`) requires the explicit `post_message` model operation. Model
+methods require both `allowModelMethods: true` and an explicit per-model or legacy method
+allow-list. ORM CRUD, metadata, private/web methods, server-action execution, and scheduler
+methods remain blocked even if listed.
+
+The server registers policy-enforced read-only resources:
+
+- `odoo://models/{model}/records/{id}`
+- `odoo://models/{model}/search?domain={json}&limit={number}&offset={number}`
+- `odoo://models/{model}/count?domain={json}`
+- `odoo://models/{model}/fields`
+
+Binary fields and attachments use `odoo://models/{model}/records/{id}/binary/{field}` and
+`odoo://attachments/{id}` respectively, but are not registered unless that model enables the
+`binary` operation and `attachment.enabled`. Configure an explicit byte ceiling and MIME allow-list
+for any such model. Treat returned Odoo text, HTML, URLs, chatter, and binary payloads as untrusted
+data; the bridge does not execute, fetch, or follow returned content.
+
+`modelPolicies` narrows the legacy `models`/write flags by model, operation, read/write field,
+allowed business method, record/group/result limit, and attachment rules. Secret-like field names
+(`password`, `secret`, `token`, API/access/private keys, and credentials) are always redacted from
+tool and resource output. Omitted read fields use a bounded smart selection; result and query depth
+budgets prevent an agent from causing unbounded scans or payloads. `requestBudget` adds a process-local
+per-caller request-rate and concurrency guard; configure platform-wide rate limiting at the ingress
+as well.
+
 ## Run the production HTTP bridge
 
 The package includes a stateless Streamable HTTP MCP bridge for deployments that own an
@@ -58,19 +89,29 @@ docker run --env-file deploy/odoo-mcp/.env.example -p 3000:3000 openbeatz-odoo-m
 
 Configure real values through the platform secret manager rather than an env file. The bridge
 validates all configuration at startup and fails closed. Required secret values are
-`ODOO_CREDENTIAL` and `MCP_GATEWAY_BEARER_TOKEN`; `ODOO_MCP_POLICY_JSON` is required
-configuration and must define at least one exact allowed model. Put TLS, network access controls,
-and private access to `/healthz`, `/readyz`, and `/metrics` at the ingress layer.
+`ODOO_CREDENTIAL`; `ODOO_MCP_POLICY_JSON` is required configuration and must define at least one
+exact allowed model. For normal operation, configure `OIDC_ISSUER`, a dedicated `OIDC_AUDIENCE`
+such as `odoo-mcp`, and one or more space-separated `OIDC_REQUIRED_SCOPES` such as
+`odoo-mcp.invoke`. Put TLS, network access controls, and private access to `/healthz`, `/readyz`,
+and `/metrics` at the ingress layer.
 
-`POST /mcp` requires `Authorization: Bearer <MCP_GATEWAY_BEARER_TOKEN>`. For a zero-downtime
-gateway-token rotation, deploy a new current token while retaining the old token in
-`MCP_GATEWAY_PREVIOUS_BEARER_TOKEN`, migrate callers, then remove the previous token in a second
-rolling deployment. Rotate the Odoo API credential in the secret manager, deploy the new value,
-verify readiness and smoke coverage, then revoke the old Odoo credential.
+`POST /mcp` verifies `Authorization: Bearer <OIDC access token>` locally against the issuer JWKS;
+it requires the configured audience and every required scope. Configure a distinct confidential
+Keycloak client for every calling service and add an audience mapper for `odoo-mcp`. The bridge
+returns `401` for absent/invalid tokens and `403` with a standards-compatible bearer challenge for
+valid tokens missing a required scope.
+
+`MCP_GATEWAY_BEARER_TOKEN` remains available only for an explicit zero-downtime migration. Deploy
+OIDC configuration alongside the current static token, migrate callers, then remove the static
+token (and any `MCP_GATEWAY_PREVIOUS_BEARER_TOKEN`) in a later deployment. Rotate the Odoo API
+credential in the secret manager, deploy the new value, verify readiness and smoke coverage, then
+revoke the old Odoo credential.
 
 The bridge writes structured JSON logs without request bodies, credentials, or Odoo response
 payloads. Its Prometheus endpoint exports request outcome, failure-kind, authorization-failure,
-and readiness metrics; example alert rules are in `deploy/odoo-mcp/alerts.yaml`.
+readiness, bounded MCP-method, and policy-rejection metrics; example alert rules are in
+`deploy/odoo-mcp/alerts.yaml`. Do not add model names, field names, tool arguments, response data,
+or bearer-token material to metrics labels or logs.
 
 ## Operations and support
 
@@ -81,6 +122,12 @@ and readiness metrics; example alert rules are in `deploy/odoo-mcp/alerts.yaml`.
   logs or tickets.
 - Elevated `failures_total{kind="timeout"}` points to upstream latency or an overly aggressive
   `ODOO_REQUEST_TIMEOUT_MS`; investigate Odoo and network telemetry before increasing the limit.
+- Elevated `policy_rejections_total{kind="request_budget"}` means an agent or caller exceeded a
+  configured safety budget. Investigate the caller by deployment-side identity metadata, then tune
+  policy or ingress limits; never recover identity from logged bearer tokens.
+- A denied field, model, method, attachment, or MIME type is an intentional fail-closed result. Add
+  the smallest scoped policy rule after a data-owner review, deploy it gradually, verify staging, and
+  roll it back by restoring the prior policy secret.
 - Roll back by redeploying the previous immutable image and prior secret version. Confirm `/readyz`,
   protected staging smoke, and the policy allow-list before restoring caller traffic.
 

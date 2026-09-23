@@ -79,6 +79,47 @@ Callers own persistence, expiry scheduling, and bearer-token injection. The clie
 `refreshToken()`, `getUserInfo()`, `revokeToken()`, and `createLogoutUrl()` to support those
 lifecycle operations without retaining any token internally.
 
+## Backend service identity
+
+For a long-running backend, use `ServiceTokenProvider` instead of requesting a client-credentials
+token per outbound call. It retains only a process-local access token, refreshes it before expiry
+with jitter, deduplicates concurrent refreshes, and resolves the client secret only while issuing a
+token.
+
+```ts
+import { ServiceTokenProvider, SsoClient } from "@openbeatz/sso-client";
+
+const identity = new ServiceTokenProvider({
+  client: new SsoClient({ clientId: process.env.OIDC_CLIENT_ID ?? "" }),
+  getClientSecret: () => process.env.OIDC_CLIENT_SECRET ?? "",
+  scopes: ["odoo-mcp.invoke"]
+});
+
+const response = await fetch("https://odoo-mcp.internal/mcp", {
+  headers: { authorization: await identity.getAuthorizationHeader() }
+});
+if (response.status === 401) identity.invalidate();
+```
+
+For an API receiving requests, verify access tokens locally using the discovered JWKS. Always
+require the API's own audience as well as its required scopes; a token for one OpenBeatz service
+must not be accepted by another merely because it has the same issuer.
+
+```ts
+import { AccessTokenVerifier, authenticateBearer, requireScopes } from "@openbeatz/sso-client";
+
+const verifier = new AccessTokenVerifier({ audience: "odoo-mcp" });
+const identity = requireScopes(
+  await authenticateBearer(request.headers.authorization, (token) => verifier.verify(token)),
+  ["odoo-mcp.invoke"]
+);
+```
+
+Verified tokens expose runtime-validated standard claims plus normalized `scopes`, Keycloak realm
+roles, and resource roles. `authenticateBearer()` rejects malformed headers and maps verification
+failures to sanitized authentication errors; use `bearerAuthenticationChallenge()` when mapping
+those errors to an HTTP response.
+
 ## Realm registration requirements
 
 - Use distinct public and confidential client registrations when both user sign-in and service

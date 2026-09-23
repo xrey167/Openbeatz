@@ -20,7 +20,12 @@ export interface McpFetchInit {
 export type McpFetch = (url: string, init: McpFetchInit) => Promise<McpFetchResponse>;
 export const isMcpFetchResponse = (input: unknown): input is McpFetchResponse => {
   const value = input as Partial<McpFetchResponse> | null;
-  return typeof value === "object" && value !== null && typeof value.ok === "boolean" && typeof value.status === "number";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof value.ok === "boolean" &&
+    typeof value.status === "number"
+  );
 };
 export const isMcpFetch = (input: unknown): input is McpFetch => typeof input === "function";
 
@@ -40,7 +45,11 @@ export const odooMcpClientOptionsSchema = z.object({
   requestTimeoutMs: z.number().finite().positive().optional()
 });
 export const parseOdooMcpClientOptions = (input: unknown): OdooMcpClientOptions =>
-  parseWithSchema(odooMcpClientOptionsSchema, input, "Odoo MCP client options") as OdooMcpClientOptions;
+  parseWithSchema(
+    odooMcpClientOptionsSchema,
+    input,
+    "Odoo MCP client options"
+  ) as OdooMcpClientOptions;
 export const isOdooMcpClientOptions = isWithSchema<OdooMcpClientOptions>(
   odooMcpClientOptionsSchema as z.ZodType<OdooMcpClientOptions>
 );
@@ -99,7 +108,9 @@ export interface McpToolCallResult {
   readonly structuredContent?: unknown;
 }
 export const mcpToolCallResultSchema = z.object({
-  content: z.array(z.object({ type: z.string().min(1), text: z.string().optional() }).passthrough()),
+  content: z.array(
+    z.object({ type: z.string().min(1), text: z.string().optional() }).passthrough()
+  ),
   isError: z.boolean().optional(),
   structuredContent: z.unknown().optional()
 });
@@ -108,6 +119,90 @@ export const parseMcpToolCallResult = (input: unknown): McpToolCallResult =>
 export const isMcpToolCallResult = isWithSchema<McpToolCallResult>(
   mcpToolCallResultSchema as z.ZodType<McpToolCallResult>
 );
+
+export const odooPolicyOperationSchema = z.enum([
+  "read",
+  "search",
+  "metadata",
+  "aggregate",
+  "create",
+  "write",
+  "delete",
+  "post_message",
+  "method",
+  "binary"
+]);
+export type OdooPolicyOperation = z.infer<typeof odooPolicyOperationSchema>;
+
+export interface OdooAttachmentPolicy {
+  readonly enabled: boolean;
+  readonly maxBytes?: number | undefined;
+  readonly allowedMimeTypes?: readonly string[] | undefined;
+}
+export const odooAttachmentPolicySchema = z.object({
+  enabled: z.boolean(),
+  maxBytes: z.number().int().positive().max(25_000_000).optional(),
+  allowedMimeTypes: z.array(z.string().trim().min(1)).min(1).optional()
+});
+export const parseOdooAttachmentPolicy = (input: unknown): OdooAttachmentPolicy =>
+  parseWithSchema(odooAttachmentPolicySchema, input, "Odoo attachment policy");
+export const isOdooAttachmentPolicy = isWithSchema<OdooAttachmentPolicy>(
+  odooAttachmentPolicySchema
+);
+
+/** Additive, model-specific restrictions. Omitted properties use the legacy policy's safe defaults. */
+export interface OdooModelPolicy {
+  readonly model: string;
+  readonly operations?: readonly OdooPolicyOperation[] | undefined;
+  readonly readFields?: readonly string[] | undefined;
+  readonly readDenyFields?: readonly string[] | undefined;
+  readonly writeFields?: readonly string[] | undefined;
+  readonly writeDenyFields?: readonly string[] | undefined;
+  readonly allowedMethods?: readonly string[] | undefined;
+  readonly maxRecords?: number | undefined;
+  readonly maxGroups?: number | undefined;
+  readonly maxResponseBytes?: number | undefined;
+  readonly attachment?: OdooAttachmentPolicy | undefined;
+}
+export const odooModelPolicySchema = z
+  .object({
+    model: z.string().trim().min(1),
+    operations: z.array(odooPolicyOperationSchema).min(1).optional(),
+    readFields: z.array(z.string().trim().min(1)).min(1).optional(),
+    readDenyFields: z.array(z.string().trim().min(1)).min(1).optional(),
+    writeFields: z.array(z.string().trim().min(1)).min(1).optional(),
+    writeDenyFields: z.array(z.string().trim().min(1)).min(1).optional(),
+    allowedMethods: z.array(z.string().trim().min(1)).min(1).optional(),
+    maxRecords: z.number().int().positive().max(1_000).optional(),
+    maxGroups: z.number().int().positive().max(1_000).optional(),
+    maxResponseBytes: z.number().int().positive().max(10_000_000).optional(),
+    attachment: odooAttachmentPolicySchema.optional()
+  })
+  .superRefine((value, context) => {
+    if (value.allowedMethods !== undefined && value.operations?.includes("method") !== true)
+      context.addIssue({
+        code: "custom",
+        path: ["allowedMethods"],
+        message: "allowedMethods requires the method operation"
+      });
+  });
+export const parseOdooModelPolicy = (input: unknown): OdooModelPolicy =>
+  parseWithSchema(odooModelPolicySchema, input, "Odoo model policy");
+export const isOdooModelPolicy = isWithSchema<OdooModelPolicy>(odooModelPolicySchema);
+
+export interface OdooRequestBudget {
+  readonly maxRequestsPerMinute?: number | undefined;
+  readonly maxConcurrency?: number | undefined;
+  readonly maxQueryDepth?: number | undefined;
+}
+export const odooRequestBudgetSchema = z.object({
+  maxRequestsPerMinute: z.number().int().positive().max(100_000).optional(),
+  maxConcurrency: z.number().int().positive().max(1_000).optional(),
+  maxQueryDepth: z.number().int().positive().max(64).optional()
+});
+export const parseOdooRequestBudget = (input: unknown): OdooRequestBudget =>
+  parseWithSchema(odooRequestBudgetSchema, input, "Odoo request budget");
+export const isOdooRequestBudget = isWithSchema<OdooRequestBudget>(odooRequestBudgetSchema);
 
 export interface OdooToolPolicy {
   /** Exact Odoo model names exposed to tools. Use "*" only for a deliberately broad integration credential. */
@@ -118,6 +213,9 @@ export interface OdooToolPolicy {
   /** Enables `odoo_call_model_method`; prefer an allow-list for production credentials. */
   readonly allowModelMethods?: boolean;
   readonly allowedModelMethods?: readonly string[];
+  /** Per-model restrictions for AI-facing calls. These narrow, but never widen, legacy flags. */
+  readonly modelPolicies?: readonly OdooModelPolicy[];
+  readonly requestBudget?: OdooRequestBudget;
 }
 export const odooToolPolicySchema = z
   .object({
@@ -126,7 +224,9 @@ export const odooToolPolicySchema = z
     allowWrite: z.boolean().optional(),
     allowDelete: z.boolean().optional(),
     allowModelMethods: z.boolean().optional(),
-    allowedModelMethods: z.array(z.string().trim().min(1)).min(1).optional()
+    allowedModelMethods: z.array(z.string().trim().min(1)).min(1).optional(),
+    modelPolicies: z.array(odooModelPolicySchema).optional(),
+    requestBudget: odooRequestBudgetSchema.optional()
   })
   .superRefine((value, context) => {
     if (value.allowedModelMethods !== undefined && value.allowModelMethods !== true)
@@ -135,6 +235,21 @@ export const odooToolPolicySchema = z
         path: ["allowedModelMethods"],
         message: "allowedModelMethods requires allowModelMethods to be true"
       });
+    const knownModels = new Set(value.models);
+    for (const [index, rule] of (value.modelPolicies ?? []).entries()) {
+      if (!knownModels.has("*") && !knownModels.has(rule.model))
+        context.addIssue({
+          code: "custom",
+          path: ["modelPolicies", index, "model"],
+          message: "model policy must target a model included in models"
+        });
+      if (rule.allowedMethods !== undefined && rule.operations?.includes("method") !== true)
+        context.addIssue({
+          code: "custom",
+          path: ["modelPolicies", index, "allowedMethods"],
+          message: "allowedMethods requires the method operation"
+        });
+    }
   });
 export const parseOdooToolPolicy = (input: unknown): OdooToolPolicy =>
   parseWithSchema(odooToolPolicySchema, input, "Odoo tool policy") as OdooToolPolicy;
@@ -153,7 +268,11 @@ export const odooMcpServerOptionsSchema = z.object({
   policy: odooToolPolicySchema
 });
 export const parseOdooMcpServerOptions = (input: unknown): OdooMcpServerOptions =>
-  parseWithSchema(odooMcpServerOptionsSchema, input, "Odoo MCP server options") as OdooMcpServerOptions;
+  parseWithSchema(
+    odooMcpServerOptionsSchema,
+    input,
+    "Odoo MCP server options"
+  ) as OdooMcpServerOptions;
 export const isOdooMcpServerOptions = isWithSchema<OdooMcpServerOptions>(
   odooMcpServerOptionsSchema as z.ZodType<OdooMcpServerOptions>
 );
