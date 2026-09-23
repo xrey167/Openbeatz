@@ -1,0 +1,35 @@
+name: openbeatz-odoo-test
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-odoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odoo-test-only}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  odoo-tests:
+    image: ${ODOO_IMAGE:-odoo:19.0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /workspace
+    entrypoint: ["/bin/bash", "/workspace/infra/odoo-test/scripts/run-suite.sh"]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-odoo}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-odoo-test-only}
+      ODOO_TEST_DATABASE: ${ODOO_TEST_DATABASE:-openbeatz_marketing_test}
+      ODOO_ENTERPRISE_ADDONS_PATH: ${ODOO_ENTERPRISE_ADDONS_PATH:-}
+      ODOO_LEGACY_REF: ${ODOO_LEGACY_REF:-}
+      TEST_SUITE: ${TEST_SUITE:-fresh}
+    volumes:
+      - ../..:/workspace:ro

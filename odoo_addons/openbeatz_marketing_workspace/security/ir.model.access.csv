@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_openbeatz_marketing_workbench_manager,openbeatz.marketing.workbench manager,model_openbeatz_marketing_workbench,openbeatz_marketing_core.group_openbeatz_marketing_manager,1,1,1,1
+access_openbeatz_marketing_workbench_operations,openbeatz.marketing.workbench operations,model_openbeatz_marketing_workbench,openbeatz_marketing_core.group_openbeatz_marketing_operations,1,1,1,1

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_openbeatz_marketing_workbench_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.workbench.form</field>
+        <field name="model">openbeatz.marketing.workbench</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" edit="0">
+                <sheet>
+                    <div class="oe_title"><h1>Marketing Workbench</h1></div>
+                    <div class="alert alert-info" role="alert">
+                        These queues are read-only entry points. Consent, identity, approval and dispatch remain controlled actions in their owning workflows.
+                    </div>
+                    <group col="5">
+                        <button name="action_open_pending_approvals" type="object" class="oe_stat_button" icon="fa-check-square-o">
+                            <field name="pending_approval_count" widget="statinfo" string="Awaiting approval"/>
+                        </button>
+                        <button name="action_open_dedupe_reviews" type="object" class="oe_stat_button" icon="fa-random">
+                            <field name="open_dedupe_review_count" widget="statinfo" string="Identity reviews"/>
+                        </button>
+                        <button name="action_open_dead_letters" type="object" class="oe_stat_button" icon="fa-exclamation-triangle">
+                            <field name="open_dead_letter_count" widget="statinfo" string="Dead letters"/>
+                        </button>
+                        <button name="action_open_delivery_alerts" type="object" class="oe_stat_button" icon="fa-bell">
+                            <field name="open_delivery_alert_count" widget="statinfo" string="Delivery alerts"/>
+                        </button>
+                        <button name="action_open_claimed_outbox" type="object" class="oe_stat_button" icon="fa-clock-o">
+                            <field name="claimed_outbox_count" widget="statinfo" string="Claimed deliveries"/>
+                        </button>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_openbeatz_marketing_workbench" model="ir.actions.server">
+        <field name="name">Marketing Workbench</field>
+        <field name="model_id" ref="model_openbeatz_marketing_workbench"/>
+        <field name="state">code</field>
+        <field name="code">action = env['openbeatz.marketing.workbench'].action_open_workbench()</field>
+    </record>
+
+    <menuitem id="menu_openbeatz_marketing_workbench" name="Marketing Workbench"
+              parent="openbeatz_marketing_core.menu_openbeatz_marketing_root"
+              action="action_openbeatz_marketing_workbench" sequence="1"
+              groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+
+    <record id="view_partner_form_openbeatz_marketing_workspace" model="ir.ui.view">
+        <field name="name">res.partner.form.openbeatz.marketing.workspace</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Marketing 360" groups="openbeatz_marketing_core.group_openbeatz_marketing_user,openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations">
+                    <group string="Current marketing posture" col="5">
+                        <field name="openbeatz_marketing_newsletter_sendable" readonly="1" widget="boolean_toggle"/>
+                        <field name="openbeatz_marketing_consent_count" readonly="1"/>
+                        <field name="openbeatz_marketing_suppression_count" readonly="1"/>
+                        <field name="openbeatz_marketing_engagement_count" readonly="1"/>
+                        <field name="openbeatz_marketing_delivery_count" readonly="1"/>
+                        <field name="openbeatz_marketing_identity_count" readonly="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Consent">
+                            <field name="openbeatz_marketing_consent_ledger_ids" readonly="1">
+                                <list create="0" delete="0"><field name="occurred_at"/><field name="channel"/><field name="purpose"/><field name="status"/><field name="source"/><field name="evidence_status"/></list>
+                            </field>
+                        </page>
+                        <page string="Event activity">
+                            <field name="openbeatz_marketing_engagement_ids" readonly="1">
+                                <list create="0" delete="0"><field name="occurred_at"/><field name="engagement_type"/><field name="event_id"/><field name="product_id"/><field name="revenue_amount"/><field name="currency_code"/></list>
+                            </field>
+                        </page>
+                        <page string="Campaigns">
+                            <field name="openbeatz_marketing_campaign_recipient_ids" readonly="1">
+                                <list create="0" delete="0"><field name="campaign_id"/><field name="revision"/><field name="snapshot_status"/><field name="current_delivery_status"/><field name="last_checked_at"/></list>
+                            </field>
+                            <field name="openbeatz_marketing_attribution_ids" readonly="1">
+                                <list create="0" delete="0"><field name="campaign_id"/><field name="occurred_at"/><field name="order_external_id"/><field name="revenue_amount"/><field name="attribution_model"/></list>
+                            </field>
+                        </page>
+                        <page string="Delivery and suppression">
+                            <field name="openbeatz_marketing_delivery_event_ids" readonly="1">
+                                <list create="0" delete="0"><field name="occurred_at"/><field name="channel"/><field name="event_type"/><field name="message_reference"/></list>
+                            </field>
+                            <field name="openbeatz_marketing_suppression_ids" readonly="1">
+                                <list create="0" delete="0"><field name="channel"/><field name="reason"/><field name="active"/><field name="source"/><field name="created_at"/></list>
+                            </field>
+                        </page>
+                    </notebook>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,66 @@
+name: Odoo marketing tests
+
+on:
+  pull_request:
+    paths:
+      - "odoo_addons/**"
+      - "infra/odoo-test/**"
+      - ".github/workflows/odoo-marketing-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "odoo_addons/**"
+      - "infra/odoo-test/**"
+      - ".github/workflows/odoo-marketing-tests.yml"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "fresh or upgrade"
+        required: true
+        default: fresh
+        type: choice
+        options: [fresh, upgrade]
+      legacy_ref:
+        description: "Signed prior Odoo-addon release tag/commit for the upgrade suite"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install and test marketing addons
+        env:
+          ODOO_IMAGE: odoo:19.0
+          POSTGRES_IMAGE: postgres:16
+          TEST_SUITE: fresh
+        run: |
+          docker compose -f infra/odoo-test/compose.yml run --rm odoo-tests
+      - name: Remove ephemeral services
+        if: always()
+        run: docker compose -f infra/odoo-test/compose.yml down --volumes --remove-orphans
+
+  upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'upgrade' && inputs.legacy_ref != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Upgrade legacy Odoo database and run tests
+        env:
+          ODOO_IMAGE: odoo:19.0
+          POSTGRES_IMAGE: postgres:16
+          TEST_SUITE: upgrade
+          ODOO_LEGACY_REF: ${{ inputs.legacy_ref }}
+        run: |
+          docker compose -f infra/odoo-test/compose.yml run --rm odoo-tests
+      - name: Remove ephemeral services
+        if: always()
+        run: docker compose -f infra/odoo-test/compose.yml down --volumes --remove-orphans
