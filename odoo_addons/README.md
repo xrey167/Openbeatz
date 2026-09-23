@@ -6,6 +6,7 @@ Add this directory to Odoo's `addons_path`, update the Apps list and install in 
 2. `openbeatz_event_marketing`
 3. `openbeatz_marketing_campaigns`
 4. `openbeatz_marketing_forms`
+5. `openbeatz_marketing_workspace`
 
 Assign the service account only the **OpenBeatz / Marketing Integrator** group and use an Odoo API key with the documented bearer-authenticated JSON-RPC endpoint. No public unauthenticated ingestion endpoint is provided.
 
