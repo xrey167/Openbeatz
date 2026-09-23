@@ -12,6 +12,8 @@ const cookieValue = z
   .max(4_096)
   .refine((value) => !/[;\r\n]/.test(value), "Cookie values must not contain delimiters");
 const cookiePath = z.string().startsWith("/").max(2_048);
+const defaultMaxCookies = 50;
+const defaultMaxCookieHeaderBytes = 8_192;
 
 export const odooSessionCookieSchema = z.object({
   name: cookieName,
@@ -27,10 +29,21 @@ export const parseOdooSessionCookie = (input: unknown): OdooSessionCookie =>
   parseWithSchema(odooSessionCookieSchema, input, "Odoo session cookie");
 export const isOdooSessionCookie = isWithSchema<OdooSessionCookie>(odooSessionCookieSchema);
 
-export const odooSessionCookieJarOptionsSchema = z.object({
-  origin: z.string().url(),
-  cookies: z.array(odooSessionCookieSchema).max(50).optional()
-});
+export const odooSessionCookieJarOptionsSchema = z
+  .object({
+    origin: z.string().url(),
+    cookies: z.array(odooSessionCookieSchema).max(defaultMaxCookies).optional(),
+    maxCookies: z.number().int().positive().max(defaultMaxCookies).optional(),
+    maxCookieHeaderBytes: z.number().int().positive().max(65_536).optional()
+  })
+  .superRefine((options, context) => {
+    if ((options.cookies?.length ?? 0) > (options.maxCookies ?? defaultMaxCookies))
+      context.addIssue({
+        code: "custom",
+        path: ["cookies"],
+        message: "Initial cookies exceed the configured cookie limit"
+      });
+  });
 export type OdooSessionCookieJarOptions = z.infer<typeof odooSessionCookieJarOptionsSchema>;
 export const parseOdooSessionCookieJarOptions = (input: unknown): OdooSessionCookieJarOptions =>
   parseWithSchema(odooSessionCookieJarOptionsSchema, input, "Odoo session cookie jar options");
@@ -52,10 +65,14 @@ const isPathMatch = (requestPath: string, cookiePathValue: string): boolean =>
 export class OdooSessionCookieJar {
   private readonly origin: string;
   private readonly cookies = new Map<string, OdooSessionCookie>();
+  private readonly maxCookies: number;
+  private readonly maxCookieHeaderBytes: number;
 
   public constructor(options: OdooSessionCookieJarOptions) {
     const parsed = parseOdooSessionCookieJarOptions(options);
     this.origin = new URL(parsed.origin).origin;
+    this.maxCookies = parsed.maxCookies ?? defaultMaxCookies;
+    this.maxCookieHeaderBytes = parsed.maxCookieHeaderBytes ?? defaultMaxCookieHeaderBytes;
     for (const cookie of parsed.cookies ?? []) this.set(cookie);
   }
 
@@ -65,7 +82,20 @@ export class OdooSessionCookieJar {
       this.cookies.delete(cookieKey(cookie));
       return;
     }
-    this.cookies.set(cookieKey(cookie), cookie);
+    this.removeExpired();
+    const key = cookieKey(cookie);
+    if (!this.cookies.has(key) && this.cookies.size >= this.maxCookies)
+      throw new RangeError(`Odoo session cookie limit of ${this.maxCookies} exceeded`);
+    const header = [...this.cookies]
+      .filter(([existingKey]) => existingKey !== key)
+      .map(([, existing]) => `${existing.name}=${existing.value}`)
+      .concat(`${cookie.name}=${cookie.value}`)
+      .join("; ");
+    if (new TextEncoder().encode(header).byteLength > this.maxCookieHeaderBytes)
+      throw new RangeError(
+        `Odoo session cookie header exceeds the ${this.maxCookieHeaderBytes}-byte limit`
+      );
+    this.cookies.set(key, cookie);
   }
 
   /** Stores one Set-Cookie header. Domain cookies are rejected to keep the jar origin-scoped. */
@@ -120,6 +150,11 @@ export class OdooSessionCookieJar {
       if (isPathMatch(target.pathname, cookie.path)) values.push(`${cookie.name}=${cookie.value}`);
     }
     return values.length === 0 ? undefined : values.join("; ");
+  }
+
+  private removeExpired(now = Date.now()): void {
+    for (const [key, cookie] of this.cookies)
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.cookies.delete(key);
   }
 }
 

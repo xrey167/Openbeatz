@@ -1,13 +1,17 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = ["get-client", "odoo-client", "sso-client", "ticketpay-client"];
-const subpaths = ["", "api", "models", "transport"];
 
 for (const packageName of packages) {
   const packageRoot = resolve(root, "packages", packageName);
+  const manifest = JSON.parse(readFileSync(resolve(packageRoot, "package.json"), "utf8"));
+  const subpaths = Object.keys(manifest.exports).map((subpath) =>
+    subpath === "." ? "" : subpath.slice(2)
+  );
   const importNames = subpaths.map((subpath) =>
     subpath.length === 0 ? `@openbeatz/${packageName}` : `@openbeatz/${packageName}/${subpath}`
   );
@@ -25,7 +29,7 @@ for (const packageName of packages) {
     process.exitCode = 1;
   } else {
     process.stdout.write(
-      `${packageName}: root, /api, /models and /transport imported successfully\n`
+      `${packageName}: ${subpaths.map((subpath) => (subpath ? `/${subpath}` : "root")).join(", ")} imported successfully\n`
     );
   }
   const commonjsNames = JSON.stringify(importNames);
