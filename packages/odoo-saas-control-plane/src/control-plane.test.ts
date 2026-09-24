@@ -49,7 +49,8 @@ const createDependencies = () => {
     respond: (input) =>
       Promise.resolve({
         text: `Proposal for ${String(input.context.name)}`,
-        evidence: [{ title: "Campaign brief", url: "https://evidence.example.test/brief" }]
+        evidence: [{ title: "Campaign brief", url: "https://evidence.example.test/brief" }],
+        suggestedActions: []
       })
   };
   const oauth: ProviderOAuthClient = {
@@ -232,7 +233,7 @@ describe("OdooSaasControlPlane", () => {
       agent: {
         respond: (input) => {
           if (input.provider.code === "example") throw new Error("provider unavailable");
-          return Promise.resolve({ text: "backup proposal", evidence: [] });
+          return Promise.resolve({ text: "backup proposal", evidence: [], suggestedActions: [] });
         }
       }
     };

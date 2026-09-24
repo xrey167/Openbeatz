@@ -288,6 +288,23 @@ export interface WebhookSignalQueue {
   enqueue(signal: WebhookSignal): Promise<void>;
 }
 
+/** A leased item from the durable Studio-signal queue. */
+export interface WebhookSignalWorkItem {
+  readonly id: number;
+  readonly signal: WebhookSignal;
+  readonly attempts: number;
+}
+
+/**
+ * Durable queue contract used by the background worker. Implementations must make a lease visible
+ * to every worker so a process failure can be retried without executing one signal concurrently.
+ */
+export interface DurableWebhookSignalQueue extends WebhookSignalQueue {
+  lease(limit: number, leaseMs: number): Promise<readonly WebhookSignalWorkItem[]>;
+  acknowledge(id: number): Promise<void>;
+  retry(id: number): Promise<void>;
+}
+
 /** Test-only queue; production must use a durable queue shared by all control-plane workers. */
 export class InMemoryWebhookSignalQueue implements WebhookSignalQueue {
   public readonly signals: WebhookSignal[] = [];
@@ -346,7 +363,19 @@ export const campaignAgentResponseSchema = z
           })
           .strict()
       )
+      .max(20),
+    /** Suggestions are descriptive only; the control plane has no action-execution endpoint. */
+    suggestedActions: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(300),
+            description: z.string().trim().min(1).max(2_000)
+          })
+          .strict()
+      )
       .max(20)
+      .default([])
   })
   .strict();
 export type CampaignAgentResponse = z.infer<typeof campaignAgentResponseSchema>;

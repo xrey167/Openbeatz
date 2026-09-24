@@ -167,10 +167,10 @@ Next module: `change-review`, because Slice 2 has implementation and static proo
 
 ### Checkpoint
 
-Keystone checkpoint: `implementation` → `change-review`  
-Completed: Slice 2 checkpoint adapter/model/ACL and regression tests implemented; full TypeScript suite (28 files / 141 tests), workspace typecheck/lint, targeted formatting, Python AST parsing and scoped `git diff --check` passed.  
-Blocked by: Odoo SavepointCase/runtime execution is intentionally unavailable in this static-only environment; independent review of this data/permission-sensitive work remains required.  
-Next check: Review the scoped diff for checkpoint atomicity, sensitive-state handling, authorization, and retry semantics; confirm no cursor or watermark advancement on partial pages and preserve the prior last-success marker after errors.  
-Action: continue now.  
-Todo tail: Next / upcoming task: `change-review` — inspect Slice 2 checkpoint contract, model, ACL, and tests; record findings and Odoo-runtime limitation.  
+Keystone checkpoint: `implementation` → `change-review`
+Completed: Slice 2 checkpoint adapter/model/ACL and regression tests implemented; full TypeScript suite (28 files / 141 tests), workspace typecheck/lint, targeted formatting, Python AST parsing and scoped `git diff --check` passed.
+Blocked by: Odoo SavepointCase/runtime execution is intentionally unavailable in this static-only environment; independent review of this data/permission-sensitive work remains required.
+Next check: Review the scoped diff for checkpoint atomicity, sensitive-state handling, authorization, and retry semantics; confirm no cursor or watermark advancement on partial pages and preserve the prior last-success marker after errors.
+Action: continue now.
+Todo tail: Next / upcoming task: `change-review` — inspect Slice 2 checkpoint contract, model, ACL, and tests; record findings and Odoo-runtime limitation.
 Prompt: `$keystone:change-review` prüfen und Findings klassifizieren; Odoo-Runtime-Lücke ausdrücklich festhalten.
