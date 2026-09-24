@@ -1,0 +1,63 @@
+.o_openbeatz_workbench_dock {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1050;
+}
+
+.o_openbeatz_workbench_toggle {
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+}
+
+.o_openbeatz_workbench_toggle_label {
+  margin-left: 0.5rem;
+}
+
+.o_openbeatz_workbench_panel {
+  width: min(26rem, calc(100vw - 2rem));
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-color, #dee2e6);
+  border-radius: 0.5rem;
+  background: var(--body-bg, #fff);
+  box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.18);
+}
+
+.o_openbeatz_workbench_header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1rem 0;
+}
+
+.o_openbeatz_workbench_header h2,
+.o_openbeatz_workbench_header p {
+  margin: 0;
+}
+
+.o_openbeatz_workbench_content,
+.o_openbeatz_workbench_status {
+  padding: 1rem;
+}
+
+.o_openbeatz_workbench_metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.o_openbeatz_workbench_metrics div {
+  padding: 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--gray-100, #f8f9fa);
+  text-align: center;
+}
+
+.o_openbeatz_workbench_metrics strong,
+.o_openbeatz_workbench_metrics span {
+  display: block;
+}
+
+.o_openbeatz_workbench_metrics span {
+  font-size: 0.875rem;
+}

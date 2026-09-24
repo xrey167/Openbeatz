@@ -49,8 +49,7 @@ export class GetClient {
 
   public readonly projects = {
     list: (request?: PageRequest) => this.list("/projects", request, projectSchema),
-    iterate: (request?: Omit<PageRequest, "cursor">) =>
-      this.iterate("/projects", request, projectSchema),
+    iterate: (request?: PageRequest) => this.iterate("/projects", request, projectSchema),
     sites: {
       list: (projectId: string, request?: PageRequest) =>
         this.list(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema),
@@ -156,7 +155,7 @@ export class GetClient {
           `/projects/${encodeURIComponent(projectId)}/transactions/${encodeURIComponent(transactionId)}`,
           transactionSchema
         ),
-      iterate: (projectId: string, request?: Omit<GetTransactionFilter, "cursor">) =>
+      iterate: (projectId: string, request?: GetTransactionFilter) =>
         this.iterate(
           `/projects/${encodeURIComponent(projectId)}/transactions`,
           request,
@@ -297,6 +296,26 @@ export class GetClient {
     }
   };
 
+  /**
+   * Streams any existing GET page reader without collecting the full export.
+   * This covers resource groups whose provider endpoint is paginated but has
+   * no dedicated convenience iterator yet.
+   */
+  public async *iteratePages<T>(
+    readPage: (request: PageRequest) => Promise<Page<T>>,
+    request: PageRequest
+  ): AsyncGenerator<T, void, undefined> {
+    let cursor = request.cursor;
+    do {
+      const page = await readPage({
+        ...request,
+        ...(cursor === undefined ? {} : { cursor })
+      });
+      for (const item of page.items) yield item;
+      cursor = page.nextCursor;
+    } while (cursor !== undefined);
+  }
+
   private async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     return this.transport.request({ method: "GET", path }, schema);
   }
@@ -311,6 +330,7 @@ export class GetClient {
       {
         method: "GET",
         path,
+        signal: pageRequest.signal,
         query: {
           limit: pageRequest.limit,
           next: pageRequest.cursor,
@@ -335,7 +355,7 @@ export class GetClient {
 
   private async *iterate<T>(
     path: string,
-    request: Omit<PageRequest, "cursor"> | Omit<GetTransactionFilter, "cursor"> | undefined,
+    request: PageRequest | GetTransactionFilter | undefined,
     itemSchema: z.ZodType<T>
   ): AsyncGenerator<T, void, undefined> {
     let cursor: Cursor | undefined;

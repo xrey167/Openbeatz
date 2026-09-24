@@ -10,7 +10,10 @@ import {
   createTicketpayPageSchema,
   toTicketpayPage
 } from "../models/index.js";
-import { type TicketpayTransport } from "../transport/ticketpay-transport.js";
+import {
+  type TicketpayRequestOptions,
+  type TicketpayTransport
+} from "../transport/ticketpay-transport.js";
 
 export const ticketpayExportPaths = {
   shops: "/exports/shops",
@@ -38,26 +41,44 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     private readonly schema: T
   ) {}
 
-  public async list(filter: F = {} as F): Promise<TicketpayPage<z.output<T>>> {
+  public async list(
+    filter: F = {} as F,
+    options: TicketpayRequestOptions = {}
+  ): Promise<TicketpayPage<z.output<T>>> {
     const requestedPageSize = filter.perPage ?? TICKETPAY_DEFAULT_PAGE_SIZE;
     const payload = await this.transport.request(
       this.path,
       this.toQuery({ ...filter, perPage: requestedPageSize }),
-      createTicketpayPageSchema(this.schema)
+      createTicketpayPageSchema(this.schema),
+      options
     );
     return toTicketpayPage(payload, requestedPageSize);
   }
 
   public async *iterate(
-    filter: Omit<F, "page"> = {} as Omit<F, "page">
+    filter: F = {} as F,
+    options: TicketpayRequestOptions = {}
   ): AsyncGenerator<z.output<T>, void, undefined> {
-    let page = 1;
+    let page = filter.page ?? 1;
     do {
-      const result = await this.list({ ...filter, page } as F);
+      const result = await this.list({ ...filter, page }, options);
       for (const item of result.items) yield item;
       if (result.nextPage === undefined) return;
       page = result.nextPage;
     } while (true);
+  }
+
+  /** Downloads the same filtered export as its provider-supplied CSV representation. */
+  public async downloadCsv(
+    filter: F = {} as F,
+    options: TicketpayRequestOptions = {}
+  ): Promise<string> {
+    const requestedPageSize = filter.perPage ?? TICKETPAY_DEFAULT_PAGE_SIZE;
+    return this.transport.requestText(
+      `${this.path}.csv`,
+      this.toQuery({ ...filter, perPage: requestedPageSize }),
+      options
+    );
   }
 
   private toQuery(filter: TicketpayExportFilter): Readonly<Record<string, QueryValue>> {

@@ -5,6 +5,8 @@ export type Cursor = string & { readonly __brand: "Cursor" };
 export interface PageRequest {
   readonly cursor?: Cursor | undefined;
   readonly limit: number;
+  /** Cancels the in-flight page request without changing its query. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface Page<T> {
@@ -27,9 +29,10 @@ export const parseWithSchema = <T>(schema: z.ZodType<T>, input: unknown, label =
 };
 
 /** Builds a non-throwing runtime type guard from the canonical Zod schema. */
-export const isWithSchema = <T>(
-  schema: z.ZodType<T>
-): ((input: unknown) => input is T) => (input): input is T => schema.safeParse(input).success;
+export const isWithSchema =
+  <T>(schema: z.ZodType<T>): ((input: unknown) => input is T) =>
+  (input): input is T =>
+    schema.safeParse(input).success;
 
 export const parsePageRequest = (input: unknown): PageRequest =>
   parseWithSchema(pageRequestSchema, input, "Page request") as PageRequest;
@@ -105,7 +108,12 @@ export interface ExternalIdentityRegistry {
 }
 export const isExternalIdentityRegistry = (input: unknown): input is ExternalIdentityRegistry => {
   const value = input as Partial<ExternalIdentityRegistry> | null;
-  return typeof value === "object" && value !== null && typeof value.resolve === "function" && typeof value.bind === "function";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof value.resolve === "function" &&
+    typeof value.bind === "function"
+  );
 };
 
 const identityKey = (identity: ExternalIdentity): string =>
@@ -205,7 +213,9 @@ export interface HttpTransport {
   request<T>(request: HttpRequest, schema: z.ZodType<T>): Promise<T>;
 }
 export const isHttpTransport = (input: unknown): input is HttpTransport =>
-  typeof input === "object" && input !== null && typeof (input as HttpTransport).request === "function";
+  typeof input === "object" &&
+  input !== null &&
+  typeof (input as HttpTransport).request === "function";
 
 export type QueryValue =
   string | number | boolean | readonly (string | number | boolean)[] | undefined;
@@ -216,11 +226,23 @@ export interface HttpRequest {
   readonly query?: Readonly<Record<string, QueryValue>> | undefined;
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** Runtime-only request cancellation; it is never serialized as an API parameter. */
+  readonly signal?: AbortSignal | undefined;
 }
 export const httpRequestSchema = z.object({
   method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
   path: z.string().startsWith("/"),
-  query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))])).optional(),
+  query: z
+    .record(
+      z.string(),
+      z.union([
+        z.string(),
+        z.number(),
+        z.boolean(),
+        z.array(z.union([z.string(), z.number(), z.boolean()]))
+      ])
+    )
+    .optional(),
   body: z.unknown().optional(),
   headers: z.record(z.string(), z.string()).optional()
 });

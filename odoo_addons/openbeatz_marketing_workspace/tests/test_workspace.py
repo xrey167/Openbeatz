@@ -90,3 +90,56 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
         workbench = self.env["openbeatz.marketing.workbench"].browse(action["res_id"])
         self.assertEqual(workbench.open_dedupe_review_count, 1)
         self.assertEqual(workbench.action_open_dedupe_reviews()["domain"], [("state", "=", "pending")])
+
+    def test_campaign_context_is_admin_only_and_uses_aggregate_audience_data(self):
+        segment = self.env["openbeatz.marketing.segment"].create(
+            {"name": "Campaign workspace purchasers", "engagement_type": "purchase"}
+        )
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Campaign workspace context",
+                "code": "workspace-context-2026",
+                "segment_id": segment.id,
+                "channel": "email",
+                "purpose": "newsletter",
+                "utm_source": "openbeatz",
+                "utm_medium": "email",
+                "utm_campaign": "workspace-context-2026",
+            }
+        )
+        campaign.action_prepare_audience()
+
+        context = self.env["openbeatz.marketing.workbench"].get_campaign_context(campaign.id)
+        sidecar_context = self.env["openbeatz.marketing.workbench"].get_sidecar_context(
+            "openbeatz.marketing.campaign", campaign.id
+        )
+
+        self.assertEqual(context["capability"], "supported")
+        self.assertEqual(sidecar_context, context)
+        self.assertEqual(
+            self.env["openbeatz.marketing.workbench"].get_sidecar_context("res.partner", self.partner.id),
+            {"capability": "unsupported"},
+        )
+        self.assertEqual(context["campaign"], {
+            "id": campaign.id,
+            "name": "Campaign workspace context",
+            "code": "workspace-context-2026",
+            "state": "draft",
+            "revision": 1,
+        })
+        self.assertEqual(context["audience"], {"total": 1, "eligible": 0, "blocked": 1, "unknown": 0})
+        self.assertEqual(context["deliveryPolicy"], {"state": "missing", "mode": False})
+        self.assertEqual(context["blockers"], ["delivery_policy_missing"])
+        self.assertTrue(context["actions"]["prepareAudience"])
+
+        manager_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_manager")
+        base_group = self.env.ref("base.group_user")
+        manager = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Workspace manager without system administration",
+                "login": "workspace-manager-no-admin@example.test",
+                "groups_id": [(6, 0, [base_group.id, manager_group.id])],
+            }
+        )
+        with self.assertRaises(AccessError):
+            self.env["openbeatz.marketing.workbench"].with_user(manager).get_campaign_context(campaign.id)

@@ -3,6 +3,7 @@ export {
   GET_API_BASE_URL,
   GetApiError,
   GetFetchTransport,
+  type GetRetryOptions,
   type GetFetchTransportOptions,
   type GetFetch,
   type GetFetchInit,

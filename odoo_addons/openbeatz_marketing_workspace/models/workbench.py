@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, MissingError, ValidationError
 
 
 class OpenBeatzMarketingWorkbench(models.TransientModel):
@@ -20,6 +20,79 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
         )
         if not allowed:
             raise AccessError(_("Only Marketing Managers or Marketing Operations may open the workbench."))
+
+    @api.model
+    def _assert_sidecar_access(self):
+        """Keep the experimental, global sidecar limited to system administrators."""
+        if not self.env.user._is_admin():
+            raise AccessError(_("Only system administrators may open the OpenBeatz sidecar."))
+
+    @api.model
+    def get_sidecar_context(self, model_name=False, record_id=False):
+        """Return a deliberately small, server-authorized context for the active Odoo record."""
+        self._assert_sidecar_access()
+        if model_name != "openbeatz.marketing.campaign" or not record_id:
+            return {"capability": "unsupported"}
+        return self.get_campaign_context(record_id)
+
+    @api.model
+    def get_campaign_context(self, campaign_id):
+        """Build Campaign Studio data without disclosing individual recipient records."""
+        self._assert_sidecar_access()
+        if isinstance(campaign_id, bool) or not isinstance(campaign_id, int) or campaign_id <= 0:
+            raise ValidationError(_("A valid campaign ID is required."))
+
+        campaign = self.env["openbeatz.marketing.campaign"].browse(campaign_id).exists()
+        if not campaign:
+            raise MissingError(_("The requested campaign no longer exists."))
+        campaign.check_access_rights("read")
+        campaign.check_access_rule("read")
+
+        audience_model = self.env["openbeatz.marketing.campaign.recipient"]
+        audience_domain = [("campaign_id", "=", campaign.id), ("revision", "=", campaign.revision)]
+        audience = {
+            "total": audience_model.search_count(audience_domain),
+            "eligible": audience_model.search_count(audience_domain + [("snapshot_status", "=", "eligible")]),
+            "blocked": audience_model.search_count(audience_domain + [("snapshot_status", "=", "blocked")]),
+            "unknown": audience_model.search_count(audience_domain + [("snapshot_status", "=", "unknown")]),
+        }
+        policy = campaign._delivery_policy()
+        blockers = self._campaign_blockers(campaign, audience["total"], policy)
+        return {
+            "capability": "supported",
+            "campaign": {
+                "id": campaign.id,
+                "name": campaign.name,
+                "code": campaign.code,
+                "state": campaign.state,
+                "revision": campaign.revision,
+            },
+            "audience": audience,
+            "deliveryPolicy": {
+                "state": "missing" if not policy else "active" if policy.active else "inactive",
+                "mode": policy.mode if policy else False,
+            },
+            "blockers": blockers,
+            "actions": {"prepareAudience": campaign.state in {"draft", "pending_approval"}},
+        }
+
+    @api.model
+    def _campaign_blockers(self, campaign, audience_count, policy):
+        """Name only blockers that follow from the campaign's existing delivery rules."""
+        blockers = []
+        if audience_count == 0:
+            blockers.append("audience_not_prepared")
+        if not policy:
+            blockers.append("delivery_policy_missing")
+        elif not policy.active:
+            blockers.append("delivery_policy_inactive")
+        elif policy.mode == "disabled":
+            blockers.append("delivery_policy_disabled")
+        elif campaign.delivery_mode == "event_triggered" and policy.mode != "external_outbox":
+            blockers.append("event_trigger_requires_external_outbox")
+        elif campaign.delivery_mode == "broadcast" and policy.mode == "odoo_mailing" and not campaign.mailing_id:
+            blockers.append("broadcast_requires_mailing")
+        return blockers
 
     @api.model
     def default_get(self, field_list):

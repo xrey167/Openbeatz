@@ -8,6 +8,7 @@ export interface TicketpayFetchResponse {
   readonly status: number;
   readonly headers?: { readonly get: (name: string) => string | null };
   json(): Promise<unknown>;
+  text?(): Promise<string>;
 }
 
 export interface TicketpayFetchInit {
@@ -33,6 +34,11 @@ export interface TicketpayTransportOptions {
   readonly fetch?: TicketpayFetch;
   readonly timeoutMs?: number;
   readonly retry?: TicketpayRetryOptions;
+}
+
+/** Runtime-only options for an individual export request. */
+export interface TicketpayRequestOptions {
+  readonly signal?: AbortSignal;
 }
 
 export class TicketpayApiError extends IntegrationError {
@@ -112,7 +118,8 @@ export class TicketpayTransport {
   public async request<T>(
     path: string,
     query: Readonly<Record<string, QueryValue>>,
-    schema: z.ZodType<T>
+    schema: z.ZodType<T>,
+    options: TicketpayRequestOptions = {}
   ): Promise<T> {
     const search = new URLSearchParams();
     for (const [name, value] of Object.entries(query)) {
@@ -125,7 +132,7 @@ export class TicketpayTransport {
     let lastError: TicketpayApiError | undefined;
     for (let attempt = 1; attempt <= this.retry.maxAttempts; attempt += 1) {
       try {
-        const response = await this.fetchWithTimeout(url);
+        const response = await this.fetchWithTimeout(url, options.signal);
         if (!response.ok) {
           const retryAfterMs = parseRetryAfter(response.headers?.get("retry-after"));
           const retryable =
@@ -169,8 +176,82 @@ export class TicketpayTransport {
     throw lastError ?? new TicketpayApiError("TicketPAY request failed", 0, false);
   }
 
-  private async fetchWithTimeout(url: string): Promise<TicketpayFetchResponse> {
+  /** Downloads a documented CSV export without attempting to parse it as JSON. */
+  public async requestText(
+    path: string,
+    query: Readonly<Record<string, QueryValue>>,
+    options: TicketpayRequestOptions = {}
+  ): Promise<string> {
+    const response = await this.requestResponse(path, query, options);
+    if (response.text === undefined) {
+      throw new TicketpayApiError(
+        "TicketPAY response body cannot be read as text in this runtime",
+        response.status,
+        false
+      );
+    }
+    try {
+      return await response.text();
+    } catch (cause) {
+      throw new TicketpayApiError(
+        "TicketPAY CSV response could not be read",
+        response.status,
+        false,
+        undefined,
+        cause
+      );
+    }
+  }
+
+  private async requestResponse(
+    path: string,
+    query: Readonly<Record<string, QueryValue>>,
+    options: TicketpayRequestOptions
+  ): Promise<TicketpayFetchResponse> {
+    const search = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) {
+      if (value === undefined) continue;
+      for (const part of Array.isArray(value) ? value : [value]) search.append(name, String(part));
+    }
+    const queryString = search.toString();
+    const url = `${this.baseUrl}${path}${queryString.length === 0 ? "" : `?${queryString}`}`;
+
+    let lastError: TicketpayApiError | undefined;
+    for (let attempt = 1; attempt <= this.retry.maxAttempts; attempt += 1) {
+      try {
+        const response = await this.fetchWithTimeout(url, options.signal);
+        if (response.ok) return response;
+        const retryAfterMs = parseRetryAfter(response.headers?.get("retry-after"));
+        throw new TicketpayApiError(
+          `TicketPAY request failed with HTTP ${response.status}`,
+          response.status,
+          response.status === 408 || response.status === 429 || response.status >= 500,
+          retryAfterMs
+        );
+      } catch (error) {
+        lastError =
+          error instanceof TicketpayApiError
+            ? error
+            : new TicketpayApiError("TicketPAY network request failed", 0, true, undefined, error);
+        if (!lastError.retryable || attempt === this.retry.maxAttempts) throw lastError;
+        const exponentialDelay = Math.min(
+          this.retry.baseDelayMs * 2 ** (attempt - 1),
+          this.retry.maxDelayMs
+        );
+        await delay(lastError.retryAfterMs ?? exponentialDelay);
+      }
+    }
+    throw lastError ?? new TicketpayApiError("TicketPAY request failed", 0, false);
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<TicketpayFetchResponse> {
     const controller = new AbortController();
+    const onCallerAbort = (): void => controller.abort(signal?.reason);
+    if (signal?.aborted) onCallerAbort();
+    else signal?.addEventListener("abort", onCallerAbort, { once: true });
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       return await this.fetchImplementation(url, {
@@ -180,6 +261,9 @@ export class TicketpayTransport {
       });
     } catch (cause) {
       if (controller.signal.aborted) {
+        if (signal?.aborted) {
+          throw new TicketpayApiError("TicketPAY request was aborted", 0, false, undefined, cause);
+        }
         throw new TicketpayApiError(
           `TicketPAY request timed out after ${this.timeoutMs}ms`,
           0,
@@ -191,6 +275,7 @@ export class TicketpayTransport {
       throw cause;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", onCallerAbort);
     }
   }
 }

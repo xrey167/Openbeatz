@@ -7,6 +7,7 @@ export {
   type TicketpayFetch,
   type TicketpayFetchInit,
   type TicketpayFetchResponse,
+  type TicketpayRequestOptions,
   type TicketpayRetryOptions,
   type TicketpayTransportOptions
 } from "./ticketpay-transport.js";

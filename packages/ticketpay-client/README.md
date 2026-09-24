@@ -47,8 +47,19 @@ The client supports the documented TicketPAY export resources:
 - sold articles, cancellations, shop visitors and employees
 - vouchers, paid donations, fees and campaigns
 
-Each resource provides `list()` for one TicketPAY page and `iterate()` for a
-complete filtered export. Pages expose `total`, `page`, `size` and `nextPage`.
+Each resource provides `list()` for one TicketPAY page, `iterate()` for a
+complete filtered export, and `downloadCsv()` for the provider-supplied CSV
+representation. Pages expose `total`, `page`, `size` and `nextPage`.
+`iterate()` accepts an optional `page` to resume a prior export; every method
+also accepts an optional second `{ signal }` argument for cancellation.
+
+```ts
+const controller = new AbortController();
+const csv = await ticketpay.orders.downloadCsv(
+  { eventId: 12345, filterBy: "updated_iso" },
+  { signal: controller.signal }
+);
+```
 
 ## Reliability
 
@@ -56,4 +67,4 @@ Responses are validated before they are returned. Network failures, timeouts,
 HTTP 408, HTTP 429 and 5xx responses are retried with exponential backoff;
 authentication, authorization and validation errors are not retried. Unknown
 fields from TicketPAY are preserved so the integration can audit API additions
-without losing raw source values.
+without losing raw source values. A caller abort is not retried.

@@ -11,3 +11,10 @@ export {
   type GetClientOptions,
   type GetTransactionFilter
 } from "./get-client.js";
+export {
+  GetMutationClient,
+  createGetMutationClient,
+  type GetMutationClientOptions,
+  type GetMutationPayload,
+  type GetTicketUpsertInput
+} from "./get-mutation-client.js";

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="openbeatz_marketing_workspace.WorkbenchDock">
+        <div t-if="state.authorized" class="o_openbeatz_workbench_dock">
+            <button class="o_openbeatz_workbench_toggle btn btn-primary"
+                    type="button"
+                    t-on-click="togglePanel"
+                    aria-label="OpenBeatz Workbench"
+                    t-att-aria-expanded="state.isOpen">
+                <i class="fa fa-magic" aria-hidden="true"/>
+                <span class="o_openbeatz_workbench_toggle_label">OpenBeatz</span>
+            </button>
+            <aside t-if="state.isOpen" class="o_openbeatz_workbench_panel" aria-label="OpenBeatz Workbench">
+                <header class="o_openbeatz_workbench_header">
+                    <div>
+                        <h2>Campaign Studio</h2>
+                        <p>Context-aware campaign assistance</p>
+                    </div>
+                    <button class="btn btn-link" type="button" t-on-click="togglePanel" aria-label="Close OpenBeatz Workbench">
+                        <i class="fa fa-times" aria-hidden="true"/>
+                    </button>
+                </header>
+                <div t-if="state.isLoading" class="o_openbeatz_workbench_status" role="status">Reading current context…</div>
+                <div t-elif="state.error" class="o_openbeatz_workbench_status" role="alert">
+                    We couldn’t load the current campaign context. Try opening the panel again.
+                </div>
+                <div t-elif="state.context and state.context.capability === 'supported'" class="o_openbeatz_workbench_content">
+                    <h3 t-esc="state.context.campaign.name"/>
+                    <p class="text-muted"><t t-esc="state.context.campaign.code"/> · Revision <t t-esc="state.context.campaign.revision"/></p>
+                    <div class="o_openbeatz_workbench_metrics" aria-label="Campaign audience">
+                        <div><strong t-esc="state.context.audience.total"/><span>Total</span></div>
+                        <div><strong t-esc="state.context.audience.eligible"/><span>Eligible</span></div>
+                        <div><strong t-esc="state.context.audience.blocked"/><span>Blocked</span></div>
+                    </div>
+                    <section t-if="state.context.blockers.length">
+                        <h4>Needs attention</h4>
+                        <ul>
+                            <li t-foreach="state.context.blockers" t-as="blocker" t-key="blocker" t-esc="blocker.replaceAll('_', ' ')"/>
+                        </ul>
+                    </section>
+                </div>
+                <div t-else="" class="o_openbeatz_workbench_status">
+                    Open a marketing campaign to see its readiness and audience context.
+                </div>
+            </aside>
+        </div>
+    </t>
+</templates>

@@ -2,8 +2,13 @@
 export {
   GetClient,
   createGetClient,
+  GetMutationClient,
+  createGetMutationClient,
   type GetClientConfig,
   type GetClientOptions,
+  type GetMutationClientOptions,
+  type GetMutationPayload,
+  type GetTicketUpsertInput,
   type GetTransactionFilter
 } from "./api/index.js";
 export {
