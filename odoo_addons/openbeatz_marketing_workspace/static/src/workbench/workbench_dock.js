@@ -12,11 +12,17 @@ export class OpenBeatzWorkbenchDock extends Component {
     this.actionService = useService("action");
     this.orm = useService("orm");
     this.state = useState({
+      assistantError: false,
+      assistantResponse: null,
+      assistantStatus: null,
       authorized: null,
       context: null,
+      disconnectingProviderId: null,
       error: false,
+      isAsking: false,
       isOpen: false,
-      isLoading: true
+      isLoading: true,
+      prompt: ""
     });
     this.contextRequest = 0;
 
@@ -34,6 +40,77 @@ export class OpenBeatzWorkbenchDock extends Component {
   isAccessError(error) {
     const name = error?.data?.name || error?.cause?.data?.name;
     return name === "odoo.exceptions.AccessError" || name === "odoo.exceptions.AccessDenied";
+  }
+
+  providerConnectUrl(provider) {
+    return `/openbeatz/ai/oauth/connect/${provider.id}`;
+  }
+
+  async disconnectProvider(provider) {
+    if (this.state.disconnectingProviderId || !provider?.id) {
+      return;
+    }
+    this.state.disconnectingProviderId = provider.id;
+    this.state.assistantError = null;
+    this.state.assistantResponse = null;
+    try {
+      const result = await this.orm.call("openbeatz.ai.oauth.dispatcher", "disconnect_provider", [
+        provider.id
+      ]);
+      if (!result.disconnected) {
+        this.state.assistantError =
+          "The provider could not revoke this connection. It is still active; try again.";
+        return;
+      }
+      await this.refreshAssistantStatus(this.state.context, this.contextRequest);
+    } catch (error) {
+      this.state.assistantError =
+        "The provider could not revoke this connection. It is still active; try again.";
+    } finally {
+      this.state.disconnectingProviderId = null;
+    }
+  }
+
+  async refreshAssistantStatus(context, request) {
+    if (context?.capability !== "supported") {
+      this.state.assistantStatus = null;
+      return;
+    }
+    try {
+      const status = await this.orm.call(
+        "openbeatz.ai.oauth.dispatcher",
+        "get_campaign_assistant_status",
+        [context.campaign.id]
+      );
+      if (request === this.contextRequest) {
+        this.state.assistantStatus = status;
+      }
+    } catch (error) {
+      if (request === this.contextRequest) {
+        this.state.assistantStatus = { unavailable: true };
+      }
+    }
+  }
+
+  async askAssistant() {
+    const campaignId = this.state.context?.campaign?.id;
+    if (!campaignId || !this.state.prompt.trim() || this.state.isAsking) {
+      return;
+    }
+    this.state.isAsking = true;
+    this.state.assistantError = null;
+    this.state.assistantResponse = null;
+    try {
+      this.state.assistantResponse = await this.orm.call(
+        "openbeatz.ai.oauth.dispatcher",
+        "ask_campaign",
+        [campaignId, this.state.prompt]
+      );
+    } catch (error) {
+      this.state.assistantError = "No connected OAuth provider could complete this request.";
+    } finally {
+      this.state.isAsking = false;
+    }
   }
 
   async refreshContext() {
@@ -55,6 +132,7 @@ export class OpenBeatzWorkbenchDock extends Component {
       }
       this.state.context = context;
       this.state.authorized = true;
+      this.refreshAssistantStatus(context, request);
     } catch (error) {
       if (request !== this.contextRequest) {
         return;

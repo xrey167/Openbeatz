@@ -1,4 +1,5 @@
 from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class OpenBeatzMarketingIngestion(models.AbstractModel):
@@ -67,6 +68,42 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         )
 
     @api.model
+    def _update_existing_identity(self, event, run, identity):
+        if event["entityType"] == "event":
+            if identity.target_model != "event.event":
+                return False
+            name = str(event["data"].get("name") or "").strip()
+            starts_at = event["data"].get("startsAt")
+            ends_at = event["data"].get("endsAt")
+            if not name or not starts_at or not ends_at:
+                raise ValidationError(_("Event updates require name, startsAt, and endsAt."))
+            try:
+                fields.Datetime.to_datetime(starts_at)
+                fields.Datetime.to_datetime(ends_at)
+            except (TypeError, ValueError) as error:
+                raise ValidationError(_("Event update dates must be ISO datetimes.")) from error
+            target = self.env["event.event"].browse(identity.target_res_id).exists()
+            if not target:
+                raise ValidationError(_("The linked event no longer exists in Odoo."))
+            target.write({"name": name, "date_begin": starts_at, "date_end": ends_at})
+            return True
+        if event["entityType"] == "product":
+            if identity.target_model != "product.product":
+                return False
+            name = str(event["data"].get("name") or "").strip()
+            if not name:
+                raise ValidationError(_("Product updates require a name."))
+            target = self.env["product.product"].browse(identity.target_res_id).exists()
+            if not target:
+                raise ValidationError(_("The linked product no longer exists in Odoo."))
+            target.product_tmpl_id.write({"name": name})
+            barcode = event["data"].get("barcode")
+            if isinstance(barcode, str) and barcode.strip():
+                target.write({"barcode": barcode.strip()})
+            return True
+        return super()._update_existing_identity(event, run, identity)
+
+    @api.model
     def _ingest_event_definition(self, event, run):
         data = event["data"]
         name = str(data.get("name") or "").strip()
@@ -89,6 +126,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             "event.event",
             event_record.id,
             event["versionOrHash"],
+            self._source_datetime(event["occurredAt"]),
         )
         return self._complete(run, "accepted", "event.event", event_record.id)
 
@@ -110,6 +148,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             "product.product",
             product.id,
             event["versionOrHash"],
+            self._source_datetime(event["occurredAt"]),
         )
         return self._complete(run, "accepted", "product.product", product.id)
 

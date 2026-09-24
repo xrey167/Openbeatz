@@ -3,6 +3,7 @@ import {
   MarketingReplayWorker,
   OdooMarketingIngestionPort,
   OdooMarketingReplayPort,
+  OdooMarketingSyncCheckpointPort,
   parseMarketingIngestionResponse,
   parseNormalizedMarketingEvent
 } from "./index.js";
@@ -41,6 +42,13 @@ describe("normalized marketing ingestion contract", () => {
       outcome: "idempotentReplay",
       runId: 4
     });
+    expect(parseMarketingIngestionResponse({ outcome: "updated", runId: 5, targetId: 12 })).toEqual(
+      {
+        outcome: "updated",
+        runId: 5,
+        targetId: 12
+      }
+    );
   });
 
   it("uses Odoo's named ingestion service rather than direct model writes", async () => {
@@ -193,5 +201,109 @@ describe("normalized marketing ingestion contract", () => {
     expect(failures).toEqual([
       ["lease-8", "Replay payload does not match the claimed source event"]
     ]);
+  });
+});
+
+describe("durable source sync checkpoint contract", () => {
+  const scope = { source: "get" as const, resource: "projects", scopeKey: "project-42" };
+  const counts = { processed: 4, created: 3, updated: 1, skipped: 0, failed: 0 };
+
+  it("loads a checkpoint from the Odoo-owned scope state", async () => {
+    const calls: unknown[][] = [];
+    const port = new OdooMarketingSyncCheckpointPort({
+      executeKw: (model, method, args = []) => {
+        calls.push([model, method, args]);
+        return Promise.resolve({
+          ...scope,
+          status: "running",
+          cursor: "page-token-2",
+          counts: { processed: 4, created: 3, updated: 1, skipped: 0, failed: 0 }
+        });
+      }
+    });
+
+    await expect(port.load(scope)).resolves.toMatchObject({
+      ...scope,
+      status: "running",
+      cursor: "page-token-2",
+      counts: { processed: 4, created: 3, updated: 1, skipped: 0, failed: 0 }
+    });
+    expect(calls).toEqual([
+      ["openbeatz.marketing.sync.checkpoint", "get_for_scope", ["get", "projects", "project-42"]]
+    ]);
+  });
+
+  it("begins a scope and commits a completed page through named Odoo methods", async () => {
+    const calls: unknown[][] = [];
+    const port = new OdooMarketingSyncCheckpointPort({
+      executeKw: (model, method, args = []) => {
+        calls.push([model, method, args]);
+        if (method === "begin_scope")
+          return Promise.resolve({ ...scope, status: "running", counts });
+        return Promise.resolve({
+          ...scope,
+          status: "complete",
+          watermark: "2026-09-24 10:00:00",
+          lastSuccessAt: "2026-09-24 10:01:00",
+          counts
+        });
+      }
+    });
+
+    await expect(port.begin(scope)).resolves.toMatchObject({ ...scope, status: "running" });
+    await expect(
+      port.commitPage(scope, {
+        watermark: "2026-09-24T10:00:00Z",
+        counts,
+        complete: true
+      })
+    ).resolves.toMatchObject({
+      ...scope,
+      status: "complete",
+      watermark: "2026-09-24 10:00:00",
+      lastSuccessAt: "2026-09-24 10:01:00"
+    });
+    expect(calls).toEqual([
+      ["openbeatz.marketing.sync.checkpoint", "begin_scope", ["get", "projects", "project-42"]],
+      [
+        "openbeatz.marketing.sync.checkpoint",
+        "commit_page",
+        ["get", "projects", "project-42", false, "2026-09-24T10:00:00Z", counts, true]
+      ]
+    ]);
+  });
+
+  it("rejects a provider cursor that exceeds the configured boundary", async () => {
+    const port = new OdooMarketingSyncCheckpointPort({
+      executeKw: () =>
+        Promise.resolve({
+          ...scope,
+          status: "running",
+          cursor: "x".repeat(4097),
+          counts: { processed: 0, created: 0, updated: 0, skipped: 0, failed: 0 }
+        })
+    });
+
+    await expect(port.load(scope)).rejects.toThrow("cursor exceeds 4096 characters");
+  });
+
+  it("rejects failure details instead of forwarding potentially sensitive text", async () => {
+    const calls: unknown[][] = [];
+    const port = new OdooMarketingSyncCheckpointPort({
+      executeKw: (model, method, args = []) => {
+        calls.push([model, method, args]);
+        return Promise.resolve({
+          ...scope,
+          status: "failed",
+          failureClass: "provider_auth",
+          counts: { processed: 0, created: 0, updated: 0, skipped: 0, failed: 0 }
+        });
+      }
+    });
+
+    await expect(port.fail(scope, "401 api key sk-example-secret")).rejects.toThrow(
+      "failureClass must be a short, non-sensitive class name"
+    );
+    expect(calls).toEqual([]);
   });
 });

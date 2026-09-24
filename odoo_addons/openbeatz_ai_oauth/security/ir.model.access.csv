@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_openbeatz_ai_oauth_provider_admin,openbeatz.ai.oauth.provider admin,model_openbeatz_ai_oauth_provider,base.group_system,1,1,1,1
+access_openbeatz_ai_oauth_connection_admin,openbeatz.ai.oauth.connection admin,model_openbeatz_ai_oauth_connection,base.group_system,1,1,1,1
+access_openbeatz_ai_oauth_audit_admin,openbeatz.ai.oauth.audit admin,model_openbeatz_ai_oauth_audit,base.group_system,1,0,0,0

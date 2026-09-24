@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="provider_openai" model="openbeatz.ai.oauth.provider">
+        <field name="name">OpenAI</field>
+        <field name="code">openai</field>
+        <field name="state">disabled</field>
+        <field name="capabilities" eval="['campaign_assistance']"/>
+        <field name="priority">10</field>
+    </record>
+    <record id="provider_anthropic" model="openbeatz.ai.oauth.provider">
+        <field name="name">Anthropic Claude</field>
+        <field name="code">anthropic</field>
+        <field name="state">disabled</field>
+        <field name="capabilities" eval="['campaign_assistance']"/>
+        <field name="priority">20</field>
+    </record>
+    <record id="provider_gemini" model="openbeatz.ai.oauth.provider">
+        <field name="name">Google Gemini</field>
+        <field name="code">gemini</field>
+        <field name="state">disabled</field>
+        <field name="capabilities" eval="['campaign_assistance']"/>
+        <field name="priority">30</field>
+    </record>
+</odoo>

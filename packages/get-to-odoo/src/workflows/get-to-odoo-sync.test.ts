@@ -72,6 +72,19 @@ describe("GET marketing ingestion workflow", () => {
     expect(audit.map((event) => event.outcome)).toEqual(["started", "succeeded"]);
   });
 
+  it("reports a versioned Odoo upsert as an update instead of a create", async () => {
+    const workflow = new GetToOdooSync({
+      marketingIngestion: { ingest: () => Promise.resolve({ outcome: "updated", targetId: 5 }) },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(workflow.syncProject(project, "get-project-update")).resolves.toEqual({
+      created: 0,
+      updated: 1,
+      skipped: 0
+    });
+  });
+
   it("rejects an undated project before it can become an invented marketing event", async () => {
     const workflow = new GetToOdooSync({
       marketingIngestion: { ingest: () => Promise.resolve({ outcome: "accepted" }) },

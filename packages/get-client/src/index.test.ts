@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { HttpRequest, HttpTransport } from "@openbeatz/integration-core";
 import { GetClient } from "./api/index.js";
@@ -98,6 +98,77 @@ describe("GetClient", () => {
       siteIds: ["a", "b"],
       transactionItemTypes: ["SellProduct"]
     });
+  });
+
+  it("honors Retry-After before retrying a rate-limited GET request", async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      const transport = new GetFetchTransport({
+        bearerToken: "token",
+        baseUrl: "https://example.test",
+        retry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0 },
+        fetch: () => {
+          attempts += 1;
+          if (attempts === 1)
+            return Promise.resolve({
+              ok: false,
+              status: 429,
+              headers: { get: (name: string) => (name === "retry-after" ? "1" : null) },
+              json: () => Promise.resolve({})
+            });
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({ id: projectId, updateDate: "2026-01-01T00:00:00+00:00" })
+          });
+        }
+      });
+
+      const request = transport.request({ method: "GET", path: "/projects" }, projectSchema);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const project = await request;
+      expect(project.id).toBe(projectId);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops a retry delay when the caller aborts", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      let attempts = 0;
+      const transport = new GetFetchTransport({
+        bearerToken: "token",
+        baseUrl: "https://example.test",
+        retry: { maxAttempts: 2, baseDelayMs: 1_000, maxDelayMs: 1_000 },
+        fetch: () => {
+          attempts += 1;
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            headers: { get: () => null },
+            json: () => Promise.resolve({})
+          });
+        }
+      });
+
+      const request = transport.request(
+        { method: "GET", path: "/projects", signal: controller.signal },
+        projectSchema
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+
+      await expect(request).rejects.toMatchObject({ retryable: false });
+      expect(attempts).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("validates required GET project fields", () => {

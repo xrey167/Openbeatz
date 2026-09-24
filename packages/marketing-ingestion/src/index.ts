@@ -16,7 +16,7 @@ export interface NormalizedMarketingEvent {
 }
 
 export type MarketingIngestionOutcome =
-  "accepted" | "idempotentReplay" | "reviewRequired" | "rejected";
+  "accepted" | "updated" | "idempotentReplay" | "reviewRequired" | "rejected";
 
 export interface MarketingIngestionResponse {
   readonly outcome: MarketingIngestionOutcome;
@@ -86,7 +86,9 @@ export const parseMarketingIngestionResponse = (input: unknown): MarketingIngest
   const value = record(input, "Marketing ingestion response");
   const outcome = requiredString(value.outcome, "outcome") as MarketingIngestionOutcome;
   if (
-    !(["accepted", "idempotentReplay", "reviewRequired", "rejected"] as const).includes(outcome)
+    !(["accepted", "updated", "idempotentReplay", "reviewRequired", "rejected"] as const).includes(
+      outcome
+    )
   ) {
     throw new TypeError("outcome is not supported");
   }
@@ -109,6 +111,205 @@ export const parseMarketingIngestionResponse = (input: unknown): MarketingIngest
 
 export interface MarketingIngestionPort {
   ingest(event: NormalizedMarketingEvent): Promise<MarketingIngestionResponse>;
+}
+
+export type MarketingSyncSource = "get" | "ticketpay";
+export type MarketingSyncStatus = "idle" | "running" | "partial" | "complete" | "failed";
+
+export interface MarketingSyncScope {
+  readonly source: MarketingSyncSource;
+  readonly resource: string;
+  readonly scopeKey: string;
+}
+
+export interface MarketingSyncCounts {
+  readonly processed: number;
+  readonly created: number;
+  readonly updated: number;
+  readonly skipped: number;
+  readonly failed: number;
+}
+
+export interface MarketingSyncCheckpoint extends MarketingSyncScope {
+  readonly status: MarketingSyncStatus;
+  readonly cursor?: string | undefined;
+  readonly watermark?: string | undefined;
+  readonly lastAttemptAt?: string | undefined;
+  readonly lastSuccessAt?: string | undefined;
+  readonly failureClass?: string | undefined;
+  readonly counts: MarketingSyncCounts;
+}
+
+export interface MarketingSyncCheckpointPort {
+  load(scope: MarketingSyncScope): Promise<MarketingSyncCheckpoint>;
+  begin(scope: MarketingSyncScope): Promise<MarketingSyncCheckpoint>;
+  commitPage(
+    scope: MarketingSyncScope,
+    page: {
+      readonly cursor?: string | undefined;
+      readonly watermark?: string | undefined;
+      readonly counts: MarketingSyncCounts;
+      readonly complete: boolean;
+    }
+  ): Promise<MarketingSyncCheckpoint>;
+  fail(scope: MarketingSyncScope, failureClass: string): Promise<MarketingSyncCheckpoint>;
+}
+
+const syncScope = (input: unknown): MarketingSyncScope => {
+  const value = record(input, "Marketing sync scope");
+  const source = requiredString(value.source, "source");
+  if (source !== "get" && source !== "ticketpay")
+    throw new TypeError("source must be get or ticketpay");
+  const resource = requiredString(value.resource, "resource");
+  if (!/^[a-z][a-z0-9_-]{0,63}$/.test(resource))
+    throw new TypeError("resource must be a lowercase resource key of at most 64 characters");
+  const scopeKey = requiredString(value.scopeKey, "scopeKey");
+  if (scopeKey.length > 512) throw new TypeError("scopeKey exceeds 512 characters");
+  return { source, resource, scopeKey };
+};
+
+const nonNegativeCount = (value: unknown, name: string): number => {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new TypeError(name + " must be a non-negative safe integer");
+  return value;
+};
+
+const syncCounts = (input: unknown): MarketingSyncCounts => {
+  const value = record(input, "Marketing sync counts");
+  return {
+    processed: nonNegativeCount(value.processed, "processed"),
+    created: nonNegativeCount(value.created, "created"),
+    updated: nonNegativeCount(value.updated, "updated"),
+    skipped: nonNegativeCount(value.skipped, "skipped"),
+    failed: nonNegativeCount(value.failed, "failed")
+  };
+};
+
+const optionalCheckpointText = (
+  value: unknown,
+  name: string,
+  maxLength = 256
+): string | undefined => {
+  if (value === undefined || value === null || value === false) return undefined;
+  if (typeof value !== "string" || value.length === 0)
+    throw new TypeError(name + " must be a non-empty string when provided");
+  if (value.length > maxLength) throw new TypeError(name + " exceeds " + maxLength + " characters");
+  return value;
+};
+
+const parseMarketingSyncCheckpoint = (
+  input: unknown,
+  requestedScope: MarketingSyncScope
+): MarketingSyncCheckpoint => {
+  const value = record(input, "Marketing sync checkpoint");
+  const scope = syncScope(value);
+  if (
+    scope.source !== requestedScope.source ||
+    scope.resource !== requestedScope.resource ||
+    scope.scopeKey !== requestedScope.scopeKey
+  )
+    throw new TypeError("Odoo returned a checkpoint for a different sync scope");
+  const status = requiredString(value.status, "status");
+  if (!["idle", "running", "partial", "complete", "failed"].includes(status))
+    throw new TypeError("status is not a supported sync checkpoint state");
+  const watermark = optionalCheckpointText(value.watermark, "watermark");
+  if (watermark !== undefined && Number.isNaN(Date.parse(watermark)))
+    throw new TypeError("watermark must be a datetime");
+  const cursor = optionalCheckpointText(value.cursor, "cursor", 4096);
+  const lastAttemptAt = optionalCheckpointText(value.lastAttemptAt, "lastAttemptAt");
+  const lastSuccessAt = optionalCheckpointText(value.lastSuccessAt, "lastSuccessAt");
+  const failureClass = optionalCheckpointText(value.failureClass, "failureClass", 80);
+  return {
+    ...scope,
+    status: status as MarketingSyncStatus,
+    ...(cursor === undefined ? {} : { cursor }),
+    ...(watermark === undefined ? {} : { watermark }),
+    ...(lastAttemptAt === undefined ? {} : { lastAttemptAt }),
+    ...(lastSuccessAt === undefined ? {} : { lastSuccessAt }),
+    ...(failureClass === undefined ? {} : { failureClass }),
+    counts: syncCounts(value.counts)
+  };
+};
+
+/** Odoo-owned durable progress state for one source/resource/scope tuple. */
+export class OdooMarketingSyncCheckpointPort implements MarketingSyncCheckpointPort {
+  public constructor(private readonly gateway: OdooMarketingIngestionGateway) {
+    if (typeof gateway?.executeKw !== "function")
+      throw new TypeError("Odoo marketing sync checkpoints require an executeKw gateway");
+  }
+
+  public async load(input: MarketingSyncScope): Promise<MarketingSyncCheckpoint> {
+    const scope = syncScope(input);
+    return parseMarketingSyncCheckpoint(
+      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "get_for_scope", [
+        scope.source,
+        scope.resource,
+        scope.scopeKey
+      ]),
+      scope
+    );
+  }
+
+  public async begin(input: MarketingSyncScope): Promise<MarketingSyncCheckpoint> {
+    const scope = syncScope(input);
+    return parseMarketingSyncCheckpoint(
+      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "begin_scope", [
+        scope.source,
+        scope.resource,
+        scope.scopeKey
+      ]),
+      scope
+    );
+  }
+
+  public async commitPage(
+    input: MarketingSyncScope,
+    page: {
+      readonly cursor?: string | undefined;
+      readonly watermark?: string | undefined;
+      readonly counts: MarketingSyncCounts;
+      readonly complete: boolean;
+    }
+  ): Promise<MarketingSyncCheckpoint> {
+    const scope = syncScope(input);
+    if (page.complete !== true && page.complete !== false)
+      throw new TypeError("complete must be a boolean");
+    const cursor = optionalCheckpointText(page.cursor, "cursor", 4096);
+    const watermark = optionalCheckpointText(page.watermark, "watermark");
+    if (watermark !== undefined && Number.isNaN(Date.parse(watermark)))
+      throw new TypeError("watermark must be a datetime");
+    return parseMarketingSyncCheckpoint(
+      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "commit_page", [
+        scope.source,
+        scope.resource,
+        scope.scopeKey,
+        cursor ?? false,
+        watermark ?? false,
+        syncCounts(page.counts),
+        page.complete
+      ]),
+      scope
+    );
+  }
+
+  public async fail(
+    input: MarketingSyncScope,
+    failureClass: string
+  ): Promise<MarketingSyncCheckpoint> {
+    const scope = syncScope(input);
+    const normalizedFailureClass = requiredString(failureClass, "failureClass");
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,79}$/.test(normalizedFailureClass))
+      throw new TypeError("failureClass must be a short, non-sensitive class name");
+    return parseMarketingSyncCheckpoint(
+      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "record_failure", [
+        scope.source,
+        scope.resource,
+        scope.scopeKey,
+        normalizedFailureClass
+      ]),
+      scope
+    );
+  }
 }
 
 /** The minimal Odoo model-service surface required by the ingestion adapter. */
@@ -274,7 +475,12 @@ export class MarketingReplayWorker {
         throw new TypeError("Replay payload does not match the claimed source event");
       }
       const result = await this.ingestion.ingest(event);
-      if (result.outcome === "accepted" || result.outcome === "idempotentReplay") return result;
+      if (
+        result.outcome === "accepted" ||
+        result.outcome === "updated" ||
+        result.outcome === "idempotentReplay"
+      )
+        return result;
       await this.replayPort.reportFailure(claimed.claimId, `Replay outcome: ${result.outcome}`);
       return result;
     } catch (error) {

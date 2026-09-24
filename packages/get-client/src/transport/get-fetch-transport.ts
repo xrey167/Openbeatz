@@ -21,6 +21,7 @@ export interface GetRetryOptions {
 export interface GetFetchResponse {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers?: { readonly get: (name: string) => string | null };
   json(): Promise<unknown>;
 }
 export interface GetFetchInit {
@@ -35,12 +36,41 @@ export class GetApiError extends IntegrationError {
     message: string,
     public readonly status: number,
     retryable: boolean,
-    cause?: unknown
+    cause?: unknown,
+    public readonly retryAfterMs?: number
   ) {
     super(message, "GET_API_ERROR", retryable, cause);
     this.name = "GetApiError";
   }
 }
+
+const retryAfterMs = (value: string | null | undefined): number | undefined => {
+  if (value === null || value === undefined) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+};
+
+const waitForRetry = (durationMs: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new GetApiError("GET API request was aborted", 0, false));
+      return;
+    }
+    const timer = setTimeout(cleanupAndResolve, durationMs);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(new GetApiError("GET API request was aborted", 0, false));
+    };
+    function cleanupAndResolve(): void {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+
 export class GetFetchTransport implements HttpTransport {
   private readonly baseUrl: string;
   private readonly fetchImplementation: GetFetch;
@@ -87,7 +117,9 @@ export class GetFetchTransport implements HttpTransport {
           throw new GetApiError(
             `GET API request failed with HTTP ${response.status}`,
             response.status,
-            response.status === 408 || response.status === 429 || response.status >= 500
+            response.status === 408 || response.status === 429 || response.status >= 500,
+            undefined,
+            retryAfterMs(response.headers?.get("retry-after"))
           );
         let body: unknown;
         try {
@@ -112,8 +144,11 @@ export class GetFetchTransport implements HttpTransport {
             ? error
             : new GetApiError("GET API network request failed", 0, true, error);
         if (!lastError.retryable || attempt === maxAttempts) throw lastError;
-        const delay = Math.min(this.retry.baseDelayMs * 2 ** (attempt - 1), this.retry.maxDelayMs);
-        if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        const exponentialDelay = Math.min(
+          this.retry.baseDelayMs * 2 ** (attempt - 1),
+          this.retry.maxDelayMs
+        );
+        await waitForRetry(lastError.retryAfterMs ?? exponentialDelay, request.signal);
       }
     }
     throw lastError ?? new GetApiError("GET API request failed", 0, false);

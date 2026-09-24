@@ -105,6 +105,42 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
         self.assertEqual(partner.vat, "DE123456789")
         self.assertEqual(partner.country_id.code, "DE")
 
+    def test_newer_organization_version_updates_the_same_partner_and_older_version_is_ignored(self):
+        first = {
+            "source": "get",
+            "entityType": "organization",
+            "externalId": "company-versioned-42",
+            "occurredAt": "2026-09-23T12:00:00+00:00",
+            "correlationId": "company-versioned-42-v1",
+            "versionOrHash": "company-versioned-42-v1",
+            "data": {"name": "OpenBeatz GmbH", "city": "Berlin"},
+        }
+        created = self.ingestion.ingest(first)
+        target = self.env["res.partner"].browse(created["targetId"])
+        second = {
+            **first,
+            "occurredAt": "2026-09-24T12:00:00+00:00",
+            "correlationId": "company-versioned-42-v2",
+            "versionOrHash": "company-versioned-42-v2",
+            "data": {"name": "OpenBeatz Events GmbH", "city": "Hamburg"},
+        }
+
+        updated = self.ingestion.ingest(second)
+        stale = self.ingestion.ingest(first)
+
+        self.assertEqual(updated["outcome"], "updated")
+        self.assertEqual(updated["targetId"], created["targetId"])
+        self.assertEqual(stale["outcome"], "idempotentReplay")
+        self.assertEqual(target.name, "OpenBeatz Events GmbH")
+        self.assertEqual(target.city, "Hamburg")
+        identity = self.env["openbeatz.marketing.external.identity"].resolve(
+            "get", "organization", "company-versioned-42"
+        )
+        self.assertEqual(identity.version_or_hash, "company-versioned-42-v2")
+        self.assertEqual(
+            identity.source_updated_at, self.ingestion._source_datetime(second["occurredAt"])
+        )
+
     def test_mapping_failure_after_savepoint_records_a_terminal_run_and_dlq(self):
         failed_event = {**self.event, "externalId": "constraint-failure-42", "correlationId": "constraint-failure-42"}
         with patch.object(

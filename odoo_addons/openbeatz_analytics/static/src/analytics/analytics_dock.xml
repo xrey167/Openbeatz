@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="openbeatz_analytics.AnalyticsDock">
+        <div class="o_openbeatz_analytics_dock">
+            <button t-if="state.isAdmin" class="o_openbeatz_analytics_toggle btn btn-primary" type="button" t-on-click="togglePanel" aria-label="OpenBeatz Analytics" t-att-aria-expanded="state.isOpen">
+                <i class="fa fa-line-chart" aria-hidden="true"/><span>Analytics</span>
+            </button>
+            <aside t-if="state.isOpen" class="o_openbeatz_analytics_panel" aria-label="OpenBeatz Analytics">
+                <header><div><h2>Analytics</h2><p>GET and TicketPAY operational insight</p></div><button class="btn btn-link" type="button" t-on-click="togglePanel" aria-label="Close Analytics"><i class="fa fa-times" aria-hidden="true"/></button></header>
+                <nav aria-label="Analytics sections"><button t-on-click="() => this.selectTab('overview')" t-att-class="state.tab === 'overview' ? 'active' : ''">Overview</button><button t-on-click="() => this.selectTab('analysis')" t-att-class="state.tab === 'analysis' ? 'active' : ''">Analysis</button><button t-on-click="() => this.selectTab('details')" t-att-class="state.tab === 'details' ? 'active' : ''">Details</button><button t-on-click="() => this.selectTab('saved')" t-att-class="state.tab === 'saved' ? 'active' : ''">Saved</button></nav>
+                <div t-if="state.isLoading" class="o_openbeatz_analytics_status" role="status">Loading analytics context…</div>
+                <div t-elif="state.error" class="o_openbeatz_analytics_status" role="alert">We could not load analytics. Navigate again or retry.</div>
+                <div t-elif="state.tab === 'overview'" class="o_openbeatz_analytics_content">
+                    <p class="text-muted">Context: <t t-esc="state.context.context.model or 'global'"/>. Saved values are daily point-in-time snapshots, not event-day attribution.</p>
+                    <div t-if="not state.oidcStatus.configured" class="o_openbeatz_analytics_status">An administrator must configure the Analytics OIDC provider before live queries are available.</div>
+                    <div t-elif="not state.oidcStatus.connected" class="o_openbeatz_analytics_status">Connect your personal Analytics account for live queries. <a t-att-href="state.oidcStatus.connectUrl">Connect with OIDC</a></div>
+                    <div t-if="state.context.metrics.length" class="o_openbeatz_analytics_metrics">
+                        <div t-foreach="state.context.metrics" t-as="metric" t-key="metric.source + metric.metric + metric.day">
+                            <strong t-esc="metric.value"/><span><t t-esc="metric.source"/> · <t t-esc="metric.metric"/> · snapshot <t t-esc="metric.day"/> · refreshed <t t-esc="metric.freshAt"/></span>
+                        </div>
+                    </div>
+                    <p t-else="" class="o_openbeatz_analytics_status">No synchronized snapshots match this context.</p>
+                    <div t-if="state.oidcStatus.connected and state.context.context.references.length" class="o_openbeatz_analytics_live_actions">
+                        <button t-foreach="state.context.context.references" t-as="reference" t-key="reference.source + reference.externalId" class="btn btn-secondary" type="button" t-on-click="() => this.syncSnapshot(reference.source, reference.externalId)" t-att-disabled="state.snapshotSaving">Refresh <t t-esc="reference.source"/> snapshot</button>
+                    </div>
+                    <span t-if="state.snapshotSaving" role="status">Refreshing a complete source snapshot…</span>
+                    <span t-if="state.snapshotSaved" role="status">Today's snapshot was saved to Odoo.</span>
+                    <span t-if="state.snapshotError" role="alert">Refresh failed or returned incomplete data; no partial snapshot was saved.</span>
+                    <div t-if="state.oidcStatus.connected and state.context.context.references.length" class="o_openbeatz_analytics_live_actions">
+                        <button t-foreach="state.context.context.references" t-as="reference" t-key="'live-' + reference.source + reference.externalId" class="btn btn-link" type="button" t-on-click="() => this.loadLive(reference.source, reference.externalId)" t-att-disabled="state.liveSource">Query <t t-esc="reference.source"/> live</button>
+                    </div>
+                    <p t-if="state.liveSource" class="o_openbeatz_analytics_status" role="status">Querying <t t-esc="state.liveSource"/>…</p>
+                    <p t-if="state.liveError" class="o_openbeatz_analytics_status" role="alert">The live query failed. Check the connection and retry.</p>
+                    <pre t-if="state.liveResult" class="o_openbeatz_analytics_live_result"><t t-esc="JSON.stringify(state.liveResult.result, null, 2)"/></pre>
+                    <div t-if="state.liveResult" class="o_openbeatz_analytics_live_actions">
+                        <button class="btn btn-secondary" type="button" t-on-click="saveReport" t-att-disabled="state.isSavingReport"><t t-if="state.isSavingReport">Saving…</t><t t-else="">Save aggregate report to Odoo</t></button>
+                        <span t-if="state.reportSaved" role="status">Saved to Odoo Analytics Reports.</span>
+                        <span t-if="state.reportSaveError" role="alert">Could not save the report. Retry.</span>
+                    </div>
+                </div>
+                <div t-elif="state.tab === 'analysis'" class="o_openbeatz_analytics_content">
+                    <p>Ask about a supported measure. This compares snapshots deterministically; no prompt or source record is sent to a cloud model.</p>
+                    <form t-on-submit.prevent="askQuestion">
+                        <label for="o_openbeatz_analytics_question">Question</label>
+                        <input id="o_openbeatz_analytics_question" class="form-control" type="search" t-model="state.analysisQuestion" placeholder="Why are TicketPAY orders lower?"/>
+                        <button class="btn btn-primary mt-2" type="submit">Compare snapshots</button>
+                    </form>
+                    <p t-if="state.analysisError" class="text-danger" role="alert">Try a supported metric: orders, cancellations, transactions, currency, or credits.</p>
+                    <label for="o_openbeatz_analytics_scope">Source scope</label>
+                    <select id="o_openbeatz_analytics_scope" t-att-value="state.selectedScope" t-on-change="selectScope">
+                        <option t-foreach="state.context.context.references" t-as="reference" t-key="reference.source + reference.externalId" t-att-value="reference.source + ':' + reference.externalId"><t t-esc="reference.source"/> · <t t-esc="reference.externalId"/></option>
+                    </select>
+                    <label class="mt-3" for="o_openbeatz_analytics_metric">Or choose a metric</label>
+                    <select id="o_openbeatz_analytics_metric" t-on-change="selectMetric">
+                        <option value="orders_count">TicketPAY orders</option><option value="cancellations_count">TicketPAY cancellations</option>
+                        <option value="transactions_count">GET transactions</option><option value="currency_value_gross">GET gross currency</option><option value="credits_gross">GET gross credits</option>
+                    </select>
+                    <div t-if="state.analysisAsked and metricAnalysis" class="o_openbeatz_analytics_insight">
+                        <strong><t t-esc="metricAnalysis.latest.value"/> on <t t-esc="metricAnalysis.latest.day"/></strong>
+                        <svg t-if="metricAnalysis.chartSeries.length &gt; 1" class="o_openbeatz_analytics_sparkline" viewBox="0 0 100 36" role="img" aria-label="Recent saved snapshot values"><polyline t-att-points="metricAnalysis.points"/></svg>
+                        <p t-if="metricAnalysis.previous">Previous snapshot (<t t-esc="metricAnalysis.previous.day"/>): <t t-esc="metricAnalysis.previous.value"/>. Difference: <t t-esc="metricAnalysis.delta"/>.</p>
+                        <p t-else="">One saved snapshot is available; refresh on later days to enable comparison.</p>
+                        <small>Snapshot changes are not causal explanations or event-day sales trends.</small>
+                    </div>
+                    <p t-if="state.analysisAsked and not metricAnalysis" class="text-muted">No saved snapshots for this metric in the active context.</p>
+                    <p t-if="state.analysisAsked and metricAnalysis" class="text-muted">The comparison shows what changed in the stored snapshots; it cannot identify a cause.</p>
+                </div>
+                <div t-elif="state.tab === 'details'" class="o_openbeatz_analytics_content">
+                    <p>Source list summaries are bounded and omit direct PII. Exact details require analytics.pii and analytics.admin in your individual OAuth grant.</p>
+                    <div t-if="not state.oidcStatus.connected" class="o_openbeatz_analytics_status">Connect your personal Analytics account before loading source records.</div>
+                    <div t-elif="state.context.context.references.length">
+                        <t t-foreach="state.context.context.references" t-as="reference" t-key="reference.source + reference.externalId">
+                            <button t-if="reference.source === 'get'" class="btn btn-secondary me-1 mb-2" type="button" t-on-click="() => this.loadDetails(reference.source, reference.externalId, 'tickets')" t-att-disabled="state.detailsLoading">Load GET tickets</button>
+                            <button t-if="reference.source === 'ticketpay'" class="btn btn-secondary me-1 mb-2" type="button" t-on-click="() => this.loadDetails(reference.source, reference.externalId, 'orders')" t-att-disabled="state.detailsLoading">Load TicketPAY orders</button>
+                            <button t-if="reference.source === 'ticketpay'" class="btn btn-secondary me-1 mb-2" type="button" t-on-click="() => this.loadDetails(reference.source, reference.externalId, 'tickets')" t-att-disabled="state.detailsLoading">Load TicketPAY tickets</button>
+                        </t>
+                    </div>
+                    <p t-if="state.detailsLoading" role="status">Loading bounded source records…</p>
+                    <p t-if="state.detailsError" role="alert">The source request failed or detail access was denied.</p>
+                    <div t-if="state.detailRows.length" class="o_openbeatz_analytics_detail_rows">
+                        <article t-foreach="state.detailRows" t-as="row" t-key="row.id or row_index">
+                            <span><strong>#<t t-esc="row.id or 'record'"/></strong><t t-if="row.status"> · <t t-esc="row.status"/></t><t t-if="row.createdAt"> · <t t-esc="row.createdAt"/></t></span>
+                            <button t-if="state.oidcStatus.canReadDetails" class="btn btn-link" type="button" t-on-click="() => this.openDetail(row)">Open authorized detail</button>
+                        </article>
+                    </div>
+                    <p t-if="state.detailsTruncated" class="text-muted">Showing the first 50 records; this source reports more results.</p>
+                    <pre t-if="state.detailRecord" class="o_openbeatz_analytics_live_result"><t t-esc="JSON.stringify(state.detailRecord, null, 2)"/></pre>
+                </div>
+                <div t-else="" class="o_openbeatz_analytics_status">Saved reports are stored as access-protected Odoo attachments. PII-classified reports expire after 90 days unless archived.<button class="btn btn-secondary mt-2" type="button" t-on-click="openSavedReports">Open Analytics reports</button></div>
+            </aside>
+        </div>
+    </t>
+</templates>

@@ -38,6 +38,68 @@
                             <li t-foreach="state.context.blockers" t-as="blocker" t-key="blocker" t-esc="blocker.replaceAll('_', ' ')"/>
                         </ul>
                     </section>
+                    <section class="o_openbeatz_workbench_assistant" aria-label="OAuth AI assistance">
+                        <h4>OAuth AI assistance</h4>
+                        <p t-if="state.assistantStatus and state.assistantStatus.unavailable" class="text-muted">
+                            The OAuth AI addon is not installed or is unavailable.
+                        </p>
+                        <t t-elif="state.assistantStatus">
+                            <p t-if="!state.assistantStatus.connectedProviders.length" class="text-muted">
+                                Connect an approved provider before asking for assistance.
+                            </p>
+                            <div t-if="!state.assistantStatus.connectedProviders.length" class="o_openbeatz_workbench_provider_links">
+                                <a t-foreach="state.assistantStatus.availableProviders"
+                                   t-as="provider"
+                                   t-key="provider.id"
+                                   class="btn btn-outline-primary btn-sm"
+                                   t-att-href="providerConnectUrl(provider)">
+                                    Connect <t t-esc="provider.name"/>
+                                </a>
+                            </div>
+                            <div t-if="state.assistantStatus.connectedProviders.length" class="o_openbeatz_workbench_connected_providers">
+                                <span t-foreach="state.assistantStatus.connectedProviders"
+                                      t-as="provider"
+                                      t-key="provider.id"
+                                      class="badge text-bg-light">
+                                    <t t-esc="provider.name"/>
+                                    <button type="button"
+                                            class="btn btn-link btn-sm p-0 ms-1"
+                                            t-on-click="() => this.disconnectProvider(provider)"
+                                            t-att-disabled="state.disconnectingProviderId === provider.id">
+                                        <t t-if="state.disconnectingProviderId === provider.id">Disconnecting…</t>
+                                        <t t-else="">Disconnect</t>
+                                    </button>
+                                </span>
+                            </div>
+                            <label for="openbeatz-workbench-prompt">Ask about this campaign</label>
+                            <textarea id="openbeatz-workbench-prompt"
+                                      class="form-control"
+                                      rows="3"
+                                      t-model="state.prompt"
+                                      placeholder="Explain the current blockers and a safe next step."/>
+                            <p class="form-text">Do not enter recipient, contact, or attachment data.</p>
+                            <button class="btn btn-primary btn-sm mt-2"
+                                    type="button"
+                                    t-on-click="askAssistant"
+                                    t-att-disabled="state.isAsking or !state.prompt.trim() or !state.assistantStatus.connectedProviders.length">
+                                <t t-if="state.isAsking">Asking approved providers…</t>
+                                <t t-else="">Ask assistant</t>
+                            </button>
+                            <p t-if="state.assistantError" class="text-danger mt-2" role="alert">
+                                <t t-esc="state.assistantError"/>
+                            </p>
+                            <div t-if="state.assistantResponse" class="o_openbeatz_workbench_assistant_response mt-3">
+                                <p t-esc="state.assistantResponse.text"/>
+                                <p class="text-muted mb-1">Provider: <t t-esc="state.assistantResponse.provider"/></p>
+                                <ul t-if="state.assistantResponse.sources.length" class="mb-0">
+                                    <li t-foreach="state.assistantResponse.sources" t-as="source" t-key="source_index">
+                                        <t t-esc="source.label or source"/>
+                                    </li>
+                                </ul>
+                            </div>
+                        </t>
+                        <p t-else="" class="text-muted">Checking approved OAuth providers…</p>
+                    </section>
                 </div>
                 <div t-else="" class="o_openbeatz_workbench_status">
                     Open a marketing campaign to see its readiness and audience context.

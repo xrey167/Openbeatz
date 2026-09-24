@@ -28,6 +28,7 @@ export const isTicketPayToOdooDependencies = (
 
 const resultFor = (response: MarketingIngestionResponse): SyncResult => {
   if (response.outcome === "accepted") return { created: 1, updated: 0, skipped: 0 };
+  if (response.outcome === "updated") return { created: 0, updated: 1, skipped: 0 };
   if (response.outcome === "idempotentReplay") return { created: 0, updated: 0, skipped: 1 };
   if (response.outcome === "reviewRequired") return { created: 0, updated: 0, skipped: 1 };
   throw new Error(

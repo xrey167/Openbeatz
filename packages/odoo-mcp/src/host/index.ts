@@ -22,6 +22,7 @@ type LogLevel = (typeof logLevels)[number];
 
 export interface OdooMcpBridgeConfig {
   readonly port: number;
+  readonly bindHost?: string | undefined;
   readonly odooUrl: string;
   readonly odooDatabase: string;
   readonly odooLogin: string;
@@ -46,6 +47,7 @@ export interface OdooMcpBridgeOptions {
 const bridgeConfigSchema = z
   .object({
     port: z.number().int().min(1).max(65_535),
+    bindHost: z.string().trim().min(1).max(255).optional(),
     odooUrl: z.string().url(),
     odooDatabase: z.string().trim().min(1),
     odooLogin: z.string().trim().min(1),
@@ -98,6 +100,7 @@ export const parseOdooMcpBridgeConfig = (
     bridgeConfigSchema,
     {
       port,
+      bindHost: environment.BIND_HOST,
       odooUrl: environment.ODOO_URL,
       odooDatabase: environment.ODOO_DATABASE,
       odooLogin: environment.ODOO_LOGIN,
@@ -431,16 +434,23 @@ export const createOdooMcpBridge = (options: OdooMcpBridgeOptions) => {
     listen: (): Promise<Server> =>
       new Promise((resolve, reject) => {
         server.once("error", reject);
-        server.listen(config.port, () => {
-          server.off("error", reject);
-          writeLog({
-            timestamp: new Date().toISOString(),
-            level: "info",
-            event: "bridge.listening",
-            port: config.port
-          });
-          resolve(server);
-        });
+        server.listen(
+          {
+            port: config.port,
+            ...(config.bindHost === undefined ? {} : { host: config.bindHost })
+          },
+          () => {
+            server.off("error", reject);
+            writeLog({
+              timestamp: new Date().toISOString(),
+              level: "info",
+              event: "bridge.listening",
+              port: config.port,
+              ...(config.bindHost === undefined ? {} : { bindHost: config.bindHost })
+            });
+            resolve(server);
+          }
+        );
       })
   };
 };

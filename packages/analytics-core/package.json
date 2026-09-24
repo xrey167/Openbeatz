@@ -1,0 +1,30 @@
+{
+  "name": "@openbeatz/analytics-core",
+  "version": "0.1.0",
+  "description": "Safe analytics contracts, aggregation and redaction for OpenBeatz.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/integration-core": "workspace:^",
+    "zod": "4.6.5"
+  }
+}

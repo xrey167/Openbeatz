@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_openbeatz_analytics_metric_admin,openbeatz.analytics.metric admin,model_openbeatz_analytics_metric,base.group_system,1,1,1,1
+access_openbeatz_analytics_report_admin,openbeatz.analytics.report admin,model_openbeatz_analytics_report,base.group_system,1,1,1,1
+access_openbeatz_analytics_workbench_admin,openbeatz.analytics.workbench admin,model_openbeatz_analytics_workbench,base.group_system,1,1,1,1
+access_openbeatz_analytics_audit_admin,openbeatz.analytics.audit admin,model_openbeatz_analytics_audit,base.group_system,1,0,0,0

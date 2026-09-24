@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_openbeatz_ai_oauth_provider_tree" model="ir.ui.view">
+        <field name="name">openbeatz.ai.oauth.provider.tree</field>
+        <field name="model">openbeatz.ai.oauth.provider</field>
+        <field name="arch" type="xml">
+            <list create="0">
+                <field name="priority" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="state"/>
+                <field name="health_status"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_openbeatz_ai_oauth_provider_form" model="ir.ui.view">
+        <field name="name">openbeatz.ai.oauth.provider.form</field>
+        <field name="model">openbeatz.ai.oauth.provider</field>
+        <field name="arch" type="xml">
+            <form create="0">
+                <sheet>
+                    <group>
+                        <field name="name"/>
+                        <field name="code"/>
+                        <field name="state"/>
+                        <field name="priority"/>
+                        <field name="health_status"/>
+                        <field name="capabilities"/>
+                    </group>
+                    <group string="OAuth / OIDC">
+                        <field name="client_id"/>
+                        <field name="authorization_endpoint"/>
+                        <field name="token_endpoint"/>
+                        <field name="revocation_endpoint"/>
+                        <field name="userinfo_endpoint"/>
+                        <field name="issuer"/>
+                        <field name="jwks_uri"/>
+                        <field name="allowed_scopes"/>
+                    </group>
+                    <group string="MCP">
+                        <field name="mcp_endpoint"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_openbeatz_ai_oauth_provider" model="ir.actions.act_window">
+        <field name="name">OAuth AI Providers</field>
+        <field name="res_model">openbeatz.ai.oauth.provider</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="view_openbeatz_ai_oauth_audit_tree" model="ir.ui.view">
+        <field name="name">openbeatz.ai.oauth.audit.tree</field>
+        <field name="model">openbeatz.ai.oauth.audit</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="create_date"/>
+                <field name="correlation_id"/>
+                <field name="user_id"/>
+                <field name="provider_id"/>
+                <field name="capability"/>
+                <field name="outcome"/>
+                <field name="fallback_from_provider_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_openbeatz_ai_oauth_audit" model="ir.actions.act_window">
+        <field name="name">OAuth AI Audit</field>
+        <field name="res_model">openbeatz.ai.oauth.audit</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'create': False, 'edit': False, 'delete': False}</field>
+    </record>
+    <menuitem id="menu_openbeatz_ai_oauth_root" name="OpenBeatz AI" sequence="90" groups="base.group_system"/>
+    <menuitem id="menu_openbeatz_ai_oauth_provider" name="OAuth Providers" parent="menu_openbeatz_ai_oauth_root" action="action_openbeatz_ai_oauth_provider" sequence="10" groups="base.group_system"/>
+    <menuitem id="menu_openbeatz_ai_oauth_audit" name="OAuth Audit" parent="menu_openbeatz_ai_oauth_root" action="action_openbeatz_ai_oauth_audit" sequence="20" groups="base.group_system"/>
+</odoo>

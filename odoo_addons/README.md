@@ -7,6 +7,7 @@ Add this directory to Odoo's `addons_path`, update the Apps list and install in 
 3. `openbeatz_marketing_campaigns`
 4. `openbeatz_marketing_forms`
 5. `openbeatz_marketing_workspace`
+6. `openbeatz_ai_oauth` (optional OAuth AI and Campaign Studio assistance)
 
 Assign the service account only the **OpenBeatz / Marketing Integrator** group and use an Odoo API key with the documented bearer-authenticated JSON-RPC endpoint. No public unauthenticated ingestion endpoint is provided.
 

@@ -13,7 +13,11 @@
       "@openbeatz/asana-client": ["packages/asana-client/src/index.ts"],
       "@openbeatz/dropbox-client": ["packages/dropbox-client/src/index.ts"],
       "@openbeatz/asana-to-odoo": ["packages/asana-to-odoo/src/index.ts"],
-      "@openbeatz/dropbox-to-odoo": ["packages/dropbox-to-odoo/src/index.ts"]
+      "@openbeatz/dropbox-to-odoo": ["packages/dropbox-to-odoo/src/index.ts"],
+      "@openbeatz/analytics-core": ["packages/analytics-core/src/index.ts"],
+      "@openbeatz/analytics-gateway": ["packages/analytics-gateway/src/index.ts"],
+      "@openbeatz/get-mcp": ["packages/get-mcp/src/index.ts"],
+      "@openbeatz/ticketpay-mcp": ["packages/ticketpay-mcp/src/index.ts"]
     },
     "target": "ES2024",
     "lib": ["ES2024", "DOM"],

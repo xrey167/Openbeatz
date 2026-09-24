@@ -36,6 +36,21 @@ const product: TicketpayProduct = {
 };
 
 describe("TicketPAY marketing ingestion workflow", () => {
+  it("reports updated source definitions as updates", async () => {
+    const workflow = new TicketPayToOdooSync({
+      marketingIngestion: {
+        ingest: () => Promise.resolve({ outcome: "updated", targetId: 8 })
+      },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(workflow.syncEvent(event, "ticketpay-event-update")).resolves.toEqual({
+      created: 0,
+      updated: 1,
+      skipped: 0
+    });
+  });
+
   it("projects a customer identity and purchase instead of creating an order partner", async () => {
     const events: NormalizedMarketingEvent[] = [];
     const audit: AuditEvent[] = [];

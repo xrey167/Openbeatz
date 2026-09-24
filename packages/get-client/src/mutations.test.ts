@@ -61,7 +61,7 @@ describe("GET mutation client", () => {
       enableFieldQuery: false
     });
     await client.products.variants.setDefault(projectId, "list-1", "product-1", "variant-1");
-    await client.tagBlacklists.update(projectId, "42", "1", { blacklisted: true });
+    await client.tagBlacklists.update(projectId, "42", "1", { reason: "Lost tag" });
 
     expect(requests).toEqual([
       { url: `https://example.test/projects/${projectId}/areas/area-1`, method: "PUT" },
@@ -93,6 +93,21 @@ describe("GET mutation client", () => {
     });
 
     await expect(client.areas.remove(projectId, "area-1")).resolves.toBeUndefined();
+  });
+
+  it("rejects malformed configuration mutations before sending a write request", () => {
+    let requests = 0;
+    const client = createGetMutationClient({
+      bearerToken: "token",
+      baseUrl: "https://example.test",
+      fetch: () => {
+        requests += 1;
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      }
+    });
+
+    expect(() => client.areas.upsert(projectId, "area-1", {})).toThrow();
+    expect(requests).toBe(0);
   });
 
   it("does not retry a caller-aborted GET read", async () => {

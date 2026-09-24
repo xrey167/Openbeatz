@@ -498,9 +498,11 @@ describe("Odoo MCP bridge configuration", () => {
   it("validates bridge environment and supports overlapping gateway-token rotation", () => {
     const config = parseOdooMcpBridgeConfig({
       ...environment,
+      BIND_HOST: "127.0.0.1",
       MCP_GATEWAY_PREVIOUS_BEARER_TOKEN: "abcdef0123456789abcdef0123456789"
     });
     expect(isOdooToolPolicy(config.policy)).toBe(true);
+    expect(config.bindHost).toBe("127.0.0.1");
     expect(isBridgeAuthorized("Bearer 0123456789abcdef0123456789abcdef", config)).toBe(true);
     expect(isBridgeAuthorized("Bearer abcdef0123456789abcdef0123456789", config)).toBe(true);
     expect(isBridgeAuthorized("Bearer invalid", config)).toBe(false);

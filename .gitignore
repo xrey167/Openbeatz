@@ -7,3 +7,7 @@ coverage/
 *.tsbuildinfo
 __pycache__/
 *.py[cod]
+
+# Local/generated Odoo import investigation artifacts. Keep them on disk, never in Git.
+.tmp-odoo-*/
+outputs/

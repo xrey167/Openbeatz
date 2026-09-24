@@ -1,3 +1,4 @@
+from odoo import fields
 from odoo.tests.common import SavepointCase
 
 
@@ -50,6 +51,57 @@ class TestOpenBeatzEventEngagement(SavepointCase):
             1,
         )
 
+    def test_changed_order_version_is_dead_lettered_until_status_semantics_are_defined(self):
+        self.ingestion.ingest(
+            {
+                "source": "ticketpay",
+                "entityType": "contact",
+                "externalId": "customer-versioned-99",
+                "occurredAt": "2026-09-23T12:00:00+00:00",
+                "correlationId": "contact-versioned-99",
+                "versionOrHash": "contact-versioned-99-v1",
+                "data": {"name": "Buyer"},
+            }
+        )
+        purchase = {
+            "source": "ticketpay",
+            "entityType": "order",
+            "externalId": "order-versioned-99",
+            "occurredAt": "2026-09-23T13:00:00+00:00",
+            "correlationId": "order-versioned-99-v1",
+            "versionOrHash": "order-versioned-99-v1",
+            "data": {
+                "engagementType": "purchase",
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "customer-versioned-99",
+                },
+                "orderExternalId": "order-versioned-99",
+            },
+        }
+        accepted = self.ingestion.ingest(purchase)
+        changed = self.ingestion.ingest(
+            {
+                **purchase,
+                "occurredAt": "2026-09-24T13:00:00+00:00",
+                "correlationId": "order-versioned-99-v2",
+                "versionOrHash": "order-versioned-99-v2",
+                "data": {**purchase["data"], "engagementType": "cancellation"},
+            }
+        )
+
+        engagement = self.env["openbeatz.marketing.event.engagement"].browse(
+            accepted["targetId"]
+        )
+        self.assertEqual(changed["outcome"], "rejected")
+        self.assertEqual(engagement.engagement_type, "purchase")
+        self.assertTrue(
+            self.env["openbeatz.marketing.dead.letter"].search_count(
+                [("run_id", "=", changed["runId"])]
+            )
+        )
+
     def test_event_definition_is_projected_before_ticket_engagements_reference_it(self):
         event = {
             "source": "get",
@@ -74,6 +126,46 @@ class TestOpenBeatzEventEngagement(SavepointCase):
             "OpenBeatz 2026",
         )
 
+    def test_newer_event_definition_updates_existing_event_and_rejects_stale_payload(self):
+        first = {
+            "source": "get",
+            "entityType": "event",
+            "externalId": "project-versioned-2026",
+            "occurredAt": "2026-09-23T12:00:00+00:00",
+            "correlationId": "project-versioned-2026-v1",
+            "versionOrHash": "project-versioned-2026-v1",
+            "data": {
+                "name": "OpenBeatz 2026",
+                "startsAt": "2026-07-24T12:00:00+00:00",
+                "endsAt": "2026-07-26T12:00:00+00:00",
+            },
+        }
+        created = self.ingestion.ingest(first)
+        second = {
+            **first,
+            "occurredAt": "2026-09-24T12:00:00+00:00",
+            "correlationId": "project-versioned-2026-v2",
+            "versionOrHash": "project-versioned-2026-v2",
+            "data": {
+                "name": "OpenBeatz 2026 Updated",
+                "startsAt": "2026-07-25T12:00:00+00:00",
+                "endsAt": "2026-07-27T12:00:00+00:00",
+            },
+        }
+
+        updated = self.ingestion.ingest(second)
+        stale = self.ingestion.ingest(first)
+        target = self.env["event.event"].browse(created["targetId"])
+
+        self.assertEqual(updated["outcome"], "updated")
+        self.assertEqual(updated["targetId"], created["targetId"])
+        self.assertEqual(stale["outcome"], "idempotentReplay")
+        self.assertEqual(target.name, "OpenBeatz 2026 Updated")
+        self.assertEqual(fields.Datetime.to_string(target.date_begin), "2026-07-25 12:00:00")
+        self.assertEqual(
+            self.env["event.event"].search_count([("name", "ilike", "OpenBeatz 2026")]), 1
+        )
+
     def test_product_definition_is_projected_with_an_external_identity(self):
         product = {
             "source": "ticketpay",
@@ -93,6 +185,39 @@ class TestOpenBeatzEventEngagement(SavepointCase):
         self.assertEqual(
             self.env["product.product"].browse(accepted["targetId"]).barcode,
             "1234567890123",
+        )
+
+    def test_newer_product_definition_updates_existing_template_and_variant(self):
+        first = {
+            "source": "ticketpay",
+            "entityType": "product",
+            "externalId": "ticket-versioned-2026",
+            "occurredAt": "2026-09-23T12:00:00+00:00",
+            "correlationId": "ticket-versioned-2026-v1",
+            "versionOrHash": "ticket-versioned-2026-v1",
+            "data": {"name": "Weekend Ticket", "barcode": "1234567890123"},
+        }
+        created = self.ingestion.ingest(first)
+        second = {
+            **first,
+            "occurredAt": "2026-09-24T12:00:00+00:00",
+            "correlationId": "ticket-versioned-2026-v2",
+            "versionOrHash": "ticket-versioned-2026-v2",
+            "data": {"name": "Weekend Ticket Updated", "barcode": "9876543210123"},
+        }
+
+        updated = self.ingestion.ingest(second)
+        product = self.env["product.product"].browse(created["targetId"])
+
+        self.assertEqual(updated["outcome"], "updated")
+        self.assertEqual(updated["targetId"], created["targetId"])
+        self.assertEqual(product.product_tmpl_id.name, "Weekend Ticket Updated")
+        self.assertEqual(product.barcode, "9876543210123")
+        self.assertEqual(
+            self.env["product.product"].search_count(
+                [("product_tmpl_id.name", "=", "Weekend Ticket Updated")]
+            ),
+            1,
         )
 
     def test_order_without_a_customer_id_replays_after_steward_review(self):

@@ -13,6 +13,7 @@ class OpenBeatzExternalIdentity(models.Model):
     target_model = fields.Char(required=True, index=True)
     target_res_id = fields.Integer(required=True, index=True)
     version_or_hash = fields.Char(index=True)
+    source_updated_at = fields.Datetime(index=True)
     first_seen_at = fields.Datetime(required=True, default=fields.Datetime.now, readonly=True)
     last_seen_at = fields.Datetime(required=True, default=fields.Datetime.now, readonly=True)
     active = fields.Boolean(default=True, required=True, index=True)
@@ -53,7 +54,16 @@ class OpenBeatzExternalIdentity(models.Model):
         )
 
     @api.model
-    def bind(self, source, entity_type, external_id, target_model, target_res_id, version_or_hash=False):
+    def bind(
+        self,
+        source,
+        entity_type,
+        external_id,
+        target_model,
+        target_res_id,
+        version_or_hash=False,
+        source_updated_at=False,
+    ):
         """Bind once; duplicate deliveries only update observed metadata."""
         identity = self.resolve(source, entity_type, external_id)
         if identity:
@@ -65,6 +75,7 @@ class OpenBeatzExternalIdentity(models.Model):
                 {
                     "last_seen_at": fields.Datetime.now(),
                     "version_or_hash": version_or_hash or identity.version_or_hash,
+                    "source_updated_at": source_updated_at or identity.source_updated_at,
                 }
             )
             return identity
@@ -76,5 +87,6 @@ class OpenBeatzExternalIdentity(models.Model):
                 "target_model": target_model,
                 "target_res_id": target_res_id,
                 "version_or_hash": version_or_hash or False,
+                "source_updated_at": source_updated_at or False,
             }
         )

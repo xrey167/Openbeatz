@@ -1,7 +1,7 @@
 {
     "name": "OpenBeatz Event Marketing",
     "summary": "Ticket and event engagement projection for OpenBeatz marketing",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.1.0",
     "category": "Marketing",
     "license": "LGPL-3",
     "depends": ["openbeatz_marketing_core", "event", "product"],

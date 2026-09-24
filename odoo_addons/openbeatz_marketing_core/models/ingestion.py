@@ -1,4 +1,5 @@
 import json
+from datetime import timezone
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
@@ -11,6 +12,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
     @api.model
     def ingest(self, event):
         """Accept one normalized source event and commit exactly one audit run."""
+        identity_was_present = False
         try:
             normalized = self._validate_event(event)
         except (TypeError, ValidationError) as error:
@@ -36,12 +38,8 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
                     normalized["source"], normalized["entityType"], normalized["externalId"]
                 )
                 if identity:
-                    return self._complete(
-                        run,
-                        "idempotentReplay",
-                        identity.target_model,
-                        identity.target_res_id,
-                    )
+                    identity_was_present = True
+                    return self._ingest_existing_identity(normalized, run, identity)
                 result = self._route_event(normalized, run)
                 if result is not None:
                     return result
@@ -53,7 +51,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             identity = self.env["openbeatz.marketing.external.identity"].resolve(
                 normalized["source"], normalized["entityType"], normalized["externalId"]
             )
-            if identity:
+            if identity and not identity_was_present:
                 return self._complete(
                     run, "idempotentReplay", identity.target_model, identity.target_res_id
                 )
@@ -64,6 +62,82 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         if event["entityType"] in {"contact", "organization"}:
             return self._ingest_partner(event, run)
         return None
+
+    @api.model
+    def _ingest_existing_identity(self, event, run, identity):
+        source_updated_at = self._source_datetime(event["occurredAt"])
+        if identity.version_or_hash == event["versionOrHash"]:
+            identity.write({"last_seen_at": fields.Datetime.now()})
+            return self._complete(
+                run, "idempotentReplay", identity.target_model, identity.target_res_id
+            )
+        if identity.source_updated_at and source_updated_at < identity.source_updated_at:
+            return self._complete(
+                run, "idempotentReplay", identity.target_model, identity.target_res_id
+            )
+        # TicketPAY currently supplies customer profile data through order
+        # records. Do not treat those snapshots as authoritative contact updates.
+        if event["entityType"] == "contact":
+            identity.write({"last_seen_at": fields.Datetime.now()})
+            return self._complete(
+                run, "idempotentReplay", identity.target_model, identity.target_res_id
+            )
+        if event["entityType"] not in {"organization", "event", "product"}:
+            raise ValidationError(
+                _("Changed source versions are not supported for this entity type yet.")
+            )
+        if identity.source_updated_at and source_updated_at == identity.source_updated_at:
+            raise ValidationError(
+                _("A changed source version has the same update timestamp as the stored version.")
+            )
+        if not self._update_existing_identity(event, run, identity):
+            raise ValidationError(_("The source identity target does not match its entity type."))
+        identity.write(
+            {
+                "last_seen_at": fields.Datetime.now(),
+                "version_or_hash": event["versionOrHash"],
+                "source_updated_at": source_updated_at,
+            }
+        )
+        return self._complete(run, "updated", identity.target_model, identity.target_res_id)
+
+    @api.model
+    def _source_datetime(self, value):
+        result = fields.Datetime.to_datetime(value)
+        if result.tzinfo:
+            return result.astimezone(timezone.utc).replace(tzinfo=None)
+        return result
+
+    @api.model
+    def _update_existing_identity(self, event, run, identity):
+        if event["entityType"] != "organization":
+            return False
+        if identity.target_model != "res.partner":
+            return False
+        partner = self.env["res.partner"].browse(identity.target_res_id).exists()
+        if not partner or partner.company_type != "company":
+            raise ValidationError(_("The linked organisation no longer exists in Odoo."))
+        data = event["data"]
+        values = {}
+        for source_field, target_field in (
+            ("name", "name"),
+            ("email", "email"),
+            ("street", "street"),
+            ("zip", "zip"),
+            ("city", "city"),
+            ("vat", "vat"),
+        ):
+            value = data.get(source_field)
+            if isinstance(value, str) and value.strip():
+                values[target_field] = value.strip()
+        country_code = str(data.get("countryCode") or "").strip().upper()
+        if country_code:
+            country = self.env["res.country"].search([("code", "=", country_code)], limit=1)
+            if country:
+                values["country_id"] = country.id
+        if values:
+            partner.write(values)
+        return True
 
     @api.model
     def _ingest_partner(self, event, run):
@@ -104,6 +178,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             "res.partner",
             partner.id,
             event["versionOrHash"],
+            self._source_datetime(event["occurredAt"]),
         )
         return self._complete(run, "accepted", "res.partner", partner.id)
 

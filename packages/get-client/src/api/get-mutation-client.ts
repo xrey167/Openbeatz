@@ -40,12 +40,134 @@ const getTicketUpsertInputSchema = z
 
 export type GetTicketUpsertInput = z.infer<typeof getTicketUpsertInputSchema>;
 
-const mutationPayloadSchema = z.record(z.string(), z.unknown());
 const emptyMutationResponseSchema = z.union([z.void(), z.object({}).strict()]);
 const defaultVariantSchema = z.object({ newDefaultVariantExternalId: z.string().min(1) }).strict();
+const nonEmptyString = z.string().trim().min(1);
+const nonEmptyObject = <T extends z.ZodRawShape>(shape: T) =>
+  z
+    .object(shape)
+    .strict()
+    .refine((value) => Object.keys(value).length > 0, {
+      message: "A GET mutation payload must contain at least one supported property"
+    });
+const areaUpsertSchema = nonEmptyObject({
+  key: nonEmptyString.optional(),
+  name: nonEmptyString.optional(),
+  accessQuery: nonEmptyString.optional(),
+  unitId: z.string().uuid().optional(),
+  maxPaxCount: z.number().int().nonnegative().optional(),
+  countedWorkerTypes: z.array(nonEmptyString).optional(),
+  parentAreaId: z.string().uuid().optional()
+});
+const siteUpsertSchema = nonEmptyObject({
+  unitId: z.string().uuid().optional(),
+  name: nonEmptyString.optional(),
+  type: nonEmptyString.optional(),
+  enablePosTargets: z.boolean().optional(),
+  enablePayout: z.boolean().optional(),
+  ticketsUseCart: z.boolean().optional(),
+  ticketsCartMaxSize: z.number().int().nonnegative().optional(),
+  ticketsAllowBarcodeByKeyboard: z.boolean().optional(),
+  ticketsSwapToChip: z.boolean().optional(),
+  ticketsAllowSearch: z.boolean().optional(),
+  ticketsEmitAccessCheck: z.boolean().optional(),
+  acCheckSellProduct: z.boolean().optional(),
+  acCheckUseTurnstyle: z.boolean().optional(),
+  enableMasterBarcodes: z.boolean().optional(),
+  paymentTypeIds: z.array(z.string().uuid()).optional(),
+  chipIds: z.array(z.string().uuid()).optional()
+});
+const fieldCreateSchema = nonEmptyObject({
+  key: nonEmptyString.optional(),
+  name: nonEmptyString.optional(),
+  description: z.string().optional(),
+  type: nonEmptyString.optional(),
+  numBits: z.number().int().nonnegative().optional()
+});
+const fieldUpdateSchema = nonEmptyObject({
+  name: nonEmptyString.optional(),
+  description: z.string().optional()
+});
+const productUpsertSchema = nonEmptyObject({
+  name: nonEmptyString.optional(),
+  color: nonEmptyString.optional(),
+  ean: nonEmptyString.optional(),
+  type: nonEmptyString.optional()
+});
+const variantUpsertSchema = nonEmptyObject({
+  name: nonEmptyString.optional(),
+  priceInCredits: nonEmptyString.optional(),
+  giftPartCredits: nonEmptyString.optional(),
+  enableFieldQuery: z.boolean().optional(),
+  fieldQuery: z.string().optional(),
+  taxRate: nonEmptyString.optional(),
+  accountingCategoryName: nonEmptyString.optional()
+});
+const blacklistSchema = nonEmptyObject({
+  createDate: nonEmptyString.optional(),
+  unitId: z.string().uuid().optional(),
+  reason: nonEmptyString.optional(),
+  blockOnSite: z.boolean().optional(),
+  blockOnline: z.boolean().optional(),
+  note: z.string().optional()
+});
+const payoutSchema = nonEmptyObject({
+  id: z.string().uuid().optional(),
+  isCompany: z.boolean().optional(),
+  givenName: nonEmptyString.optional(),
+  familyName: nonEmptyString.optional(),
+  email: z.string().email().optional(),
+  phone: nonEmptyString.optional(),
+  company: nonEmptyString.optional(),
+  iban: nonEmptyString.optional(),
+  bic: nonEmptyString.optional(),
+  transferText: nonEmptyString.optional()
+});
+const refundSchema = z
+  .object({
+    newTransactionId: z.string().uuid(),
+    itemRefunds: z
+      .array(
+        z.object({ itemId: z.string().uuid(), refundCount: z.number().int().positive() }).strict()
+      )
+      .min(1),
+    note: z.string().optional()
+  })
+  .strict();
+const tagChangeItemSchema = z
+  .object({
+    reference: nonEmptyString,
+    name: nonEmptyString,
+    accountingCategoryKey: nonEmptyString,
+    taxRate: nonEmptyString,
+    currencyValue: nonEmptyString,
+    changes: z.array(z.unknown()).min(1)
+  })
+  .strict();
+const tagChangeSchema = z
+  .object({
+    referenceDate: nonEmptyString,
+    tagSession: nonEmptyString,
+    siteId: z.string().uuid(),
+    reference: z
+      .object({ internalLinkUrl: z.string().url().optional(), title: nonEmptyString })
+      .strict(),
+    items: z.array(tagChangeItemSchema).min(1)
+  })
+  .strict();
+const tagChangeViaTicketSchema = z
+  .object({
+    barcode: nonEmptyString,
+    siteId: z.string().uuid(),
+    reference: z
+      .object({ internalLinkUrl: z.string().url().optional(), title: nonEmptyString })
+      .strict(),
+    items: z.array(tagChangeItemSchema).min(1)
+  })
+  .strict();
 
 /** A validated, provider-shaped payload for GET configuration operations. */
-export type GetMutationPayload = z.infer<typeof mutationPayloadSchema>;
+export type GetMutationPayload = Readonly<Record<string, unknown>>;
 
 /**
  * Explicitly opt-in GET write boundary. It intentionally shares none of the
@@ -64,7 +186,7 @@ export class GetMutationClient {
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/sites/${encodeURIComponent(siteId)}`,
-        input
+        siteUpsertSchema.parse(input)
       )
   };
 
@@ -73,7 +195,7 @@ export class GetMutationClient {
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/areas/${encodeURIComponent(areaId)}`,
-        input
+        areaUpsertSchema.parse(input)
       ),
     remove: (projectId: string, areaId: string) =>
       this.mutate(
@@ -87,13 +209,13 @@ export class GetMutationClient {
       this.mutate(
         "POST",
         `/projects/${encodeURIComponent(projectId)}/fields/${encodeURIComponent(fieldConfigId)}`,
-        input
+        fieldCreateSchema.parse(input)
       ),
     update: (projectId: string, fieldConfigId: string, input: GetMutationPayload) =>
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/fields/${encodeURIComponent(fieldConfigId)}`,
-        input
+        fieldUpdateSchema.parse(input)
       )
   };
 
@@ -103,7 +225,12 @@ export class GetMutationClient {
       productListId: string,
       productExternalId: string,
       input: GetMutationPayload
-    ) => this.mutate("PUT", this.productPath(projectId, productListId, productExternalId), input),
+    ) =>
+      this.mutate(
+        "PUT",
+        this.productPath(projectId, productListId, productExternalId),
+        productUpsertSchema.parse(input)
+      ),
     remove: (projectId: string, productListId: string, productExternalId: string) =>
       this.mutate("DELETE", this.productPath(projectId, productListId, productExternalId)),
     variants: {
@@ -117,7 +244,7 @@ export class GetMutationClient {
         this.mutate(
           "PUT",
           `${this.productPath(projectId, productListId, productExternalId)}/variants/${encodeURIComponent(variantExternalId)}`,
-          input
+          variantUpsertSchema.parse(input)
         ),
       remove: (
         projectId: string,
@@ -153,7 +280,7 @@ export class GetMutationClient {
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/tag-blacklists/${encodeURIComponent(tagNr)}/${encodeURIComponent(tagSessionCounter)}`,
-        input
+        blacklistSchema.parse(input)
       )
   };
 
@@ -162,7 +289,7 @@ export class GetMutationClient {
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/tags/${encodeURIComponent(tagNr)}/sessions/${encodeURIComponent(sessionCounter)}/payout`,
-        input
+        payoutSchema.parse(input)
       )
   };
 
@@ -171,7 +298,7 @@ export class GetMutationClient {
       this.mutate(
         "POST",
         `/projects/${encodeURIComponent(projectId)}/transactions/${encodeURIComponent(transactionId)}/refund`,
-        input
+        refundSchema.parse(input)
       )
   };
 
@@ -180,7 +307,7 @@ export class GetMutationClient {
       this.mutate(
         "POST",
         `/projects/${encodeURIComponent(projectId)}/tag-changes/${encodeURIComponent(externalReference)}`,
-        input
+        tagChangeSchema.parse(input)
       ),
     cancel: (projectId: string, externalReference: string) =>
       this.mutate(
@@ -194,7 +321,7 @@ export class GetMutationClient {
       this.mutate(
         "POST",
         `/projects/${encodeURIComponent(projectId)}/tag-changes-via-ticket/${encodeURIComponent(externalReference)}`,
-        input
+        tagChangeViaTicketSchema.parse(input)
       )
   };
 
@@ -203,9 +330,9 @@ export class GetMutationClient {
   private async mutate(
     method: "POST" | "PUT" | "DELETE",
     path: string,
-    input?: GetMutationPayload
+    input?: Readonly<Record<string, unknown>>
   ): Promise<void> {
-    const body = input === undefined ? undefined : mutationPayloadSchema.parse(input);
+    const body = input;
     await this.transport.request(
       {
         method,
