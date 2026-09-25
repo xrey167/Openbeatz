@@ -24,6 +24,48 @@
             <list><field name="state"/><field name="received_at"/><field name="source"/><field name="entity_type"/><field name="external_id"/><field name="correlation_id"/></list>
         </field>
     </record>
+    <record id="view_openbeatz_source_record_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.source.record.tree</field>
+        <field name="model">openbeatz.marketing.source.record</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0">
+                <field name="source"/><field name="entity_type"/><field name="name"/>
+                <field name="external_id"/><field name="event_record_id"/>
+                <field name="partner_id"/><field name="product_type"/>
+                <field name="paid"/><field name="occurred_at"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_openbeatz_source_record_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.source.record.form</field>
+        <field name="model">openbeatz.marketing.source.record</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" edit="0">
+                <sheet>
+                    <group>
+                        <field name="name"/><field name="source"/><field name="entity_type"/>
+                        <field name="external_id"/><field name="occurred_at"/><field name="version_or_hash"/>
+                    </group>
+                    <group string="Event link" invisible="entity_type == 'event'">
+                        <field name="event_record_id"/><field name="event_external_id"/>
+                    </group>
+                    <group string="Event dates" invisible="entity_type != 'event'">
+                        <field name="starts_at"/><field name="ends_at"/>
+                    </group>
+                    <group string="Source product attributes" invisible="entity_type != 'product'">
+                        <field name="product_type"/><field name="barcode"/>
+                        <field name="listed_amount_cents" string="Listed amount (source cents)"/>
+                    </group>
+                    <group string="Purchase reference" invisible="entity_type != 'order'">
+                        <field name="paid"/><field name="partner_id"/>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        These are source snapshots for marketing and reconciliation only. They do not create sale orders, invoices, product prices, or budget postings.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
     <record id="view_openbeatz_dead_letter_tree" model="ir.ui.view">
         <field name="name">openbeatz.marketing.dead.letter.tree</field>
         <field name="model">openbeatz.marketing.dead.letter</field>
@@ -89,6 +131,9 @@
     <record id="action_openbeatz_sync_run" model="ir.actions.act_window">
         <field name="name">Sync Runs</field><field name="res_model">openbeatz.marketing.sync.run</field><field name="view_mode">list</field>
     </record>
+    <record id="action_openbeatz_source_record" model="ir.actions.act_window">
+        <field name="name">Source Records</field><field name="res_model">openbeatz.marketing.source.record</field><field name="view_mode">list,form</field>
+    </record>
     <record id="action_openbeatz_dead_letter" model="ir.actions.act_window">
         <field name="name">Dead Letters</field><field name="res_model">openbeatz.marketing.dead.letter</field><field name="view_mode">list</field><field name="domain">[('state','!=','resolved')]</field>
     </record>
@@ -111,6 +156,7 @@
     <menuitem id="menu_openbeatz_consent_ledger" name="Consent Ledger" parent="menu_openbeatz_marketing_root" action="action_openbeatz_consent_ledger" sequence="10"/>
     <menuitem id="menu_openbeatz_dedupe_review" name="Identity Review" parent="menu_openbeatz_marketing_root" action="action_openbeatz_dedupe_review" sequence="20"/>
     <menuitem id="menu_openbeatz_sync_run" name="Sync Runs" parent="menu_openbeatz_marketing_root" action="action_openbeatz_sync_run" sequence="30"/>
+    <menuitem id="menu_openbeatz_source_record" name="Source Records" parent="menu_openbeatz_marketing_root" action="action_openbeatz_source_record" sequence="35" groups="group_openbeatz_marketing_user,group_openbeatz_marketing_manager,group_openbeatz_marketing_integrator,group_openbeatz_marketing_data_steward"/>
     <menuitem id="menu_openbeatz_dead_letter" name="Dead Letters" parent="menu_openbeatz_marketing_root" action="action_openbeatz_dead_letter" sequence="40"/>
     <menuitem id="menu_openbeatz_delivery_event" name="Delivery Events" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_event" sequence="50"/>
     <menuitem id="menu_openbeatz_delivery_provider" name="Delivery Providers" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_provider" sequence="51" groups="group_openbeatz_marketing_manager"/>

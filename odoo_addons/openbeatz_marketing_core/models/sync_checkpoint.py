@@ -1,5 +1,8 @@
+import hashlib
+import hmac
 import re
-from datetime import timezone
+import secrets
+from datetime import timedelta, timezone
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -32,6 +35,8 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
     last_attempt_at = fields.Datetime()
     last_success_at = fields.Datetime()
     failure_class = fields.Char(size=80)
+    lease_token = fields.Char(size=128, groups="openbeatz_marketing_core.group_openbeatz_marketing_integrator")
+    lease_expires_at = fields.Datetime(groups="openbeatz_marketing_core.group_openbeatz_marketing_integrator")
     processed_count = fields.Integer(required=True, default=0)
     created_count = fields.Integer(required=True, default=0)
     updated_count = fields.Integer(required=True, default=0)
@@ -117,6 +122,32 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
         return record
 
     @api.model
+    def _lock_scope(self, resource, scope_key):
+        # Transaction-scoped advisory locks serialize creation/acquisition for a scope.
+        # Hash collisions only serialize unrelated scopes; they cannot grant a wrong lease.
+        self.env.cr.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            ("openbeatz-marketing-sync", "%s:%s" % (resource, scope_key)),
+        )
+
+    @api.model
+    def _validated_lease(self, lease_token):
+        if not isinstance(lease_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", lease_token):
+            raise ValidationError(_("Sync lease token is invalid."))
+        return lease_token
+
+    @api.model
+    def _lease_matches(self, record, lease_token):
+        digest = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
+        return bool(record.lease_token and hmac.compare_digest(record.lease_token, digest))
+
+    @api.model
+    def _validated_lease_duration(self, lease_seconds):
+        if type(lease_seconds) is not int or lease_seconds < 30 or lease_seconds > 900:
+            raise ValidationError(_("Sync lease must be between 30 and 900 seconds."))
+        return lease_seconds
+
+    @api.model
     def _serialize_checkpoint(self, source, resource, scope_key, record=False):
         value = record or self
         return {
@@ -173,7 +204,8 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
 
     @api.model
     def commit_page(
-        self, source, resource, scope_key, cursor=False, watermark=False, counts=None, complete=False
+        self, source, resource, scope_key, cursor=False, watermark=False, counts=None, complete=False,
+        lease_token=False
     ):
         self._assert_integrator()
         source, resource, scope_key = self._validated_scope(source, resource, scope_key)
@@ -182,7 +214,15 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
         values = self._validated_counts(counts)
         parsed_cursor = self._validated_cursor(cursor)
         parsed_watermark = self._validated_watermark(watermark)
+        lease_token = self._validated_lease(lease_token)
+        self._lock_scope(resource, scope_key)
         record = self._scope_record(source, resource, scope_key, create=True)
+        if (
+            not self._lease_matches(record, lease_token)
+            or not record.lease_expires_at
+            or record.lease_expires_at <= fields.Datetime.now()
+        ):
+            raise ValidationError(_("Sync lease expired or is no longer owned by this worker."))
         partial = values["failed_count"] > 0
         values.update(
             {
@@ -197,6 +237,59 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
             values["last_success_at"] = fields.Datetime.now()
         record.write(values)
         return self._serialize_checkpoint(source, resource, scope_key, record)
+
+    @api.model
+    def acquire_scope_lease(self, source, resource, scope_key, lease_seconds=120):
+        self._assert_integrator()
+        source, resource, scope_key = self._validated_scope(source, resource, scope_key)
+        lease_seconds = self._validated_lease_duration(lease_seconds)
+        self._lock_scope(resource, scope_key)
+        record = self._scope_record(source, resource, scope_key, create=True)
+        now = fields.Datetime.now()
+        if record.lease_token and record.lease_expires_at and record.lease_expires_at > now:
+            return False
+        token = secrets.token_urlsafe(32)
+        record.write(
+            {
+                "lease_token": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                "lease_expires_at": now + timedelta(seconds=lease_seconds),
+                "status": "running",
+                "last_attempt_at": now,
+                "failure_class": False,
+            }
+        )
+        return token
+
+    @api.model
+    def renew_scope_lease(self, source, resource, scope_key, lease_token, lease_seconds=120):
+        self._assert_integrator()
+        source, resource, scope_key = self._validated_scope(source, resource, scope_key)
+        lease_token = self._validated_lease(lease_token)
+        lease_seconds = self._validated_lease_duration(lease_seconds)
+        self._lock_scope(resource, scope_key)
+        record = self._scope_record(source, resource, scope_key)
+        now = fields.Datetime.now()
+        if (
+            not record
+            or not self._lease_matches(record, lease_token)
+            or not record.lease_expires_at
+            or record.lease_expires_at <= now
+        ):
+            return False
+        record.write({"lease_expires_at": now + timedelta(seconds=lease_seconds)})
+        return True
+
+    @api.model
+    def release_scope_lease(self, source, resource, scope_key, lease_token):
+        self._assert_integrator()
+        source, resource, scope_key = self._validated_scope(source, resource, scope_key)
+        lease_token = self._validated_lease(lease_token)
+        self._lock_scope(resource, scope_key)
+        record = self._scope_record(source, resource, scope_key)
+        if not record or not self._lease_matches(record, lease_token):
+            return False
+        record.write({"lease_token": False, "lease_expires_at": False})
+        return True
 
     @api.model
     def record_failure(self, source, resource, scope_key, failure_class):

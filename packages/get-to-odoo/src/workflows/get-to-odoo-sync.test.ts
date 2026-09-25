@@ -152,7 +152,12 @@ describe("GET marketing ingestion workflow", () => {
         data: {
           name: "Festival Pass",
           barcode: "1234567890123",
-          productType: "ticket"
+          productType: "ticket",
+          eventIdentity: {
+            source: "get",
+            entityType: "event",
+            externalId: project.id
+          }
         }
       })
     ]);

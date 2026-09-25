@@ -76,6 +76,8 @@ export const createOdooSaasControlPlaneHttpServer = (options: OdooSaasControlPla
   const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const parts = routeParts(request);
     try {
+      if (request.method === "GET" && parts.length === 1 && parts[0] === "healthz")
+        return json(response, 200, { status: "ok" });
       if (
         request.method === "POST" &&
         parts.length === 4 &&

@@ -150,9 +150,17 @@ export interface MarketingSyncCheckpointPort {
       readonly watermark?: string | undefined;
       readonly counts: MarketingSyncCounts;
       readonly complete: boolean;
+      readonly leaseToken: string;
     }
   ): Promise<MarketingSyncCheckpoint>;
   fail(scope: MarketingSyncScope, failureClass: string): Promise<MarketingSyncCheckpoint>;
+}
+
+/** Odoo-owned distributed exclusion for one sync scope. Tokens fence stale workers. */
+export interface MarketingSyncLeasePort {
+  acquire(scope: MarketingSyncScope, leaseSeconds: number): Promise<string | undefined>;
+  renew(scope: MarketingSyncScope, leaseToken: string, leaseSeconds: number): Promise<boolean>;
+  release(scope: MarketingSyncScope, leaseToken: string): Promise<boolean>;
 }
 
 const syncScope = (input: unknown): MarketingSyncScope => {
@@ -269,6 +277,7 @@ export class OdooMarketingSyncCheckpointPort implements MarketingSyncCheckpointP
       readonly watermark?: string | undefined;
       readonly counts: MarketingSyncCounts;
       readonly complete: boolean;
+      readonly leaseToken: string;
     }
   ): Promise<MarketingSyncCheckpoint> {
     const scope = syncScope(input);
@@ -276,18 +285,23 @@ export class OdooMarketingSyncCheckpointPort implements MarketingSyncCheckpointP
       throw new TypeError("complete must be a boolean");
     const cursor = optionalCheckpointText(page.cursor, "cursor", 4096);
     const watermark = optionalCheckpointText(page.watermark, "watermark");
+    const leaseToken = requiredString(page.leaseToken, "leaseToken");
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(leaseToken))
+      throw new TypeError("leaseToken must be a valid sync lease token");
     if (watermark !== undefined && Number.isNaN(Date.parse(watermark)))
       throw new TypeError("watermark must be a datetime");
+    const args: unknown[] = [
+      scope.source,
+      scope.resource,
+      scope.scopeKey,
+      cursor ?? false,
+      watermark ?? false,
+      syncCounts(page.counts),
+      page.complete
+    ];
+    args.push(leaseToken);
     return parseMarketingSyncCheckpoint(
-      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "commit_page", [
-        scope.source,
-        scope.resource,
-        scope.scopeKey,
-        cursor ?? false,
-        watermark ?? false,
-        syncCounts(page.counts),
-        page.complete
-      ]),
+      await this.gateway.executeKw("openbeatz.marketing.sync.checkpoint", "commit_page", args),
       scope
     );
   }
@@ -320,6 +334,72 @@ export interface OdooMarketingIngestionGateway {
     args?: readonly unknown[],
     kwargs?: Readonly<Record<string, unknown>>
   ): Promise<unknown>;
+}
+
+const leaseDuration = (value: unknown): number => {
+  if (!Number.isInteger(value) || (value as number) < 30 || (value as number) > 900)
+    throw new TypeError("leaseSeconds must be an integer between 30 and 900");
+  return value as number;
+};
+
+const leaseToken = (value: unknown): string => {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(value))
+    throw new TypeError("leaseToken must be a URL-safe 16 to 128 character token");
+  return value;
+};
+
+/** Production adapter for Odoo's scope-wide lease and fencing operations. */
+export class OdooMarketingSyncLeasePort implements MarketingSyncLeasePort {
+  public constructor(private readonly gateway: OdooMarketingIngestionGateway) {
+    if (typeof gateway?.executeKw !== "function")
+      throw new TypeError("Odoo marketing sync leases require an executeKw gateway");
+  }
+
+  public async acquire(
+    scopeInput: MarketingSyncScope,
+    leaseSeconds: number
+  ): Promise<string | undefined> {
+    const scope = syncScope(scopeInput);
+    const duration = leaseDuration(leaseSeconds);
+    const result = await this.gateway.executeKw(
+      "openbeatz.marketing.sync.checkpoint",
+      "acquire_scope_lease",
+      [scope.source, scope.resource, scope.scopeKey, duration]
+    );
+    if (result === false || result === null || result === undefined) return undefined;
+    return leaseToken(result);
+  }
+
+  public async renew(
+    scopeInput: MarketingSyncScope,
+    tokenInput: string,
+    leaseSeconds: number
+  ): Promise<boolean> {
+    const scope = syncScope(scopeInput);
+    const token = leaseToken(tokenInput);
+    const duration = leaseDuration(leaseSeconds);
+    const result = await this.gateway.executeKw(
+      "openbeatz.marketing.sync.checkpoint",
+      "renew_scope_lease",
+      [scope.source, scope.resource, scope.scopeKey, token, duration]
+    );
+    if (typeof result !== "boolean")
+      throw new TypeError("Odoo lease renewal must return a boolean");
+    return result;
+  }
+
+  public async release(scopeInput: MarketingSyncScope, tokenInput: string): Promise<boolean> {
+    const scope = syncScope(scopeInput);
+    const token = leaseToken(tokenInput);
+    const result = await this.gateway.executeKw(
+      "openbeatz.marketing.sync.checkpoint",
+      "release_scope_lease",
+      [scope.source, scope.resource, scope.scopeKey, token]
+    );
+    if (typeof result !== "boolean")
+      throw new TypeError("Odoo lease release must return a boolean");
+    return result;
+  }
 }
 
 /**

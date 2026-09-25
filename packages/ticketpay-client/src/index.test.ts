@@ -9,6 +9,33 @@ const successResponse = (body: unknown) => ({
 });
 
 describe("TicketpayClient", () => {
+  it("validates TicketPAY order paid flags as booleans", async () => {
+    const client = new TicketpayClient({
+      apiKey: "key",
+      fetch: () =>
+        Promise.resolve(
+          successResponse({
+            total: 1,
+            page: 1,
+            size: 1,
+            data: [
+              {
+                id: 42,
+                event_id: 7,
+                status: "approved",
+                paid: "true",
+                updated_iso: "2026-09-23T10:00:00+00:00"
+              }
+            ]
+          })
+        )
+    });
+
+    await expect(client.orders.list({ eventId: 7 })).rejects.toBeInstanceOf(
+      TicketpayResponseValidationError
+    );
+  });
+
   it("uses the documented products export with auth and normalized query parameters", async () => {
     const fetch: TicketpayFetch = (url, init) => {
       const query = new URL(url).searchParams;

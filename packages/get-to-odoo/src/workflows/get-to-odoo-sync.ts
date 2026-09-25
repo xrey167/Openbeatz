@@ -158,7 +158,12 @@ export class GetToOdooSync {
         data: {
           name: product.name ?? `GET product ${product.id}`,
           productType: product.type,
-          ...(product.ean ? { barcode: product.ean } : {})
+          ...(product.ean ? { barcode: product.ean } : {}),
+          eventIdentity: {
+            source: "get",
+            entityType: "event",
+            externalId: product.projectId
+          }
         }
       });
       const result = resultFor(response);

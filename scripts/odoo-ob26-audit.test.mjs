@@ -1,0 +1,315 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  auditOb26Data,
+  budgetLineAuditFieldsFromMetadata,
+  createOdooJson2Reader,
+  parseOb26AuditConfig,
+  runOb26Audit
+} from "./odoo-ob26-audit.mjs";
+
+const relation = (id, name) => [id, name];
+
+const fixture = () => {
+  const plans = [
+    { id: 1, name: "Project Plan", root_id: relation(1, "Project Plan") },
+    { id: 41, name: "Kostenbereiche OB26 2026", root_id: relation(41, "Kostenbereiche OB26 2026") },
+    {
+      id: 42,
+      name: "Kostenpositionen OB26 2026",
+      root_id: relation(42, "Kostenpositionen OB26 2026")
+    }
+  ];
+  const accounts = [
+    {
+      id: 100,
+      code: "OB26-FESTIVAL",
+      name: "Openbeatz Festival 2026",
+      plan_id: relation(1, "Project Plan"),
+      root_plan_id: relation(1, "Project Plan"),
+      company_id: relation(1, "Openbeatz")
+    }
+  ];
+  const areas = [];
+  const positions = [];
+  for (let index = 1; index <= 28; index += 1) {
+    const code = `OB26-AREA-${String(index).padStart(2, "0")}`;
+    const account = {
+      id: 200 + index,
+      code,
+      name: `Area ${index}`,
+      plan_id: relation(41, "Kostenbereiche OB26 2026"),
+      root_plan_id: relation(41, "Kostenbereiche OB26 2026"),
+      company_id: relation(1, "Openbeatz")
+    };
+    areas.push(account);
+    accounts.push(account);
+  }
+  for (let index = 1; index <= 182; index += 1) {
+    const areaNumber = Math.ceil(index / 7);
+    const itemNumber = index - (areaNumber - 1) * 7;
+    const code = `OB26-26-${String(areaNumber).padStart(2, "0")}-${String(itemNumber).padStart(3, "0")}`;
+    const account = {
+      id: 300 + index,
+      code,
+      name: `Area ${areaNumber} - item ${itemNumber}`,
+      plan_id: relation(42, "Kostenpositionen OB26 2026"),
+      root_plan_id: relation(42, "Kostenpositionen OB26 2026"),
+      company_id: relation(1, "Openbeatz")
+    };
+    positions.push(account);
+    accounts.push(account);
+  }
+
+  const budget = { id: 50, name: "Festivalbudget OB26 2026", state: "draft" };
+  const budgetLines = positions.map((position, index) => ({
+    id: 1000 + index,
+    budget_analytic_id: relation(budget.id, budget.name),
+    account_id: relation(100, "Openbeatz Festival 2026"),
+    x_plan41_id: relation(areas[Math.floor(index / 7)].id, areas[Math.floor(index / 7)].name),
+    x_plan42_id: relation(position.id, position.name),
+    budget_amount: 0
+  }));
+
+  const products = [];
+  const variants = [];
+  const distributionRules = [];
+  for (let index = 0; index < 152; index += 1) {
+    const position = positions[index];
+    const productCode = `OB26-${position.code.slice(8)}`;
+    const product = {
+      id: 500 + index,
+      default_code: productCode,
+      name: productCode === "OB26-02-005" ? "Hackschnitzel" : position.name,
+      type: index < 20 ? "consu" : "service",
+      purchase_ok: true,
+      sale_ok: false
+    };
+    const variant = {
+      id: 700 + index,
+      default_code: productCode,
+      product_tmpl_id: relation(product.id, product.name)
+    };
+    const area = areas[Math.floor(index / 7)];
+    distributionRules.push({
+      id: 900 + index,
+      product_id: relation(variant.id, product.name),
+      company_id: relation(1, "Openbeatz"),
+      analytic_distribution: { [`100,${area.id},${position.id}`]: 100 }
+    });
+    products.push(product);
+    variants.push(variant);
+  }
+
+  return {
+    plans,
+    accounts,
+    budgets: [budget],
+    budgetLines,
+    products,
+    variants,
+    distributionRules,
+    models: [{ id: 10, model: "x_openbeatz_ai_request", name: "OpenBeatz AI Request" }],
+    suppliers: [],
+    aiRequestFields: [
+      "x_name",
+      "x_studio_approval_status",
+      "x_studio_capability",
+      "x_studio_correlation_id",
+      "x_studio_evidence",
+      "x_studio_mailing",
+      "x_studio_proposal",
+      "x_studio_provider",
+      "x_studio_status",
+      "x_studio_suggested_actions",
+      "x_studio_many2one_1"
+    ].map((name) => ({ name }))
+  };
+};
+
+describe("OB26 Odoo audit", () => {
+  it("selects dynamic analytic columns from Odoo model metadata", () => {
+    expect(
+      budgetLineAuditFieldsFromMetadata([
+        { name: "x_plan41_id" },
+        { name: "x_plan42_id" },
+        { name: "x_plan_whatever_id" },
+        { name: "account_id" },
+        null
+      ])
+    ).toEqual([
+      "id",
+      "budget_analytic_id",
+      "account_id",
+      "x_plan41_id",
+      "x_plan42_id",
+      "budget_amount"
+    ]);
+    expect(() => budgetLineAuditFieldsFromMetadata(null)).toThrow(/metadata must be an array/);
+  });
+
+  it("discovers budget-line columns from Odoo metadata before reading budget lines", async () => {
+    const data = fixture();
+    const requestedModels = [];
+    const fetchImpl = vi.fn(async (url, options) => {
+      const model = new URL(url).pathname.split("/")[3];
+      const request = JSON.parse(options.body);
+      requestedModels.push({ model, fields: request.fields, domain: request.domain });
+      let result;
+      if (model === "account.analytic.plan") result = data.plans;
+      else if (model === "account.analytic.account") result = data.accounts;
+      else if (model === "budget.analytic") result = data.budgets;
+      else if (model === "budget.line") result = data.budgetLines;
+      else if (model === "product.template") result = data.products;
+      else if (model === "res.partner") result = data.suppliers;
+      else if (model === "product.product") result = data.variants;
+      else if (model === "account.analytic.distribution.model") result = data.distributionRules;
+      else if (model === "ir.model") result = data.models;
+      else if (model === "ir.model.fields") {
+        result = request.domain.some((term) => term.includes("budget.line"))
+          ? [{ name: "x_plan41_id" }, { name: "x_plan42_id" }]
+          : data.aiRequestFields;
+      } else throw new Error(`Unexpected model ${model}`);
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    });
+
+    vi.useFakeTimers();
+    try {
+      const auditPromise = runOb26Audit(
+        {
+          url: new URL("https://openbeatz.odoo.com/"),
+          apiKey: "test-key",
+          database: "openbeatz",
+          timeoutMs: 1000
+        },
+        fetchImpl
+      );
+      await vi.runAllTimersAsync();
+      const result = await auditPromise;
+      const metadataRead = requestedModels.findIndex(
+        (request) =>
+          request.model === "ir.model.fields" &&
+          request.domain.some((term) => term.includes("budget.line"))
+      );
+      const budgetLineRead = requestedModels.findIndex(
+        (request) => request.model === "budget.line"
+      );
+      expect(metadataRead).toBeGreaterThan(-1);
+      expect(budgetLineRead).toBeGreaterThan(metadataRead);
+      expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan41_id");
+      expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan42_id");
+      expect(requestedModels[budgetLineRead]?.fields).not.toContain("x_plan7_id");
+      expect(result.counts.budgetLinesWithAllAnalyticDimensions).toBe(182);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports incomplete external prerequisites without rejecting correct analytic coding", () => {
+    const result = auditOb26Data(fixture());
+
+    expect(result.overall).toBe("incomplete");
+    expect(result.issues).toEqual([]);
+    expect(result.counts).toMatchObject({
+      analyticPlans: 3,
+      costAreas: 28,
+      costPositions: 182,
+      budgetLines: 182,
+      budgetLinesWithAllAnalyticDimensions: 182,
+      budgetAmountsEntered: 0,
+      supplierPartners: 0,
+      procurementProducts: 152,
+      procurementProductTypes: { consu: 20, service: 132 },
+      productsWithValidBudgetDistribution: 152,
+      productDistributionRules: 152
+    });
+    expect(result.pending).toContain("budget_amounts_not_fully_entered");
+    expect(result.pending).toContain("supplier_catalog_empty");
+    expect(result.pending).toContain("marketing_addon_missing");
+    expect(result.pending).toContain("duplicate_studio_mailing_field_present");
+    expect(result.marketing.studioAiRequestRequiredFieldCount).toBe(10);
+    expect(result.marketing.studioAiRequestDuplicateMailingFieldPresent).toBe(true);
+    expect(result.pending).toContain("get_source_connection_or_allowlist_missing");
+    expect(result.pending).toContain("ticketpay_source_connection_or_allowlist_missing");
+  });
+
+  it("detects a product rule that points to a different budget position", () => {
+    const data = fixture();
+    data.distributionRules[0].analytic_distribution = { "100,201,302": 100 };
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("product_rule_mapping_invalid");
+    expect(result.counts.productsWithValidBudgetDistribution).toBe(151);
+  });
+
+  it("flags Hackschnitzel when the product is configured as a service", () => {
+    const data = fixture();
+    data.products.find((record) => record.default_code === "OB26-02-005").type = "service";
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("hackschnitzel_product_marked_as_service");
+  });
+
+  it("validates secure JSON-2 configuration without exposing the API key", () => {
+    const defaultConfig = parseOb26AuditConfig({ ODOO_API_KEY_RPC: "secret-key" });
+    expect(defaultConfig.url.href).toBe("https://openbeatz.odoo.com/");
+    expect(defaultConfig.database).toBeUndefined();
+    expect(() =>
+      parseOb26AuditConfig({ ODOO_URL: "http://openbeatz.odoo.com", ODOO_API_KEY_RPC: "key" })
+    ).toThrow(/HTTPS/);
+    expect(() =>
+      parseOb26AuditConfig({
+        ODOO_URL: "https://user:pass@openbeatz.odoo.com",
+        ODOO_API_KEY_RPC: "key"
+      })
+    ).toThrow(/credentials/);
+    expect(() => parseOb26AuditConfig({})).toThrow("ODOO_API_KEY_RPC is required");
+  });
+
+  it("uses bounded read-only JSON-2 calls and never includes response bodies in errors", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("token-that-must-not-leak", { status: 403 }));
+    const read = createOdooJson2Reader(
+      {
+        url: new URL("https://openbeatz.odoo.com/"),
+        apiKey: "secret-key",
+        database: "openbeatz",
+        timeoutMs: 1000
+      },
+      fetchImpl
+    );
+
+    await expect(read({ model: "budget.line", fields: ["id"], limit: 1 })).rejects.toThrow(
+      "Odoo JSON-2 read failed for budget.line (HTTP 403)"
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchImpl.mock.calls[0];
+    expect(url.href).toBe("https://openbeatz.odoo.com/json/2/budget.line/search_read");
+    expect(options.method).toBe("POST");
+    expect(options.headers.authorization).toBe("Bearer secret-key");
+    expect(options.headers["x-odoo-database"]).toBe("openbeatz");
+    expect(JSON.parse(options.body)).toEqual({ domain: [], fields: ["id"], limit: 1 });
+  });
+
+  it("omits the database header when a single-database host does not require it", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json([]));
+    const read = createOdooJson2Reader(
+      {
+        url: new URL("https://openbeatz.odoo.com/"),
+        apiKey: "secret-key",
+        timeoutMs: 1000
+      },
+      fetchImpl
+    );
+
+    await read({ model: "budget.line", fields: ["id"], limit: 1 });
+
+    const [, options] = fetchImpl.mock.calls[0];
+    expect(options.headers).not.toHaveProperty("x-odoo-database");
+  });
+});

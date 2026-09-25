@@ -51,13 +51,6 @@ const occurredAtFor = (record: TicketpayRecord, entityName: string): string => {
   return occurredAt;
 };
 
-const engagementTypeFor = (order: TicketpayOrder): "purchase" | "cancellation" => {
-  const status = order.status?.trim().toLowerCase();
-  return ["cancel", "canceled", "cancelled", "refund", "refunded"].includes(status ?? "")
-    ? "cancellation"
-    : "purchase";
-};
-
 export class TicketPayToOdooSync {
   public constructor(private readonly dependencies: TicketPayToOdooDependencies) {
     if (!isTicketPayToOdooDependencies(dependencies))
@@ -75,8 +68,22 @@ export class TicketPayToOdooSync {
       subjectId: orderId
     });
     try {
+      if (order.paid === undefined) {
+        throw new TypeError("TicketPAY order requires the documented paid flag");
+      }
+      if (!order.paid) {
+        await this.dependencies.audit.record({
+          occurredAt: new Date().toISOString(),
+          correlationId,
+          action: "ticketpay.order.sync",
+          outcome: "succeeded",
+          subjectType: "order",
+          subjectId: orderId
+        });
+        return { created: 0, updated: 0, skipped: 1 };
+      }
       const occurredAt = occurredAtFor(order, "order");
-      const versionOrHash = `ticketpay:order:${orderId}:${occurredAt}:${order.status ?? ""}`;
+      const versionOrHash = `ticketpay:order:${orderId}:${occurredAt}:${order.status ?? ""}:paid=${order.paid}`;
       let result: SyncResult = { created: 0, updated: 0, skipped: 0 };
       const customerId = order.sso_user_id?.trim();
       if (customerId) {
@@ -101,8 +108,13 @@ export class TicketPayToOdooSync {
         );
       }
       const engagementData: Record<string, unknown> = {
-        engagementType: engagementTypeFor(order),
-        orderExternalId: orderId
+        // Orders with paid=true represent a paid order snapshot. Refunds and
+        // cancellations come from their own TicketPAY export resources and
+        // must not be inferred from the order status text.
+        engagementType: "purchase",
+        orderExternalId: orderId,
+        name: `TicketPAY order ${orderId}`,
+        paid: true
       };
       if (customerId) {
         engagementData.partnerIdentity = {
@@ -229,7 +241,18 @@ export class TicketPayToOdooSync {
         data: {
           name: product.name_de ?? product.name_en ?? `TicketPAY product ${productId}`,
           ...(product.type ? { productType: product.type } : {}),
-          ...(product.amount_cents === undefined ? {} : { listedAmountCents: product.amount_cents })
+          ...(product.amount_cents === undefined
+            ? {}
+            : { listedAmountCents: product.amount_cents }),
+          ...(product.event_id === undefined
+            ? {}
+            : {
+                eventIdentity: {
+                  source: "ticketpay",
+                  entityType: "event",
+                  externalId: String(product.event_id)
+                }
+              })
         }
       });
       const result = resultFor(response);

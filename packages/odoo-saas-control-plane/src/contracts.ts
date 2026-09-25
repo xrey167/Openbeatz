@@ -320,8 +320,10 @@ export interface OdooSaasPolicy {
   readonly requestCapabilityField: string;
   readonly requestCampaignField: string;
   readonly requestStatusField: string;
+  readonly requestApprovalField: string;
   readonly requestProposalField: string;
   readonly requestEvidenceField: string;
+  readonly requestSuggestedActionsField: string;
   readonly requestProviderField: string;
   readonly requestCorrelationField: string;
   readonly campaignFields: readonly string[];
@@ -332,19 +334,54 @@ export const odooSaasPolicySchema = z
   .object({
     requestModel: z.literal("x_openbeatz_ai_request").default("x_openbeatz_ai_request"),
     campaignModel: z.literal("mailing.mailing").default("mailing.mailing"),
-    requestCapabilityField: nonEmpty.default("x_openbeatz_capability"),
-    requestCampaignField: nonEmpty.default("x_openbeatz_mailing_id"),
-    requestStatusField: nonEmpty.default("x_openbeatz_status"),
-    requestProposalField: nonEmpty.default("x_openbeatz_proposal"),
-    requestEvidenceField: nonEmpty.default("x_openbeatz_evidence"),
-    requestProviderField: nonEmpty.default("x_openbeatz_provider"),
-    requestCorrelationField: nonEmpty.default("x_openbeatz_correlation_id"),
+    // Studio generates the technical name of every custom field. Requiring the deployed names
+    // prevents the control plane from silently calling a guessed or stale field after a Studio edit.
+    requestCapabilityField: nonEmpty,
+    requestCampaignField: nonEmpty,
+    requestStatusField: nonEmpty,
+    requestApprovalField: nonEmpty,
+    requestProposalField: nonEmpty,
+    requestEvidenceField: nonEmpty,
+    requestSuggestedActionsField: nonEmpty,
+    requestProviderField: nonEmpty,
+    requestCorrelationField: nonEmpty,
     campaignFields: z.array(nonEmpty).min(1).max(64),
     maximumContextBytes: z.number().int().min(1_024).max(131_072).default(16_384)
   })
   .strict();
-export const parseOdooSaasPolicy = (input: unknown): OdooSaasPolicy =>
-  parseWithSchema(odooSaasPolicySchema, input, "Odoo SaaS policy");
+const sensitiveCampaignField =
+  /(?:recipient|contact|partner|email|e-mail|phone|mobile|attachment|binary|body|message|html|content|address|street|postal|zip|domain|audience|member|subscriber)/i;
+const aggregateMetricSuffix = /(?:_count|_total|_sum|_average|_avg|_rate|_percent|_percentage)$/i;
+const relationalOrIdentityField = /(?:^id$|_id$|_ids$|_uid$|_uids$)/i;
+/**
+ * A policy is not merely a caller-provided field list: fields that could contain identities,
+ * message bodies, attachment payloads, or targeting definitions are categorically excluded.
+ */
+export const parseOdooSaasPolicy = (input: unknown): OdooSaasPolicy => {
+  const policy = parseWithSchema(odooSaasPolicySchema, input, "Odoo SaaS policy");
+  const prohibited = policy.campaignFields.find(
+    (field) =>
+      relationalOrIdentityField.test(field) ||
+      (sensitiveCampaignField.test(field) && !aggregateMetricSuffix.test(field))
+  );
+  if (prohibited !== undefined)
+    throw new ValidationError(
+      `Odoo SaaS policy prohibits non-aggregate campaign field: ${prohibited}`
+    );
+  return policy;
+};
+
+/**
+ * The external agent receives campaign metadata and aggregate measures, never nested Odoo values
+ * such as many2one tuples, record arrays, structured targeting expressions, or attachments.
+ */
+export const isSafeCampaignContextValue = (
+  value: unknown
+): value is string | number | boolean | null =>
+  value === null ||
+  typeof value === "string" ||
+  typeof value === "boolean" ||
+  (typeof value === "number" && Number.isFinite(value));
 
 export const campaignAgentResponseSchema = z
   .object({

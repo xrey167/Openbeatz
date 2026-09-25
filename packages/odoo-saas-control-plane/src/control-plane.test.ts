@@ -7,6 +7,7 @@ import {
   InMemoryProviderConnectionStore,
   InMemorySignalIdempotencyStore,
   OdooSaasControlPlane,
+  OdooSaasCampaignGateway,
   OAuthConnectionService,
   connectionMetadataStore,
   connectionSecretStore,
@@ -31,6 +32,21 @@ const provider = {
   priority: 10,
   health: "healthy" as const
 };
+
+const studioRequestFields = {
+  requestCapabilityField: "x_studio_capability",
+  requestCampaignField: "x_studio_mailing",
+  requestStatusField: "x_studio_status",
+  requestApprovalField: "x_studio_approval_status",
+  requestProposalField: "x_studio_proposal",
+  requestEvidenceField: "x_studio_evidence",
+  requestSuggestedActionsField: "x_studio_suggested_actions",
+  requestProviderField: "x_studio_provider",
+  requestCorrelationField: "x_studio_correlation_id"
+};
+
+const createStudioPolicy = (input: { readonly campaignFields: readonly string[] }) =>
+  parseOdooSaasPolicy({ ...studioRequestFields, ...input });
 
 class CapturingAuditSink implements AuditSink {
   public readonly events: AuditEvent[] = [];
@@ -80,9 +96,9 @@ const createDependencies = () => {
         if (request.model === "x_openbeatz_ai_request" && request.method === "read")
           return Promise.resolve([
             {
-              x_openbeatz_capability: "campaign_assistance",
-              x_openbeatz_mailing_id: [42, "Launch"],
-              x_openbeatz_status: "queued",
+              x_studio_capability: "campaign_assistance",
+              x_studio_mailing: [42, "Launch"],
+              x_studio_status: "queued",
               create_uid: [9, "Admin"]
             }
           ] as T);
@@ -95,7 +111,7 @@ const createDependencies = () => {
         throw new Error("Unexpected Odoo operation");
       }
     },
-    policy: parseOdooSaasPolicy({ campaignFields: ["name", "state", "total"] }),
+    policy: createStudioPolicy({ campaignFields: ["name", "state", "total"] }),
     identities,
     connections: connectionMetadataStore(connectionStore),
     tokenSecrets: connectionSecretStore(connectionStore),
@@ -157,6 +173,26 @@ describe("OAuthConnectionService", () => {
 });
 
 describe("OdooSaasControlPlane", () => {
+  it("rejects sensitive campaign fields even when an administrator lists them in policy", () => {
+    expect(() => createStudioPolicy({ campaignFields: ["name", "recipient_ids"] })).toThrow(
+      "prohibits non-aggregate"
+    );
+    expect(() => createStudioPolicy({ campaignFields: ["name", "recipient_count"] })).not.toThrow();
+    expect(() => createStudioPolicy({ campaignFields: ["name", "owner_id"] })).toThrow(
+      "prohibits non-aggregate"
+    );
+  });
+
+  it("fails closed when an allowed field returns nested Odoo data", async () => {
+    const gateway = new OdooSaasCampaignGateway(
+      {
+        execute: <T>() => Promise.resolve([{ name: [9, "A relation"] }] as T)
+      },
+      createStudioPolicy({ campaignFields: ["name"] })
+    );
+    await expect(gateway.loadCampaignContext(42)).rejects.toThrow("not an aggregate scalar");
+  });
+
   it("loads only allow-listed aggregate fields and writes a proposal without a business action", async () => {
     const { dependencies, identities, calls, audit } = createDependencies();
     await identities.upsert({
@@ -198,8 +234,10 @@ describe("OdooSaasControlPlane", () => {
       kwargs: { values: Record<string, unknown> };
     };
     expect(write.kwargs.values).toMatchObject({
-      x_openbeatz_status: "proposed",
-      x_openbeatz_provider: "example"
+      x_studio_status: "proposed",
+      x_studio_approval_status: "pending",
+      x_studio_provider: "example",
+      x_studio_suggested_actions: "[]"
     });
     expect(JSON.stringify(calls)).not.toContain("recipients");
     expect(audit.events.some((event) => event.outcome === "succeeded")).toBe(true);

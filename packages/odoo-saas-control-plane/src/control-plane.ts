@@ -13,6 +13,7 @@ import {
   campaignAgentResponseSchema,
   controlPlaneProviderSchema,
   createCorrelationId,
+  isSafeCampaignContextValue,
   oauthTransactionSchema,
   parseOdooSaasPolicy,
   providerTokensSchema,
@@ -103,11 +104,14 @@ export class OdooSaasCampaignGateway {
     if (!Array.isArray(values) || values.length !== 1)
       throw new ValidationError("Odoo campaign was not found");
     const raw = asRecord(values[0], "Odoo campaign");
-    const context = Object.fromEntries(
-      this.policy.campaignFields
-        .filter((field) => raw[field] !== undefined)
-        .map((field) => [field, raw[field]])
-    );
+    const context: Record<string, string | number | boolean | null> = {};
+    for (const field of this.policy.campaignFields) {
+      const value = raw[field];
+      if (value === undefined) continue;
+      if (!isSafeCampaignContextValue(value))
+        throw new ValidationError(`Odoo campaign field ${field} is not an aggregate scalar`);
+      context[field] = value;
+    }
     if (jsonBytes(context) > this.policy.maximumContextBytes)
       throw new ValidationError(
         "Odoo campaign context exceeds the configured aggregate-data limit"
@@ -127,8 +131,10 @@ export class OdooSaasCampaignGateway {
     }));
     const values: Record<string, OdooJsonValue> = {
       [this.policy.requestStatusField]: "proposed",
+      [this.policy.requestApprovalField]: "pending",
       [this.policy.requestProposalField]: input.response.text,
       [this.policy.requestEvidenceField]: JSON.stringify(evidence),
+      [this.policy.requestSuggestedActionsField]: JSON.stringify(input.response.suggestedActions),
       [this.policy.requestProviderField]: input.providerCode,
       [this.policy.requestCorrelationField]: input.correlationId
     };

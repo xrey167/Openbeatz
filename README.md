@@ -53,11 +53,38 @@ persisting it in a file. The check performs one bounded, read-only
 API key or request headers.
 
 ```powershell
-$env:ODOO_URL = "https://your-demo.odoo.com"
-$env:ODOO_DATABASE = "your-demo-database"
-$env:ODOO_API_KEY_RPC = "paste-a-new-demo-key-here"
-pnpm smoke:odoo-demo
+$env:ODOO_URL = "https://openbeatz.odoo.com"
+# Set ODOO_DATABASE only if this Odoo host requires explicit database routing.
+# $env:ODOO_DATABASE = "your-demo-database"
+$secureKey = Read-Host -Prompt "Odoo JSON-2 API key" -AsSecureString
+$keyPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+try {
+  $env:ODOO_API_KEY_RPC = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPointer)
+  pnpm smoke:odoo-demo
+  if ($LASTEXITCODE -ne 0) { throw "The Odoo JSON-2 smoke check failed." }
+  pnpm audit:odoo-ob26
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPointer)
+  Remove-Item Env:ODOO_API_KEY_RPC -ErrorAction SilentlyContinue
+}
 ```
+
+For the live OpenBeatz Festival 2026 configuration, this runs the read-only
+OB26 audit after the analytic plans, budgets, products, and distribution rules
+are set up. It reports structural counts and incomplete prerequisites without
+printing product/customer records or credentials. Odoo Online normally routes a
+single database by host; provide `ODOO_DATABASE` only when the deployment
+requires explicit routing.
+
+The audit deliberately reports unallocated budget amounts, an empty supplier
+catalogue, and missing marketing source prerequisites as incomplete; it never
+invents budget values or writes records to Odoo. It also flags Hackschnitzel if
+its product type is set to service. It only counts supplier-role contacts and
+does not retrieve or print their names. It exits with code `2` when the audit
+completed but setup is incomplete, and code `1` for connection/configuration or
+response errors. The RPC user needs read access to the analytic
+plans/accounts, budgets, products, suppliers, distribution models, and model
+metadata used by this audit.
 
 Use a dedicated least-privilege demo user and a fresh API key. Do not add the
 key to `.env`, commit it, or paste it into tickets or chat. The key must permit
@@ -71,10 +98,16 @@ native check initializes MCP and lists tools, but reports only the tool count:
 
 ```powershell
 $env:ODOO_URL = "https://openbeatz.odoo.com"
-$env:ODOO_API_KEY_MCP = "paste-a-new-demo-mcp-key-here"
-# Set this only when your Odoo deployment needs explicit database routing.
-$env:ODOO_DATABASE = "openbeatz"
-pnpm smoke:odoo-native-mcp
+$secureKey = Read-Host -Prompt "Odoo MCP API key" -AsSecureString
+$keyPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+try {
+  $env:ODOO_API_KEY_MCP = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPointer)
+  # Set ODOO_DATABASE only if this Odoo deployment needs explicit database routing.
+  pnpm smoke:odoo-native-mcp
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPointer)
+  Remove-Item Env:ODOO_API_KEY_MCP -ErrorAction SilentlyContinue
+}
 ```
 
 Odoo Online cannot host arbitrary custom modules, and an Odoo version alone
@@ -101,8 +134,10 @@ pass an explicit minimal list when another test model is needed:
 .\scripts\start-odoo-demo-bridge.ps1 -AllowedModel res.partner,product.template
 ```
 
-For non-interactive shells, set the same variables and start the cross-platform
-launcher. OIDC is intentionally not required for this isolated developer path:
+For non-interactive shells, resolve the same variables directly from your
+secret manager and start the cross-platform launcher. Do not place their values
+literally in terminal history or repository files. OIDC is intentionally not
+required for this isolated developer path:
 
 ```powershell
 $env:PORT = "3000"
@@ -110,8 +145,8 @@ $env:BIND_HOST = "127.0.0.1"
 $env:ODOO_URL = "https://your-demo.odoo.com"
 $env:ODOO_DATABASE = "your-demo-database"
 $env:ODOO_LOGIN = "integration-demo@example.test"
-$env:ODOO_CREDENTIAL = "a-new-demo-api-key"
-$env:MCP_GATEWAY_BEARER_TOKEN = "a-new-local-token-with-at-least-32-characters"
+$env:ODOO_CREDENTIAL = "<resolve-from-secret-manager>"
+$env:MCP_GATEWAY_BEARER_TOKEN = "<resolve-from-secret-manager>"
 $env:ODOO_MCP_POLICY_JSON = '{"models":["res.partner"],"allowCreate":false,"allowWrite":false,"allowDelete":false,"allowModelMethods":false}'
 pnpm dev:odoo-demo-bridge
 ```

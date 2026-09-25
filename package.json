@@ -4,6 +4,7 @@
   "private": true,
   "description": "OpenBeatz integration packages and connectors.",
   "scripts": {
+    "audit:odoo-ob26": "node scripts/odoo-ob26-audit.mjs",
     "build": "pnpm -r --if-present run build",
     "changeset": "changeset",
     "check:package-exports": "pnpm build && node scripts/check-package-exports.mjs",

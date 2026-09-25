@@ -6,6 +6,10 @@ The authenticated JSON-RPC endpoint is `/openbeatz/marketing/ingest` and accepts
 
 No raw payload is persisted by this addon. Store any source blob in the controlled integration service and send only its protected reference.
 
+## GET and TicketPAY source records
+
+The integrator may project dated GET/TicketPAY event definitions, product definitions and explicitly paid TicketPAY orders into **Marketing → Source Records**. These read-only records preserve source IDs, event links, source product type/barcode/listed amount, and a stable Odoo contact link only when the source supplies its stable SSO contact identity. Unpaid orders are not ingested; source orders without an explicit paid flag are rejected. Source-listed product amounts remain clearly labeled source amounts and are never posted as product prices, revenue, invoices, sale orders or analytic-budget actuals. Native sales/accounting mapping needs an additional reviewed rule set and source line-item/payment data.
+
 ## Delivery-provider webhooks
 
 The provider-neutral ingress endpoint is:

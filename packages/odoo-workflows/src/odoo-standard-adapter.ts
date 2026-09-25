@@ -37,28 +37,43 @@ export const odooStandardModelNames: OdooStandardModelNames = {
   projects: "project.project",
   tasks: "project.task",
   analyticAccounts: "account.analytic.account",
-  budgets: "crossovered.budget",
-  budgetLines: "crossovered.budget.lines",
+  budgets: "budget.analytic",
+  budgetLines: "budget.line",
   vendorBills: "account.move"
 };
 export const odooStandardModelNamesSchema = z.object({
-  contacts: z.string().min(1), productTemplates: z.string().min(1), productVariants: z.string().min(1),
-  projects: z.string().min(1), tasks: z.string().min(1), analyticAccounts: z.string().min(1),
-  budgets: z.string().min(1), budgetLines: z.string().min(1), vendorBills: z.string().min(1)
+  contacts: z.string().trim().min(1),
+  productTemplates: z.string().trim().min(1),
+  productVariants: z.string().trim().min(1),
+  projects: z.string().trim().min(1),
+  tasks: z.string().trim().min(1),
+  analyticAccounts: z.string().trim().min(1),
+  budgets: z.string().trim().min(1),
+  budgetLines: z.string().trim().min(1),
+  vendorBills: z.string().trim().min(1)
 });
 export const parseOdooStandardModelNames = (input: unknown): OdooStandardModelNames =>
   parseWithSchema(odooStandardModelNamesSchema, input, "Odoo standard model names");
-export const isOdooStandardModelNames = isWithSchema<OdooStandardModelNames>(odooStandardModelNamesSchema);
+export const isOdooStandardModelNames = isWithSchema<OdooStandardModelNames>(
+  odooStandardModelNamesSchema
+);
 
 export interface OdooStandardAdapterOptions {
   /** Durable source of truth for external IDs. A database/custom Odoo model is required in production. */
   readonly identities: ExternalIdentityRegistry;
   readonly models?: Partial<OdooStandardModelNames>;
 }
-export const isOdooStandardAdapterOptions = (input: unknown): input is OdooStandardAdapterOptions => {
+export const isOdooStandardAdapterOptions = (
+  input: unknown
+): input is OdooStandardAdapterOptions => {
   const value = input as Partial<OdooStandardAdapterOptions> | null;
-  return typeof value === "object" && value !== null && isExternalIdentityRegistry(value.identities) &&
-    (value.models === undefined || odooStandardModelNamesSchema.partial().safeParse(value.models).success);
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    isExternalIdentityRegistry(value.identities) &&
+    (value.models === undefined ||
+      odooStandardModelNamesSchema.partial().safeParse(value.models).success)
+  );
 };
 
 export interface ExternalUpsertInput {
@@ -67,9 +82,16 @@ export interface ExternalUpsertInput {
   readonly source?: string;
   readonly entityType?: string;
 }
-export const externalUpsertInputSchema = z.object({ externalReference: z.string().trim().min(1), source: z.string().trim().min(1).optional(), entityType: z.string().trim().min(1).optional() });
-export const parseExternalUpsertInput = (input: unknown): ExternalUpsertInput => parseWithSchema(externalUpsertInputSchema, input, "External upsert input") as ExternalUpsertInput;
-export const isExternalUpsertInput = isWithSchema<ExternalUpsertInput>(externalUpsertInputSchema as z.ZodType<ExternalUpsertInput>);
+export const externalUpsertInputSchema = z.object({
+  externalReference: z.string().trim().min(1),
+  source: z.string().trim().min(1).optional(),
+  entityType: z.string().trim().min(1).optional()
+});
+export const parseExternalUpsertInput = (input: unknown): ExternalUpsertInput =>
+  parseWithSchema(externalUpsertInputSchema, input, "External upsert input") as ExternalUpsertInput;
+export const isExternalUpsertInput = isWithSchema<ExternalUpsertInput>(
+  externalUpsertInputSchema as z.ZodType<ExternalUpsertInput>
+);
 export interface UpsertContactInput extends ExternalUpsertInput {
   readonly name: string;
   readonly email?: string;
@@ -77,26 +99,50 @@ export interface UpsertContactInput extends ExternalUpsertInput {
   readonly companyType?: "company" | "person";
   readonly values?: OdooFields;
 }
-export const upsertContactInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), email: z.string().email().optional(), phone: z.string().min(1).optional(), companyType: z.enum(["company", "person"]).optional(), values: z.record(z.string(), z.unknown()).optional() });
-export const parseUpsertContactInput = (input: unknown): UpsertContactInput => parseWithSchema(upsertContactInputSchema, input, "Odoo contact upsert") as UpsertContactInput;
-export const isUpsertContactInput = isWithSchema<UpsertContactInput>(upsertContactInputSchema as z.ZodType<UpsertContactInput>);
+export const upsertContactInputSchema = externalUpsertInputSchema.extend({
+  name: z.string().trim().min(1),
+  email: z.string().email().optional(),
+  phone: z.string().min(1).optional(),
+  companyType: z.enum(["company", "person"]).optional(),
+  values: z.record(z.string(), z.unknown()).optional()
+});
+export const parseUpsertContactInput = (input: unknown): UpsertContactInput =>
+  parseWithSchema(upsertContactInputSchema, input, "Odoo contact upsert") as UpsertContactInput;
+export const isUpsertContactInput = isWithSchema<UpsertContactInput>(
+  upsertContactInputSchema as z.ZodType<UpsertContactInput>
+);
 export interface UpsertProductInput extends ExternalUpsertInput {
   readonly name: string;
   readonly saleOk?: boolean;
   readonly purchaseOk?: boolean;
   readonly values?: OdooFields;
 }
-export const upsertProductInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), saleOk: z.boolean().optional(), purchaseOk: z.boolean().optional(), values: z.record(z.string(), z.unknown()).optional() });
-export const parseUpsertProductInput = (input: unknown): UpsertProductInput => parseWithSchema(upsertProductInputSchema, input, "Odoo product upsert") as UpsertProductInput;
-export const isUpsertProductInput = isWithSchema<UpsertProductInput>(upsertProductInputSchema as z.ZodType<UpsertProductInput>);
+export const upsertProductInputSchema = externalUpsertInputSchema.extend({
+  name: z.string().trim().min(1),
+  saleOk: z.boolean().optional(),
+  purchaseOk: z.boolean().optional(),
+  values: z.record(z.string(), z.unknown()).optional()
+});
+export const parseUpsertProductInput = (input: unknown): UpsertProductInput =>
+  parseWithSchema(upsertProductInputSchema, input, "Odoo product upsert") as UpsertProductInput;
+export const isUpsertProductInput = isWithSchema<UpsertProductInput>(
+  upsertProductInputSchema as z.ZodType<UpsertProductInput>
+);
 export interface UpsertProjectInput extends ExternalUpsertInput {
   readonly name: string;
   readonly partnerId?: OdooId;
   readonly values?: OdooFields;
 }
-export const upsertProjectInputSchema = externalUpsertInputSchema.extend({ name: z.string().trim().min(1), partnerId: z.number().int().positive().optional(), values: z.record(z.string(), z.unknown()).optional() });
-export const parseUpsertProjectInput = (input: unknown): UpsertProjectInput => parseWithSchema(upsertProjectInputSchema, input, "Odoo project upsert") as UpsertProjectInput;
-export const isUpsertProjectInput = isWithSchema<UpsertProjectInput>(upsertProjectInputSchema as z.ZodType<UpsertProjectInput>);
+export const upsertProjectInputSchema = externalUpsertInputSchema.extend({
+  name: z.string().trim().min(1),
+  partnerId: z.number().int().positive().optional(),
+  values: z.record(z.string(), z.unknown()).optional()
+});
+export const parseUpsertProjectInput = (input: unknown): UpsertProjectInput =>
+  parseWithSchema(upsertProjectInputSchema, input, "Odoo project upsert") as UpsertProjectInput;
+export const isUpsertProjectInput = isWithSchema<UpsertProjectInput>(
+  upsertProjectInputSchema as z.ZodType<UpsertProjectInput>
+);
 export interface BudgetInput {
   readonly name: string;
   readonly dateFrom: string;
@@ -105,13 +151,45 @@ export interface BudgetInput {
 }
 export interface BudgetLineInput {
   readonly budgetId: OdooId;
-  readonly analyticAccountId: OdooId;
-  readonly plannedAmount: number;
-  readonly dateFrom: string;
-  readonly dateTo: string;
-  readonly generalBudgetId?: OdooId;
+  readonly projectAccountId: OdooId;
+  readonly costAreaAccountId: OdooId;
+  readonly costPositionAccountId: OdooId;
+  readonly budgetAmount: number;
   readonly values?: OdooFields;
 }
+
+export const budgetInputSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    dateFrom: z.iso.date(),
+    dateTo: z.iso.date(),
+    values: z.record(z.string(), z.unknown()).optional()
+  })
+  .refine((input) => input.dateFrom <= input.dateTo, {
+    message: "Budget start date must be on or before its end date",
+    path: ["dateTo"]
+  });
+export const parseBudgetInput = (input: unknown): BudgetInput =>
+  parseWithSchema(budgetInputSchema, input, "Odoo analytic budget input") as BudgetInput;
+export const isBudgetInput = isWithSchema<BudgetInput>(budgetInputSchema as z.ZodType<BudgetInput>);
+
+export const budgetLineInputSchema = z.object({
+  budgetId: z.number().int().positive(),
+  projectAccountId: z.number().int().positive(),
+  costAreaAccountId: z.number().int().positive(),
+  costPositionAccountId: z.number().int().positive(),
+  budgetAmount: z.number().finite(),
+  values: z.record(z.string(), z.unknown()).optional()
+});
+export const parseBudgetLineInput = (input: unknown): BudgetLineInput =>
+  parseWithSchema(
+    budgetLineInputSchema,
+    input,
+    "Odoo analytic budget line input"
+  ) as BudgetLineInput;
+export const isBudgetLineInput = isWithSchema<BudgetLineInput>(
+  budgetLineInputSchema as z.ZodType<BudgetLineInput>
+);
 
 export const odooCapabilityReasonSchema = z.enum([
   "model_missing",
@@ -120,8 +198,11 @@ export const odooCapabilityReasonSchema = z.enum([
   "remote_error"
 ]);
 export type OdooCapabilityReason = z.infer<typeof odooCapabilityReasonSchema>;
-export const parseOdooCapabilityReason = (input: unknown): OdooCapabilityReason => parseWithSchema(odooCapabilityReasonSchema, input, "Odoo capability reason");
-export const isOdooCapabilityReason = isWithSchema<OdooCapabilityReason>(odooCapabilityReasonSchema);
+export const parseOdooCapabilityReason = (input: unknown): OdooCapabilityReason =>
+  parseWithSchema(odooCapabilityReasonSchema, input, "Odoo capability reason");
+export const isOdooCapabilityReason = isWithSchema<OdooCapabilityReason>(
+  odooCapabilityReasonSchema
+);
 export const odooCapabilitySchema = z.object({
   available: z.boolean(),
   model: z.string(),
@@ -133,15 +214,19 @@ export const odooCapabilitySchema = z.object({
   detail: z.string().optional()
 });
 export type OdooCapability = z.infer<typeof odooCapabilitySchema>;
-export const parseOdooCapability = (input: unknown): OdooCapability => parseWithSchema(odooCapabilitySchema, input, "Odoo capability");
+export const parseOdooCapability = (input: unknown): OdooCapability =>
+  parseWithSchema(odooCapabilitySchema, input, "Odoo capability");
 export const isOdooCapability = isWithSchema<OdooCapability>(odooCapabilitySchema);
 export const odooCapabilityReportSchema = z.object({
   ready: z.boolean(),
   capabilities: z.record(z.string(), odooCapabilitySchema)
 });
 export type OdooCapabilityReport = z.infer<typeof odooCapabilityReportSchema>;
-export const parseOdooCapabilityReport = (input: unknown): OdooCapabilityReport => parseWithSchema(odooCapabilityReportSchema, input, "Odoo capability report");
-export const isOdooCapabilityReport = isWithSchema<OdooCapabilityReport>(odooCapabilityReportSchema);
+export const parseOdooCapabilityReport = (input: unknown): OdooCapabilityReport =>
+  parseWithSchema(odooCapabilityReportSchema, input, "Odoo capability report");
+export const isOdooCapabilityReport = isWithSchema<OdooCapabilityReport>(
+  odooCapabilityReportSchema
+);
 
 type AccessOperation = "read" | "create" | "write";
 type CapabilityTarget = {
@@ -159,6 +244,17 @@ const isAccessError = (error: unknown): boolean =>
   error instanceof OdooApiError &&
   (error.kind === "authorization" ||
     /access(?:error)?|not allowed|permission/i.test(error.message));
+const analyticRootPlanSchema = z.object({
+  id: z.number().int().positive(),
+  root_plan_id: z.union([
+    z.number().int().positive(),
+    z.tuple([z.number().int().positive(), z.string()])
+  ])
+});
+const rootPlanIdFor = (value: unknown): OdooId => {
+  const record = analyticRootPlanSchema.parse(value);
+  return Array.isArray(record.root_plan_id) ? record.root_plan_id[0] : record.root_plan_id;
+};
 
 /** High-level mappings for standard Odoo modules. External identity stays outside mutable Odoo business fields. */
 export class OdooStandardAdapter {
@@ -209,25 +305,30 @@ export class OdooStandardAdapter {
     analyticAccounts: () => this.service(this.names.analyticAccounts)
   };
   public readonly budgeting = {
-    createBudget: (input: BudgetInput): Promise<OdooId> =>
-      this.service(this.names.budgets).create({
+    createBudget: (rawInput: BudgetInput): Promise<OdooId> => {
+      const input = parseBudgetInput(rawInput);
+      return this.service(this.names.budgets).create({
+        ...input.values,
         name: input.name,
         date_from: input.dateFrom,
-        date_to: input.dateTo,
-        ...input.values
-      }),
-    createBudgetLine: (input: BudgetLineInput): Promise<OdooId> =>
-      this.service(this.names.budgetLines).create({
-        crossovered_budget_id: input.budgetId,
-        analytic_account_id: input.analyticAccountId,
-        planned_amount: input.plannedAmount,
-        date_from: input.dateFrom,
-        date_to: input.dateTo,
-        ...(input.generalBudgetId === undefined
-          ? {}
-          : { general_budget_id: input.generalBudgetId }),
-        ...input.values
-      }),
+        date_to: input.dateTo
+      });
+    },
+    createBudgetLine: async (rawInput: BudgetLineInput): Promise<OdooId> => {
+      const input = parseBudgetLineInput(rawInput);
+      const dimensions = await this.budgetDimensionFields(
+        input.costAreaAccountId,
+        input.costPositionAccountId
+      );
+      return this.service(this.names.budgetLines).create({
+        ...input.values,
+        budget_analytic_id: input.budgetId,
+        account_id: input.projectAccountId,
+        [dimensions.costAreaField]: input.costAreaAccountId,
+        [dimensions.costPositionField]: input.costPositionAccountId,
+        budget_amount: input.budgetAmount
+      });
+    },
     budgets: () => this.service(this.names.budgets),
     budgetLines: () => this.service(this.names.budgetLines),
     vendorBills: () => this.service(this.names.vendorBills)
@@ -274,7 +375,7 @@ export class OdooStandardAdapter {
       {
         key: "budgetLines",
         model: this.names.budgetLines,
-        fields: ["crossovered_budget_id", "analytic_account_id", "planned_amount"],
+        fields: ["budget_analytic_id", "account_id", "budget_amount"],
         access: ["read", "create"],
         required: false
       }
@@ -345,6 +446,37 @@ export class OdooStandardAdapter {
         detail: error instanceof Error ? error.message : "Unknown capability check failure"
       };
     }
+  }
+  private async budgetDimensionFields(
+    costAreaAccountId: OdooId,
+    costPositionAccountId: OdooId
+  ): Promise<{ costAreaField: string; costPositionField: string }> {
+    const accounts = await this.service(this.names.analyticAccounts).read(
+      [costAreaAccountId, costPositionAccountId],
+      ["id", "root_plan_id"]
+    );
+    const planIds = new Map(accounts.map((account) => [account.id, rootPlanIdFor(account)]));
+    const areaPlanId = planIds.get(costAreaAccountId);
+    const positionPlanId = planIds.get(costPositionAccountId);
+    if (areaPlanId === undefined || positionPlanId === undefined)
+      throw new TypeError("Odoo did not return both analytic accounts for the budget dimensions");
+    if (areaPlanId === positionPlanId)
+      throw new TypeError("Budget cost area and cost position must use different analytic plans");
+
+    const costAreaField = `x_plan${areaPlanId}_id`;
+    const costPositionField = `x_plan${positionPlanId}_id`;
+    const metadata = await this.client.models.fieldsGet(this.names.budgetLines, [
+      costAreaField,
+      costPositionField
+    ]);
+    const missingFields = [costAreaField, costPositionField].filter(
+      (field) => !(field in metadata)
+    );
+    if (missingFields.length > 0)
+      throw new TypeError(
+        "Odoo budget lines do not expose analytic plan fields for the selected accounts"
+      );
+    return { costAreaField, costPositionField };
   }
   private service(model: string): OdooModelService {
     return new OdooModelService(this.client, model);

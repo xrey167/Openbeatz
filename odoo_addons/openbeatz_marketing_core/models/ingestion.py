@@ -61,7 +61,139 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
     def _route_event(self, event, run):
         if event["entityType"] in {"contact", "organization"}:
             return self._ingest_partner(event, run)
+        if event["entityType"] in {"event", "product", "order"}:
+            return self._ingest_source_record(event, run)
         return None
+
+    @api.model
+    def _ingest_source_record(self, event, run):
+        values = self._source_record_values(event)
+        record = self.env["openbeatz.marketing.source.record"].create(values)
+        self.env["openbeatz.marketing.external.identity"].bind(
+            event["source"],
+            event["entityType"],
+            event["externalId"],
+            "openbeatz.marketing.source.record",
+            record.id,
+            event["versionOrHash"],
+            self._source_datetime(event["occurredAt"]),
+        )
+        if event["entityType"] == "event":
+            linked_records = self.env["openbeatz.marketing.source.record"].search(
+                [
+                    ("source", "=", event["source"]),
+                    ("entity_type", "in", ["product", "order"]),
+                    ("event_external_id", "=", event["externalId"]),
+                    ("event_record_id", "=", False),
+                ]
+            )
+            linked_records._write_from_ingestion({"event_record_id": record.id})
+        return self._complete(run, "accepted", "openbeatz.marketing.source.record", record.id)
+
+    @api.model
+    def _source_record_values(self, event):
+        entity_type = event["entityType"]
+        data = event["data"]
+        name = str(data.get("name") or "").strip()
+        if not name:
+            raise ValidationError(_("A source event, product, or order requires a name."))
+        values = {
+            "source": event["source"],
+            "entity_type": entity_type,
+            "external_id": event["externalId"],
+            "name": name[:256],
+            "occurred_at": self._source_datetime(event["occurredAt"]),
+            "version_or_hash": event["versionOrHash"],
+        }
+        event_identity = self._source_identity_reference(
+            data.get("eventIdentity"), "event", "event"
+        )
+        event_external_id = event_identity.get("externalId")
+        if entity_type in {"product", "order"} and event_identity:
+            values["event_external_id"] = event_external_id
+            linked_event = self.env["openbeatz.marketing.external.identity"].resolve(
+                event_identity["source"], "event", event_external_id
+            )
+            values["event_record_id"] = (
+                linked_event.target_res_id
+                if linked_event and linked_event.target_model == "openbeatz.marketing.source.record"
+                else False
+            )
+        if entity_type == "event":
+            starts_at = data.get("startsAt")
+            ends_at = data.get("endsAt")
+            if not starts_at or not ends_at:
+                raise ValidationError(_("A source event requires start and end times."))
+            starts_at = self._source_datetime(starts_at)
+            ends_at = self._source_datetime(ends_at)
+            if ends_at <= starts_at:
+                raise ValidationError(_("A source event must end after it starts."))
+            values.update({"starts_at": starts_at, "ends_at": ends_at})
+        elif entity_type == "product":
+            product_type = data.get("productType")
+            barcode = data.get("barcode")
+            listed_amount = data.get("listedAmountCents")
+            if product_type is not None and not isinstance(product_type, str):
+                raise ValidationError(_("Source product type must be text."))
+            if barcode is not None and not isinstance(barcode, str):
+                raise ValidationError(_("Source product barcode must be text."))
+            if listed_amount is not None and (
+                not isinstance(listed_amount, int) or isinstance(listed_amount, bool) or listed_amount < 0
+            ):
+                raise ValidationError(_("Listed source amounts must be non-negative integer cents."))
+            values.update(
+                {
+                    "product_type": product_type or False,
+                    "barcode": barcode or False,
+                    "listed_amount_cents": listed_amount,
+                }
+            )
+        else:
+            if data.get("engagementType") != "purchase" or data.get("paid") is not True:
+                raise ValidationError(_("Only an explicitly paid order can be projected as a purchase."))
+            partner_identity = self._source_identity_reference(
+                data.get("partnerIdentity"), "contact", "customer"
+            )
+            partner_id = False
+            partner_external_id = partner_identity.get("externalId")
+            if partner_external_id:
+                partner = self.env["openbeatz.marketing.external.identity"].resolve(
+                    partner_identity["source"],
+                    "contact",
+                    partner_external_id,
+                )
+                if partner and partner.target_model == "res.partner":
+                    partner_id = partner.target_res_id
+            values.update(
+                {
+                    "paid": True,
+                    "partner_id": partner_id,
+                }
+            )
+        return values
+
+    @api.model
+    def _source_identity_reference(self, value, expected_entity_type, label):
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise ValidationError(_("Source %s identity must be an object.") % label)
+        if not value:
+            return {}
+        source = value.get("source")
+        entity_type = value.get("entityType")
+        external_id = value.get("externalId")
+        if not isinstance(source, str) or not source.strip():
+            raise ValidationError(_("Source %s identity needs a source name.") % label)
+        if entity_type != expected_entity_type:
+            raise ValidationError(_("Source %s identity has an unexpected entity type.") % label)
+        if not isinstance(external_id, str) or not external_id.strip():
+            raise ValidationError(_("Source %s identity needs a text external ID.") % label)
+        return {
+            "source": source.strip(),
+            "entityType": expected_entity_type,
+            "externalId": external_id.strip(),
+        }
 
     @api.model
     def _ingest_existing_identity(self, event, run, identity):
@@ -82,7 +214,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             return self._complete(
                 run, "idempotentReplay", identity.target_model, identity.target_res_id
             )
-        if event["entityType"] not in {"organization", "event", "product"}:
+        if event["entityType"] not in {"organization", "event", "product", "order"}:
             raise ValidationError(
                 _("Changed source versions are not supported for this entity type yet.")
             )
@@ -110,6 +242,26 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
 
     @api.model
     def _update_existing_identity(self, event, run, identity):
+        if identity.target_model == "openbeatz.marketing.source.record":
+            if event["entityType"] not in {"event", "product", "order"}:
+                return False
+            record = self.env["openbeatz.marketing.source.record"].browse(
+                identity.target_res_id
+            ).exists()
+            if not record or record.entity_type != event["entityType"]:
+                return False
+            record._write_from_ingestion(self._source_record_values(event))
+            if event["entityType"] == "event":
+                linked_records = self.env["openbeatz.marketing.source.record"].search(
+                    [
+                        ("source", "=", event["source"]),
+                        ("entity_type", "in", ["product", "order"]),
+                        ("event_external_id", "=", event["externalId"]),
+                        ("event_record_id", "=", False),
+                    ]
+                )
+                linked_records._write_from_ingestion({"event_record_id": record.id})
+            return True
         if event["entityType"] != "organization":
             return False
         if identity.target_model != "res.partner":

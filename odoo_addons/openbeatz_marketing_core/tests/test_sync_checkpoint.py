@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import SavepointCase
 
@@ -93,6 +96,8 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
 
         with self.assertRaises(AccessError):
             self.checkpoints.with_user(user).begin_scope(*self.scope)
+        with self.assertRaises(AccessError):
+            self.checkpoints.with_user(user).acquire_scope_lease(*self.scope, 60)
 
     def test_get_for_scope_returns_an_idle_checkpoint_without_creating_state(self):
         checkpoint = self.checkpoints.get_for_scope(*self.scope)
@@ -105,3 +110,63 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
         self.assertFalse(checkpoint["cursor"])
         self.assertFalse(checkpoint["lastSuccessAt"])
         self.assertFalse(self.checkpoints.search_count([("scope_key", "=", self.scope[2])]))
+
+    def test_scope_lease_serializes_workers_and_fences_expired_owner(self):
+        source, resource, scope_key = self.scope
+        token = self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60)
+        self.assertTrue(token)
+        self.assertFalse(self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60))
+        self.assertTrue(self.checkpoints.renew_scope_lease(source, resource, scope_key, token, 60))
+
+        with self.assertRaises(ValidationError):
+            self.checkpoints.commit_page(
+                source,
+                resource,
+                scope_key,
+                "unfenced-cursor",
+                False,
+                self.counts,
+                False,
+            )
+
+        record = self.checkpoints.search([("scope_key", "=", scope_key)], limit=1)
+        self.assertNotEqual(record.lease_token, token)
+        self.assertEqual(len(record.lease_token), 64)
+        record.write({"lease_expires_at": fields.Datetime.now() - timedelta(seconds=1)})
+        replacement = self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60)
+        self.assertTrue(replacement)
+        self.assertNotEqual(token, replacement)
+
+        with self.assertRaises(ValidationError):
+            self.checkpoints.commit_page(
+                source,
+                resource,
+                scope_key,
+                "stale-cursor",
+                False,
+                self.counts,
+                False,
+                token,
+            )
+        self.assertEqual(record.cursor, False)
+        self.assertTrue(
+            self.checkpoints.commit_page(
+                source,
+                resource,
+                scope_key,
+                "fresh-cursor",
+                False,
+                self.counts,
+                False,
+                replacement,
+            )["cursor"]
+            == "fresh-cursor"
+        )
+        self.assertFalse(self.checkpoints.release_scope_lease(source, resource, scope_key, token))
+        self.assertTrue(self.checkpoints.release_scope_lease(source, resource, scope_key, replacement))
+
+    def test_scope_lease_rejects_invalid_bounds_and_tokens(self):
+        with self.assertRaises(ValidationError):
+            self.checkpoints.acquire_scope_lease(*self.scope, 29)
+        with self.assertRaises(ValidationError):
+            self.checkpoints.renew_scope_lease(*self.scope, "short", 60)

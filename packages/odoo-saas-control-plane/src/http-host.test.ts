@@ -19,6 +19,22 @@ afterEach(async () => {
 });
 
 describe("createOdooSaasControlPlaneHttpServer", () => {
+  it("exposes only a non-sensitive liveness result at healthz", async () => {
+    const { server } = createOdooSaasControlPlaneHttpServer({
+      controlPlane: {} as OdooSaasControlPlane,
+      signalQueue: new InMemoryWebhookSignalQueue(),
+      studioWebhookSecret: "studio-secret-42",
+      connectAuthenticator: { authenticate: () => Promise.resolve({ subject: "oidc-user" }) }
+    });
+    servers.push(server);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/healthz`);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ status: "ok" });
+  });
+
   it("accepts only the bounded secret Studio signal and queues it without processing Odoo data", async () => {
     const queue = new InMemoryWebhookSignalQueue();
     const { server } = createOdooSaasControlPlaneHttpServer({

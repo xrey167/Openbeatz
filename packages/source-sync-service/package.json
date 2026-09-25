@@ -1,0 +1,45 @@
+{
+  "name": "@openbeatz/source-sync-service",
+  "version": "0.1.0",
+  "description": "Bounded, resumable read-only provider sync runners for Odoo.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-source-sync": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "daemon": "node dist/cli.cjs daemon",
+    "doctor": "node dist/cli.cjs doctor",
+    "sync:once": "node dist/cli.cjs sync --once",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/get-client": "workspace:^",
+    "@openbeatz/get-to-odoo": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/marketing-ingestion": "workspace:^",
+    "@openbeatz/odoo-client": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^",
+    "@openbeatz/ticketpay-to-odoo": "workspace:^",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

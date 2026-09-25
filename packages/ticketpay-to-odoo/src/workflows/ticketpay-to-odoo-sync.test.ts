@@ -14,6 +14,7 @@ const order: TicketpayOrder = {
   updated_iso: "2026-09-23T12:01:00.000Z",
   event_id: "event-2026",
   status: "paid",
+  paid: true,
   email: "buyer@example.test",
   sso_user_id: "customer-42"
 };
@@ -30,6 +31,7 @@ const event: TicketpayEvent = {
 
 const product: TicketpayProduct = {
   id: "product-42",
+  event_id: "event-2026",
   name_de: "Weekend Ticket",
   amount_cents: 12900,
   updated_iso: "2026-06-01T12:00:00.000Z"
@@ -88,6 +90,8 @@ describe("TicketPAY marketing ingestion workflow", () => {
         data: {
           engagementType: "purchase",
           orderExternalId: "order-42",
+          name: "TicketPAY order order-42",
+          paid: true,
           partnerIdentity: {
             source: "ticketpay",
             entityType: "contact",
@@ -122,6 +126,46 @@ describe("TicketPAY marketing ingestion workflow", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ entityType: "order", externalId: "order-42" });
     expect(events[0]?.data).not.toHaveProperty("partnerIdentity");
+  });
+
+  it("does not project an explicitly unpaid order as a purchase or create its contact", async () => {
+    const events: NormalizedMarketingEvent[] = [];
+    const workflow = new TicketPayToOdooSync({
+      marketingIngestion: {
+        ingest: (event) => {
+          events.push(event);
+          return Promise.resolve(accepted);
+        }
+      },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(
+      workflow.syncOrder({ ...order, paid: false }, "ticketpay-unpaid")
+    ).resolves.toEqual({
+      created: 0,
+      updated: 0,
+      skipped: 1
+    });
+    expect(events).toEqual([]);
+  });
+
+  it("fails closed before writing when TicketPAY omits the documented paid flag", async () => {
+    const events: NormalizedMarketingEvent[] = [];
+    const workflow = new TicketPayToOdooSync({
+      marketingIngestion: {
+        ingest: (event) => {
+          events.push(event);
+          return Promise.resolve(accepted);
+        }
+      },
+      audit: { record: () => Promise.resolve() }
+    });
+
+    await expect(
+      workflow.syncOrder({ ...order, paid: undefined }, "ticketpay-missing-paid")
+    ).rejects.toThrow("TicketPAY order requires the documented paid flag");
+    expect(events).toEqual([]);
   });
 
   it("projects a dated TicketPAY event definition before orders reference it", async () => {
@@ -179,7 +223,12 @@ describe("TicketPAY marketing ingestion workflow", () => {
         externalId: "product-42",
         data: {
           name: "Weekend Ticket",
-          listedAmountCents: 12900
+          listedAmountCents: 12900,
+          eventIdentity: {
+            source: "ticketpay",
+            entityType: "event",
+            externalId: "event-2026"
+          }
         }
       })
     ]);

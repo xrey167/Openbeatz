@@ -105,6 +105,158 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
         self.assertEqual(partner.vat, "DE123456789")
         self.assertEqual(partner.country_id.code, "DE")
 
+    def test_source_event_and_product_are_staged_and_linked_without_creating_accounting_records(self):
+        event = {
+            "source": "get",
+            "entityType": "event",
+            "externalId": "get-project-26",
+            "occurredAt": "2026-09-23T12:00:00+00:00",
+            "correlationId": "get-project-26",
+            "versionOrHash": "get-project-26-v1",
+            "data": {
+                "name": "OpenBeatz Festival 2026",
+                "startsAt": "2026-07-24T12:00:00+02:00",
+                "endsAt": "2026-07-26T23:59:00+02:00",
+            },
+        }
+        product = {
+            "source": "get",
+            "entityType": "product",
+            "externalId": "get-product-42",
+            "occurredAt": "2026-09-23T12:01:00+00:00",
+            "correlationId": "get-product-42",
+            "versionOrHash": "get-product-42-v1",
+            "data": {
+                "name": "GET wood chips",
+                "productType": "material",
+                "barcode": "4012345678901",
+                "eventIdentity": {
+                    "source": "get",
+                    "entityType": "event",
+                    "externalId": "get-project-26",
+                },
+            },
+        }
+        updated_product = {
+            **product,
+            "occurredAt": "2026-09-24T12:01:00+00:00",
+            "correlationId": "get-product-42-v2",
+            "versionOrHash": "get-product-42-v2",
+            "data": {**product["data"], "name": "GET wood chips (updated)"},
+        }
+
+        created_product = self.ingestion.ingest(product)
+        created_event = self.ingestion.ingest(event)
+        updated = self.ingestion.ingest(updated_product)
+        stale_replay = self.ingestion.ingest(product)
+        source_records = self.env["openbeatz.marketing.source.record"]
+        event_record = source_records.browse(created_event["targetId"])
+        product_record = source_records.browse(created_product["targetId"])
+
+        self.assertEqual(created_event["outcome"], "accepted")
+        self.assertEqual(created_product["outcome"], "accepted")
+        self.assertEqual(updated["outcome"], "updated")
+        self.assertEqual(stale_replay["outcome"], "idempotentReplay")
+        self.assertEqual(event_record.entity_type, "event")
+        self.assertEqual(product_record.name, "GET wood chips (updated)")
+        self.assertEqual(product_record.product_type, "material")
+        self.assertEqual(product_record.event_external_id, "get-project-26")
+        self.assertEqual(product_record.event_record_id, event_record)
+        self.assertEqual(created_product["targetModel"], "openbeatz.marketing.source.record")
+        with self.assertRaises(UserError):
+            product_record.write({"name": "Manual overwrite"})
+
+    def test_ticketpay_paid_order_stages_stable_customer_and_event_relations(self):
+        self.ingestion.ingest(self.event)
+        event_response = self.ingestion.ingest(
+            {
+                "source": "ticketpay",
+                "entityType": "event",
+                "externalId": "ticketpay-event-26",
+                "occurredAt": "2026-09-23T12:00:00+00:00",
+                "correlationId": "ticketpay-event-26",
+                "versionOrHash": "ticketpay-event-26-v1",
+                "data": {
+                    "name": "OpenBeatz Festival 2026",
+                    "startsAt": "2026-07-24T12:00:00+02:00",
+                    "endsAt": "2026-07-26T23:59:00+02:00",
+                },
+            }
+        )
+        order = {
+            "source": "ticketpay",
+            "entityType": "order",
+            "externalId": "ticketpay-order-42",
+            "occurredAt": "2026-09-23T12:05:00+00:00",
+            "correlationId": "ticketpay-order-42",
+            "versionOrHash": "ticketpay-order-42-v1",
+            "data": {
+                "name": "TicketPAY order ticketpay-order-42",
+                "engagementType": "purchase",
+                "paid": True,
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "customer-42",
+                },
+                "eventIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "event",
+                    "externalId": "ticketpay-event-26",
+                },
+            },
+        }
+
+        response = self.ingestion.ingest(order)
+        source_record = self.env["openbeatz.marketing.source.record"].browse(response["targetId"])
+        ticketpay_contact = self.env["openbeatz.marketing.external.identity"].resolve(
+            "ticketpay", "contact", "customer-42"
+        )
+        ticketpay_event = self.env["openbeatz.marketing.source.record"].browse(
+            event_response["targetId"]
+        )
+
+        self.assertEqual(response["outcome"], "accepted")
+        self.assertTrue(source_record.paid)
+        self.assertEqual(source_record.partner_id.id, ticketpay_contact.target_res_id)
+        self.assertEqual(source_record.event_record_id, ticketpay_event)
+        self.assertEqual(response["targetModel"], "openbeatz.marketing.source.record")
+
+    def test_source_ingestion_rejects_unpaid_order_and_invalid_event_dates(self):
+        order = {
+            "source": "ticketpay",
+            "entityType": "order",
+            "externalId": "unpaid-order-42",
+            "occurredAt": "2026-09-23T12:05:00+00:00",
+            "correlationId": "unpaid-order-42",
+            "versionOrHash": "unpaid-order-42-v1",
+            "data": {"name": "Unpaid order", "engagementType": "purchase", "paid": False},
+        }
+        event = {
+            "source": "get",
+            "entityType": "event",
+            "externalId": "invalid-event-42",
+            "occurredAt": "2026-09-23T12:00:00+00:00",
+            "correlationId": "invalid-event-42",
+            "versionOrHash": "invalid-event-42-v1",
+            "data": {
+                "name": "Invalid event",
+                "startsAt": "2026-07-26T12:00:00+00:00",
+                "endsAt": "2026-07-24T12:00:00+00:00",
+            },
+        }
+
+        unpaid = self.ingestion.ingest(order)
+        invalid_event = self.ingestion.ingest(event)
+
+        self.assertEqual(unpaid["outcome"], "rejected")
+        self.assertEqual(invalid_event["outcome"], "rejected")
+        self.assertFalse(
+            self.env["openbeatz.marketing.external.identity"].resolve(
+                "ticketpay", "order", "unpaid-order-42"
+            )
+        )
+
     def test_newer_organization_version_updates_the_same_partner_and_older_version_is_ignored(self):
         first = {
             "source": "get",

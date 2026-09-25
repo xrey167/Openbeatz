@@ -6,3 +6,4 @@ from . import ingestion
 from . import res_partner
 from . import sync_run
 from . import sync_checkpoint
+from . import source_record
