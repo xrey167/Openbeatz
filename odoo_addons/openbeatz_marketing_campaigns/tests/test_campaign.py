@@ -2,7 +2,12 @@ import importlib.util
 from pathlib import Path
 
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
+
+from odoo.addons.openbeatz_marketing_core.test_support import user_group_field
 
 
 class TestOpenBeatzMarketingCampaign(SavepointCase):
@@ -191,6 +196,10 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         campaign.action_prepare_audience()
         campaign.action_request_approval()
         campaign.action_approve()
+        self.assertEqual(
+            self.env["res.partner"].search(mailing._get_recipients_domain()),
+            self.partner,
+        )
         self.assertEqual(mailing._get_remaining_recipients(), [self.partner.id])
 
         self.env["openbeatz.marketing.consent.ledger"].create(
@@ -214,12 +223,24 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         with self.assertRaises(AccessError):
             mailing._action_send_mail([self.partner.id])
         campaign.invalidate_recordset(["recipient_ids"])
-        recipient = campaign.recipient_ids
+        recipient = campaign.recipient_ids.filtered(lambda candidate: candidate.partner_id == self.partner)
         self.assertEqual(recipient.snapshot_status, "eligible")
         self.assertEqual(recipient.status, "eligible")
         self.assertEqual(recipient.current_delivery_status, "blocked")
         self.assertEqual(recipient.current_delivery_reason, "consent:revoked")
         self.assertTrue(recipient.last_eligibility_event_id)
+
+    def test_unlinked_mailing_is_not_intercepted_without_an_odoo_mailing_policy(self):
+        mailing = self.env["mailing.mailing"].create(
+            {
+                "subject": "Native Odoo mailing",
+                "body_html": "<p>Native Odoo mailing</p>",
+                "email_from": "marketing@example.test",
+                "mailing_model_id": self.env["ir.model"]._get_id("res.partner"),
+            }
+        )
+
+        self.assertFalse(mailing._openbeatz_campaign())
 
     def test_material_change_invalidates_approval_and_audience_revision(self):
         campaign = self.env["openbeatz.marketing.campaign"].create(
@@ -341,7 +362,7 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         manager_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_manager")
         user_group = self.env.ref("base.group_user")
         manager = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Campaign Manager", "login": "campaign-manager@example.test", "groups_id": [(6, 0, [user_group.id, manager_group.id])]},
+            {"name": "Campaign Manager", "login": "campaign-manager@example.test", user_group_field(self.env): [(6, 0, [user_group.id, manager_group.id])]},
         )
         with self.assertRaises(AccessError):
             campaign.with_user(manager).write({"state": "approved", "approved_revision": 1})
@@ -365,7 +386,7 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         manager_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_manager")
         user_group = self.env.ref("base.group_user")
         manager = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Approval Manager", "login": "approval-manager@example.test", "groups_id": [(6, 0, [user_group.id, manager_group.id])]},
+            {"name": "Approval Manager", "login": "approval-manager@example.test", user_group_field(self.env): [(6, 0, [user_group.id, manager_group.id])]},
         )
         campaign.action_prepare_audience()
         campaign.action_request_approval()
@@ -395,7 +416,7 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         integrator_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
         user_group = self.env.ref("base.group_user")
         integrator = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Outbox Integrator", "login": "outbox-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+            {"name": "Outbox Integrator", "login": "outbox-integrator@example.test", user_group_field(self.env): [(6, 0, [user_group.id, integrator_group.id])]},
         )
         with self.assertRaises(AccessError):
             outbox.with_user(integrator).write({"state": "dispatched"})
@@ -425,10 +446,10 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         integrator_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
         user_group = self.env.ref("base.group_user")
         claiming_integrator = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Claiming Integrator", "login": "claiming-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+            {"name": "Claiming Integrator", "login": "claiming-integrator@example.test", user_group_field(self.env): [(6, 0, [user_group.id, integrator_group.id])]},
         )
         foreign_integrator = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Foreign Integrator", "login": "foreign-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+            {"name": "Foreign Integrator", "login": "foreign-integrator@example.test", user_group_field(self.env): [(6, 0, [user_group.id, integrator_group.id])]},
         )
         claim = outbox.with_user(claiming_integrator).claim_delivery(outbox.id, "worker-a")
 
@@ -467,10 +488,10 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         operations_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_operations")
         user_group = self.env.ref("base.group_user")
         integrator = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Retry Integrator", "login": "retry-integrator@example.test", "groups_id": [(6, 0, [user_group.id, integrator_group.id])]},
+            {"name": "Retry Integrator", "login": "retry-integrator@example.test", user_group_field(self.env): [(6, 0, [user_group.id, integrator_group.id])]},
         )
         operations = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Marketing Operations", "login": "operations@example.test", "groups_id": [(6, 0, [user_group.id, operations_group.id])]},
+            {"name": "Marketing Operations", "login": "operations@example.test", user_group_field(self.env): [(6, 0, [user_group.id, operations_group.id])]},
         )
         claim = outbox.with_user(integrator).claim_delivery(outbox.id, "worker-retry")
         outbox.with_user(integrator).report_delivery_result(
@@ -509,6 +530,7 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         migration = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migration)
 
+        self.env.flush_all()
         migration.migrate(self.env.cr, "19.0.1.3.0")
         campaign.invalidate_recordset(["state", "approved_revision"])
         trigger.invalidate_recordset(["state", "state_reason"])

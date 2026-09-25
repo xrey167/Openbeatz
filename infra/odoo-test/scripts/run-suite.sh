@@ -13,6 +13,7 @@ readonly DB_HOST="${DB_HOST:-postgres}"
 readonly DB_PORT="${DB_PORT:-5432}"
 readonly DB_USER="${DB_USER:-odoo}"
 readonly DB_PASSWORD="${DB_PASSWORD:?DB_PASSWORD is required}"
+readonly ODOO_TEST_TAGS="${ODOO_TEST_TAGS:-}"
 
 addon_path="/usr/lib/python3/dist-packages/odoo/addons"
 if [[ -n "${ODOO_ENTERPRISE_ADDONS_PATH:-}" ]]; then
@@ -26,8 +27,18 @@ odoo_args=(
   --db_port "${DB_PORT}"
   --db_user "${DB_USER}"
   --db_password "${DB_PASSWORD}"
-  --without-demo all
+  # Odoo 19 treats this as a boolean; using the explicit spelling remains
+  # valid on older supported releases and avoids a coercion warning.
+  --without-demo=True
+  # The test runner never serves public HTTP traffic.  Be explicit ahead of
+  # Odoo 20 changing the default interface from all addresses to localhost.
+  --http-interface 127.0.0.1
 )
+
+test_args=(--test-enable)
+if [[ -n "${ODOO_TEST_TAGS}" ]]; then
+  test_args+=(--test-tags "${ODOO_TEST_TAGS}")
+fi
 
 wait_for_postgres() {
   for attempt in $(seq 1 30); do
@@ -54,7 +65,7 @@ PY
 }
 
 run_fresh() {
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -i "${ADDON_NAMES}" --test-enable --stop-after-init --log-level=test
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -i "${ADDON_NAMES}" "${test_args[@]}" --stop-after-init --log-level=test
 }
 
 run_upgrade() {
@@ -93,7 +104,7 @@ run_upgrade() {
   fi
 
   "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${legacy_addons}" --stop-after-init
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${current_upgrade_addons}" -i "${current_install_addons}" --test-enable --stop-after-init --log-level=test
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${current_upgrade_addons}" -i "${current_install_addons}" "${test_args[@]}" --stop-after-init --log-level=test
 }
 
 wait_for_postgres

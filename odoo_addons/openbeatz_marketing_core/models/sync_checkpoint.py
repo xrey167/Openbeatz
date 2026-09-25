@@ -7,6 +7,11 @@ from datetime import timedelta, timezone
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
+
+SOURCE_SYNC_CONTRACT_VERSION = 1
+
 
 class OpenBeatzMarketingSyncCheckpoint(models.Model):
     _name = "openbeatz.marketing.sync.checkpoint"
@@ -43,18 +48,45 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
     skipped_count = fields.Integer(required=True, default=0)
     failed_count = fields.Integer(required=True, default=0)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_marketing_sync_checkpoint_scope_unique = named_constraint(
             "openbeatz_marketing_sync_checkpoint_scope_unique",
-            "unique(source, resource, scope_key)",
+            "UNIQUE(source, resource, scope_key)",
             "A source sync scope may only have one checkpoint.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_marketing_sync_checkpoint_scope_unique",
+                "unique(source, resource, scope_key)",
+                "A source sync scope may only have one checkpoint.",
+            )
+        ]
 
     @api.model
     def _assert_integrator(self):
-        if not self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_integrator"):
+        if not (
+            self.env.is_superuser()
+            or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
+        ):
             raise AccessError(_("Only the marketing integrator may manage source sync checkpoints."))
+
+    @api.model
+    def _translated(self, message):
+        """Translate without relying on Odoo 19's stack-frame inference.
+
+        The global translation alias can inspect a ``unittest`` frame while an
+        expected validation error is asserted, which no longer has an ORM
+        cursor in Odoo 19.  Prefer the environment-bound translator there,
+        retaining the global alias on older Odoo versions.
+        """
+        translator = getattr(self.env, "_", None)
+        return translator(message) if translator else _(message)
+
+    @api.model
+    def get_source_sync_capabilities(self):
+        self._assert_integrator()
+        return {"contractVersion": SOURCE_SYNC_CONTRACT_VERSION}
 
     @api.model
     def _validated_scope(self, source, resource, scope_key):
@@ -222,7 +254,7 @@ class OpenBeatzMarketingSyncCheckpoint(models.Model):
             or not record.lease_expires_at
             or record.lease_expires_at <= fields.Datetime.now()
         ):
-            raise ValidationError(_("Sync lease expired or is no longer owned by this worker."))
+            raise ValidationError(self._translated("Sync lease expired or is no longer owned by this worker."))
         partial = values["failed_count"] > 0
         values.update(
             {

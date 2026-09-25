@@ -16,19 +16,41 @@ const provider = {
   health: "healthy" as const
 };
 
+const parseBody = (body: BodyInit | null | undefined): unknown => {
+  if (typeof body !== "string") throw new Error("MCP request body was not serialized");
+  return JSON.parse(body) as unknown;
+};
+
 describe("McpCampaignAgent", () => {
-  it("uses only the fixed tool and a correlated structured response", async () => {
-    let call: { url: string; init: RequestInit } | undefined;
+  it("performs a token-isolated MCP handshake before it calls only the fixed tool", async () => {
+    const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
     const agent = new McpCampaignAgent({
       endpoint: "https://agent.example.test/mcp",
       allowedHosts: ["agent.example.test"],
       fetch: (url, init) => {
-        call = { url: String(url), init };
+        calls.push({ url: String(url), init });
+        const request = parseBody(init?.body) as { readonly id?: string; readonly method: string };
+        if (request.method === "initialize")
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: request.id,
+                result: { protocolVersion: "2025-06-18", capabilities: {} }
+              }),
+              {
+                status: 200,
+                headers: { "content-type": "application/json", "mcp-session-id": "session-1" }
+              }
+            )
+          );
+        if (request.method === "notifications/initialized")
+          return Promise.resolve(new Response(null, { status: 202 }));
         return Promise.resolve(
           new Response(
             JSON.stringify({
               jsonrpc: "2.0",
-              id: "corr-1",
+              id: request.id,
               result: {
                 structuredContent: {
                   text: "Review the draft",
@@ -55,9 +77,23 @@ describe("McpCampaignAgent", () => {
         context: { audienceCount: 42 }
       })
     ).resolves.toMatchObject({ text: "Review the draft", suggestedActions: [{ title: "Review" }] });
-    expect(call?.url).toBe("https://agent.example.test/mcp");
-    expect(call?.init.headers).toMatchObject({ authorization: "Bearer provider-oauth-token" });
-    const requestBody = call?.init.body;
+    expect(calls).toHaveLength(3);
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://agent.example.test/mcp",
+      "https://agent.example.test/mcp",
+      "https://agent.example.test/mcp"
+    ]);
+    expect(calls[0]?.init.headers).toMatchObject({ authorization: "Bearer provider-oauth-token" });
+    expect(parseBody(calls[0]?.init.body)).toMatchObject({ method: "initialize" });
+    expect(parseBody(calls[1]?.init.body)).toMatchObject({
+      method: "notifications/initialized"
+    });
+    expect(calls[2]?.init.headers).toMatchObject({
+      authorization: "Bearer provider-oauth-token",
+      "mcp-protocol-version": "2025-06-18",
+      "mcp-session-id": "session-1"
+    });
+    const requestBody = calls[2]?.init.body;
     if (typeof requestBody !== "string") throw new Error("MCP request body was not serialized");
     expect(JSON.parse(requestBody)).toMatchObject({
       method: "tools/call",

@@ -4,6 +4,8 @@ import json
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzMarketingInventoryItem(models.Model):
     _name = "openbeatz.marketing.inventory.item"
@@ -94,16 +96,23 @@ class OpenBeatzMarketingInventoryItem(models.Model):
         "openbeatz.marketing.inventory.transition", "item_id", string="Decision audit"
     )
     transition_count = fields.Integer(compute="_compute_transition_count")
-    decision_ready = fields.Boolean(compute="_compute_readiness", search="_search_decision_ready")
-    cutover_blocker = fields.Boolean(compute="_compute_readiness", search="_search_cutover_blocker")
+    decision_ready = fields.Boolean(compute="_compute_readiness", store=True)
+    cutover_blocker = fields.Boolean(compute="_compute_readiness", store=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_marketing_inventory_source_key_unique = named_constraint(
             "openbeatz_marketing_inventory_source_key_unique",
-            "unique(source_system, inventory_key)",
+            "UNIQUE(source_system, inventory_key)",
             "An inventory checkpoint may only exist once for a source system.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_marketing_inventory_source_key_unique",
+                "unique(source_system, inventory_key)",
+                "An inventory checkpoint may only exist once for a source system.",
+            )
+        ]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -127,6 +136,10 @@ class OpenBeatzMarketingInventoryItem(models.Model):
                 or (item.status == "migrated" and "acceptance_evidence" in vals)
             )
         )
+        if affected and vals.get("classification") == "pending":
+            raise ValidationError(
+                _("A completed inventory decision cannot be changed back to pending; reopen it with evidence instead.")
+            )
         previous_status = {item.id: item.status for item in affected}
         if not affected:
             return super().write(vals)
@@ -239,6 +252,10 @@ class OpenBeatzMarketingInventoryItem(models.Model):
                 "configuration_hash": self._snapshot_hash(),
             }
         )
+        # The audit record is created with sudo to preserve immutable history.
+        # In Odoo 19 that uses a separate environment cache, so invalidate the
+        # caller's One2many cache before returning an action result.
+        self.invalidate_recordset(["transition_ids", "transition_count"])
 
     def _transition(self, target_status, action, extra_values=None):
         self.ensure_one()

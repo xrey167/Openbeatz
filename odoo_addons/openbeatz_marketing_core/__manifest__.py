@@ -1,7 +1,8 @@
 {
     "name": "OpenBeatz Marketing Core",
     "summary": "Canonical identity, consent, and ingestion controls for OpenBeatz marketing",
-    "version": "19.0.2.0.0",
+    "author": "OpenBeatz",
+    "version": "19.0.2.2.0",
     "category": "Marketing",
     "license": "LGPL-3",
     "depends": ["contacts", "mail"],

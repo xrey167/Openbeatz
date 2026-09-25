@@ -1,6 +1,7 @@
 {
     "name": "OpenBeatz Analytics",
     "summary": "Admin-only GET and TicketPAY analytics sidecar",
+    "author": "OpenBeatz",
     "version": "19.0.1.0.0",
     "category": "Marketing",
     "license": "LGPL-3",

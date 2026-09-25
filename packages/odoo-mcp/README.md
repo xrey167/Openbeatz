@@ -24,6 +24,26 @@ const partners = await mcp.callTool("search_records", {
 });
 ```
 
+## Demo-safe native MCP check
+
+For a live presentation, the probe does only the MCP handshake and `tools/list`. It never calls a
+tool, reads a record, or performs an Odoo mutation. It prints a redacted JSON report containing the
+endpoint origin, negotiated protocol, server identity, and tool names—not credentials, session IDs,
+descriptions, request bodies, or business data.
+
+Keep the MCP-only API key in the secret manager. The command expects `OPENBEATZ_ODOO_MCP_URL` and
+`OPENBEATZ_ODOO_MCP_TOKEN`; it temporarily also accepts the existing
+`OpenBeatz_AI_Bot_API_KEY_MCP` variable to make the current bot deployment compatible.
+
+```powershell
+$env:OPENBEATZ_ODOO_MCP_URL = "https://openbeatz.odoo.com"
+node --env-file=.env packages/odoo-mcp/dist/mcp-live-probe-cli.js
+```
+
+Build first with `pnpm --filter @openbeatz/odoo-mcp build`, or use
+`pnpm --filter @openbeatz/odoo-mcp live-probe` after placing the two standard variables in the
+process environment or secret manager.
+
 ## Expose an existing Odoo client as MCP tools
 
 Use the server adapter for stdio-only clients or when OpenBeatz owns the Odoo credential. The policy is an extra allow-list, while Odoo ACLs still apply to every request.

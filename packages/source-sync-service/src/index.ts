@@ -11,17 +11,6 @@ export {
   type SourceSyncRunResult
 } from "./service.js";
 export {
-  syncGetProjectsOnce,
-  type GetProjectMapper,
-  type GetProjectPageReader,
-  type GetProjectSyncOptions,
-  type GetProjectSyncResult
-} from "./get-project-sync.js";
-export {
-  createGetProjectSyncAdapters,
-  type GetProjectSyncAdapters
-} from "./get-project-adapter.js";
-export {
   syncTicketpayExportOnce,
   type TicketpayExportMapper,
   type TicketpayExportPageReader,
@@ -35,3 +24,7 @@ export {
   type TicketpayExportAdapters
 } from "./ticketpay-export-adapters.js";
 export { OdooMarketingJson2Gateway } from "./odoo-marketing-json2-gateway.js";
+export {
+  OdooMarketingVersionedGateway,
+  type OdooMarketingVersionedGatewayOptions
+} from "./odoo-marketing-versioned-gateway.js";

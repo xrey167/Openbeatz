@@ -12,6 +12,8 @@ from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 _LOGGER = logging.getLogger(__name__)
 _TRUSTED_AGGREGATE_CONTEXT_KEY = "_openbeatz_analytics_trusted_aggregate"
@@ -62,13 +64,20 @@ class OpenBeatzAnalyticsMetric(models.Model):
     source_refreshed_at = fields.Datetime(required=True, index=True)
     source_watermark = fields.Char(index=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_analytics_metric_unique = named_constraint(
             "openbeatz_analytics_metric_unique",
-            "unique(source, scope_entity_type, scope_external_id, metric_day, metric_key)",
+            "UNIQUE(source, scope_entity_type, scope_external_id, metric_day, metric_key)",
             "A source metric may be stored only once per scope, day and metric.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_analytics_metric_unique",
+                "unique(source, scope_entity_type, scope_external_id, metric_day, metric_key)",
+                "A source metric may be stored only once per scope, day and metric.",
+            )
+        ]
 
 
 class OpenBeatzAnalyticsReport(models.Model):

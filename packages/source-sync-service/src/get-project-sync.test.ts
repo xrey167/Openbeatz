@@ -12,7 +12,7 @@ import { syncGetProjectsOnce } from "./get-project-sync.js";
 const project = (id: string): GetProject => ({
   id,
   updateDate: "2026-09-24T10:00:00.000Z",
-  beginDate: "2026-09-25T10:00:00.000Z",
+  beginDate: "2026-09-20T10:00:00.000Z",
   endDate: "2026-09-26T10:00:00.000Z",
   name: `Project ${id}`
 });
@@ -21,21 +21,30 @@ const emptyCounts = { processed: 0, created: 0, updated: 0, skipped: 0, failed: 
 const checkpoint = (cursor?: string): MarketingSyncCheckpoint => ({
   source: "get",
   resource: "projects",
-  scopeKey: "allowlist-abc",
+  scopeKey: "catalog-current-v1",
   status: cursor ? "running" : "idle",
   ...(cursor ? { cursor } : {}),
   counts: emptyCounts
 });
 
 describe("GET project sync runner", () => {
-  it("maps allowlisted projects and advances only after a whole page is processed", async () => {
+  it("scans every catalog page but maps only current and upcoming projects", async () => {
     const events: string[] = [];
     const pages = [
       {
-        items: [project("allowed-1"), project("not-allowed")],
+        items: [
+          project("active-1"),
+          { ...project("expired"), endDate: "2026-09-24T11:59:59.000Z" },
+          { ...project("missing-dates"), beginDate: null, endDate: null },
+          {
+            ...project("invalid-window"),
+            beginDate: "2026-09-27T10:00:00.000Z",
+            endDate: "2026-09-26T10:00:00.000Z"
+          }
+        ],
         nextCursor: "page-2" as Cursor
       },
-      { items: [project("allowed-2")] }
+      { items: [{ ...project("upcoming"), beginDate: "2026-09-26T00:00:00.000Z" }] }
     ];
     const checkpoints: MarketingSyncCheckpoint[] = [];
     const syncResult = await syncGetProjectsOnce({
@@ -62,13 +71,13 @@ describe("GET project sync runner", () => {
         renew: () => Promise.resolve(true),
         release: () => Promise.resolve(true)
       },
-      allowedProjectIds: ["allowed-1", "allowed-2"],
       pageSize: 20,
-      maxPagesPerRun: 5
+      maxPagesPerRun: 5,
+      asOf: new Date("2026-09-25T12:00:00.000Z")
     });
 
-    expect(syncResult).toMatchObject({ status: "complete", processed: 2, created: 2 });
-    expect(events).toEqual(["map:allowed-1", "commit:page-2", "map:allowed-2", "commit:complete"]);
+    expect(syncResult).toMatchObject({ status: "complete", processed: 5, created: 2, skipped: 3 });
+    expect(events).toEqual(["map:active-1", "commit:page-2", "map:upcoming", "commit:complete"]);
     expect(checkpoints).toHaveLength(2);
   });
 
@@ -106,7 +115,6 @@ describe("GET project sync runner", () => {
           renew: () => Promise.resolve(true),
           release: () => Promise.resolve(true)
         },
-        allowedProjectIds: ["allowed-1"],
         pageSize: 20,
         maxPagesPerRun: 5
       })
@@ -140,7 +148,6 @@ describe("GET project sync runner", () => {
       mapper: { syncProject: () => Promise.resolve({ created: 0, updated: 0, skipped: 0 }) },
       checkpoint: unusedCheckpoint,
       lease,
-      allowedProjectIds: ["allowed-1"],
       pageSize: 20,
       maxPagesPerRun: 5
     });
@@ -176,7 +183,6 @@ describe("GET project sync runner", () => {
           },
           release: () => Promise.resolve(true)
         },
-        allowedProjectIds: ["allowed-1"],
         pageSize: 20,
         maxPagesPerRun: 5
       })
@@ -207,7 +213,6 @@ describe("GET project sync runner", () => {
           renew: () => Promise.resolve(true),
           release: () => Promise.resolve(true)
         },
-        allowedProjectIds: ["allowed-1"],
         pageSize: 20,
         maxPagesPerRun: 5
       })

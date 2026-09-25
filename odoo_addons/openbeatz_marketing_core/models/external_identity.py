@@ -1,6 +1,8 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzExternalIdentity(models.Model):
     _name = "openbeatz.marketing.external.identity"
@@ -18,13 +20,20 @@ class OpenBeatzExternalIdentity(models.Model):
     last_seen_at = fields.Datetime(required=True, default=fields.Datetime.now, readonly=True)
     active = fields.Boolean(default=True, required=True, index=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_external_identity_unique = named_constraint(
             "openbeatz_external_identity_unique",
-            "unique(source, entity_type, external_id)",
+            "UNIQUE(source, entity_type, external_id)",
             "An external identity may only be bound once.",
-        ),
-    ]
+        )
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_external_identity_unique",
+                "unique(source, entity_type, external_id)",
+                "An external identity may only be bound once.",
+            ),
+        ]
 
     @api.constrains("target_model", "target_res_id", "active")
     def _check_active_target(self):

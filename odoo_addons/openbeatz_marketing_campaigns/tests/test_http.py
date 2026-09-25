@@ -18,4 +18,12 @@ class TestOpenBeatzMarketingCampaignHttp(HttpCase):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        self.assertEqual(response.status_code, 401)
+        if response.status_code == 401:
+            return
+
+        # Odoo 19 JSON-RPC serializes a controller Unauthorized exception as
+        # a structured RPC error with transport status 200. The route must
+        # still fail closed and never execute the delivery claim.
+        payload = response.json()
+        self.assertIn("error", payload)
+        self.assertIn("Unauthorized", json.dumps(payload["error"]))

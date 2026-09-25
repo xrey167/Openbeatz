@@ -1,6 +1,8 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzDedupeReview(models.Model):
     _name = "openbeatz.marketing.dedupe.review"
@@ -31,13 +33,20 @@ class OpenBeatzDedupeReview(models.Model):
     resolved_by = fields.Many2one("res.users")
     resolved_at = fields.Datetime()
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_pending_review_unique = named_constraint(
             "openbeatz_pending_review_unique",
-            "unique(run_id, reason)",
+            "UNIQUE(run_id, reason)",
             "A run can only have one review per reason.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_pending_review_unique",
+                "unique(run_id, reason)",
+                "A run can only have one review per reason.",
+            )
+        ]
 
     @api.model
     def find_pending(self, source, entity_type, external_id, reason):

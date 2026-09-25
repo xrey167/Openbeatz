@@ -64,7 +64,7 @@ const createDependencies = () => {
   const agent: CampaignAgent = {
     respond: (input) =>
       Promise.resolve({
-        text: `Proposal for ${String(input.context.name)}`,
+        text: `Proposal for ${String(input.context.state)}`,
         evidence: [{ title: "Campaign brief", url: "https://evidence.example.test/brief" }],
         suggestedActions: []
       })
@@ -103,15 +103,13 @@ const createDependencies = () => {
             }
           ] as T);
         if (request.model === "mailing.mailing" && request.method === "read")
-          return Promise.resolve([
-            { name: "Open Beatz launch", state: "draft", total: 450, recipients: [1, 2, 3] }
-          ] as T);
+          return Promise.resolve([{ state: "draft", total: 450, recipients: [1, 2, 3] }] as T);
         if (request.model === "x_openbeatz_ai_request" && request.method === "write")
           return Promise.resolve(true as T);
         throw new Error("Unexpected Odoo operation");
       }
     },
-    policy: createStudioPolicy({ campaignFields: ["name", "state", "total"] }),
+    policy: createStudioPolicy({ campaignFields: ["state", "total"] }),
     identities,
     connections: connectionMetadataStore(connectionStore),
     tokenSecrets: connectionSecretStore(connectionStore),
@@ -173,22 +171,30 @@ describe("OAuthConnectionService", () => {
 });
 
 describe("OdooSaasControlPlane", () => {
-  it("rejects sensitive campaign fields even when an administrator lists them in policy", () => {
-    expect(() => createStudioPolicy({ campaignFields: ["name", "recipient_ids"] })).toThrow(
+  it("rejects sensitive or unapproved campaign fields even when an administrator lists them in policy", () => {
+    expect(() => createStudioPolicy({ campaignFields: ["state", "recipient_ids"] })).toThrow(
       "prohibits non-aggregate"
     );
-    expect(() => createStudioPolicy({ campaignFields: ["name", "recipient_count"] })).not.toThrow();
-    expect(() => createStudioPolicy({ campaignFields: ["name", "owner_id"] })).toThrow(
+    expect(() => createStudioPolicy({ campaignFields: ["state", "recipient_count"] })).toThrow(
+      "does not allow campaign field"
+    );
+    expect(() => createStudioPolicy({ campaignFields: ["state", "owner_id"] })).toThrow(
       "prohibits non-aggregate"
+    );
+    expect(() => createStudioPolicy({ campaignFields: ["state", "subject"] })).toThrow(
+      "prohibits non-aggregate"
+    );
+    expect(() => createStudioPolicy({ campaignFields: ["name"] })).toThrow(
+      "does not allow campaign field"
     );
   });
 
   it("fails closed when an allowed field returns nested Odoo data", async () => {
     const gateway = new OdooSaasCampaignGateway(
       {
-        execute: <T>() => Promise.resolve([{ name: [9, "A relation"] }] as T)
+        execute: <T>() => Promise.resolve([{ state: [9, "A relation"] }] as T)
       },
-      createStudioPolicy({ campaignFields: ["name"] })
+      createStudioPolicy({ campaignFields: ["state"] })
     );
     await expect(gateway.loadCampaignContext(42)).rejects.toThrow("not an aggregate scalar");
   });
@@ -225,7 +231,7 @@ describe("OdooSaasControlPlane", () => {
         expect.objectContaining({
           model: "mailing.mailing",
           method: "read",
-          kwargs: { ids: [42], fields: ["name", "state", "total"] }
+          kwargs: { ids: [42], fields: ["state", "total"] }
         }),
         expect.objectContaining({ model: "x_openbeatz_ai_request", method: "write" })
       ])

@@ -1,4 +1,7 @@
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
 from odoo.exceptions import ValidationError
 
 
@@ -85,6 +88,21 @@ class TestOpenBeatzMarketingForm(SavepointCase):
                 ).id,
                 "channel": "email", "purpose": "newsletter",
                 "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "tracked-form-2026",
+            }
+        )
+        audience_submission = self.env["openbeatz.marketing.form.submission"].capture(
+            self.form.id,
+            {"name": "Tracked audience", "email": "tracked-audience@example.test", "consent": "on"},
+            "web:tracked-audience",
+        )
+        self.env["openbeatz.marketing.event.engagement"].create(
+            {
+                "source": "test",
+                "external_id": "tracked-form-audience",
+                "engagement_type": "purchase",
+                "partner_id": audience_submission.partner_id.id,
+                "occurred_at": "2026-01-01 12:00:00",
+                "version_or_hash": "test-v1",
             }
         )
         campaign.action_prepare_audience()

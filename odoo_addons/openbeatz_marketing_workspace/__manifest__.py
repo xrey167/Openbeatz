@@ -1,6 +1,7 @@
 {
     "name": "OpenBeatz Marketing Workspace",
     "summary": "Marketing workbench and consent-aware customer 360 for OpenBeatz",
+    "author": "OpenBeatz",
     "version": "19.0.1.0.0",
     "category": "Marketing",
     "license": "LGPL-3",

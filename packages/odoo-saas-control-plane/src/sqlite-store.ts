@@ -182,7 +182,7 @@ export class SqliteControlPlaneStore {
     enqueue: (signal) => this.enqueue(signal),
     lease: (limit, leaseMs) => this.lease(limit, leaseMs),
     acknowledge: (id) => this.acknowledge(id),
-    retry: (id) => this.retry(id)
+    retry: (id, retryAfterMs) => this.retry(id, retryAfterMs)
   };
   public readonly audit: AuditSink = { record: (event) => this.record(event) };
 
@@ -234,6 +234,7 @@ export class SqliteControlPlaneStore {
         status TEXT NOT NULL CHECK(status IN ('queued', 'leased')),
         attempts INTEGER NOT NULL DEFAULT 0,
         lease_until INTEGER,
+        available_at INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL
       ) STRICT;
       CREATE TABLE IF NOT EXISTS audit_event (
@@ -246,9 +247,21 @@ export class SqliteControlPlaneStore {
         subject_id TEXT NOT NULL,
         metadata_json TEXT NOT NULL
       ) STRICT;
-      CREATE INDEX IF NOT EXISTS webhook_queue_lease_idx ON webhook_queue(status, lease_until, id);
       CREATE INDEX IF NOT EXISTS audit_event_correlation_idx ON audit_event(correlation_id, id);
     `);
+    const queueColumns = this.database.prepare("PRAGMA table_info(webhook_queue)").all();
+    const hasAvailableAt = queueColumns.some(
+      (value) => stringColumn(asRow(value, "Webhook queue column"), "name") === "available_at"
+    );
+    // Existing single-node stores predate retry scheduling. Add the non-null column with a
+    // zero default so their queued work remains immediately eligible after an upgrade.
+    if (!hasAvailableAt)
+      this.database.exec(
+        "ALTER TABLE webhook_queue ADD COLUMN available_at INTEGER NOT NULL DEFAULT 0"
+      );
+    this.database.exec(
+      "CREATE INDEX IF NOT EXISTS webhook_queue_available_idx ON webhook_queue(status, available_at, id);"
+    );
   }
 
   public close(): void {
@@ -515,11 +528,11 @@ export class SqliteControlPlaneStore {
     const signal = webhookSignalSchema.parse(input);
     this.database
       .prepare(
-        `INSERT INTO webhook_queue (event_id, signal_json, status, attempts, created_at)
-         VALUES (?, ?, 'queued', 0, ?)
+        `INSERT INTO webhook_queue (event_id, signal_json, status, attempts, available_at, created_at)
+         VALUES (?, ?, 'queued', 0, ?, ?)
          ON CONFLICT(event_id) DO NOTHING`
       )
-      .run(signal.eventId, JSON.stringify(signal), this.now());
+      .run(signal.eventId, JSON.stringify(signal), this.now(), this.now());
   }
 
   public async lease(limit: number, leaseMs: number): Promise<readonly WebhookSignalWorkItem[]> {
@@ -538,9 +551,10 @@ export class SqliteControlPlaneStore {
         .run(now);
       const rows = this.database
         .prepare(
-          "SELECT id, signal_json, attempts FROM webhook_queue WHERE status = 'queued' ORDER BY id LIMIT ?"
+          `SELECT id, signal_json, attempts FROM webhook_queue
+           WHERE status = 'queued' AND available_at <= ? ORDER BY id LIMIT ?`
         )
-        .all(limit);
+        .all(now, limit);
       const items = rows.map((value) => {
         const row = asRow(value, "Webhook queue item");
         return {
@@ -571,11 +585,15 @@ export class SqliteControlPlaneStore {
     this.database.prepare("DELETE FROM webhook_queue WHERE id = ?").run(id);
   }
 
-  public async retry(id: number): Promise<void> {
+  public async retry(id: number, retryAfterMs = 1_000): Promise<void> {
     await Promise.resolve();
+    if (!Number.isInteger(retryAfterMs) || retryAfterMs < 250 || retryAfterMs > 5 * 60_000)
+      throw new ValidationError("Webhook queue retry delay must be between 250 and 300000 ms");
     this.database
-      .prepare("UPDATE webhook_queue SET status = 'queued', lease_until = NULL WHERE id = ?")
-      .run(id);
+      .prepare(
+        "UPDATE webhook_queue SET status = 'queued', lease_until = NULL, available_at = ? WHERE id = ?"
+      )
+      .run(this.now() + retryAfterMs, id);
   }
 
   public async record(input: AuditEvent): Promise<void> {

@@ -195,6 +195,9 @@ importers:
       "@openbeatz/odoo-client":
         specifier: workspace:^
         version: link:../odoo-client
+      "@openbeatz/odoo-mcp":
+        specifier: workspace:^
+        version: link:../odoo-mcp
       "@openbeatz/sso-client":
         specifier: workspace:^
         version: link:../sso-client

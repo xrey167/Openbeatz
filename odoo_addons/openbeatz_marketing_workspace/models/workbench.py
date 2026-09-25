@@ -15,7 +15,8 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
     @api.model
     def _assert_workbench_access(self):
         allowed = (
-            self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_manager")
+            self.env.is_superuser()
+            or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_manager")
             or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_operations")
         )
         if not allowed:
@@ -45,8 +46,13 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
         campaign = self.env["openbeatz.marketing.campaign"].browse(campaign_id).exists()
         if not campaign:
             raise MissingError(_("The requested campaign no longer exists."))
-        campaign.check_access_rights("read")
-        campaign.check_access_rule("read")
+        # Odoo 18 replaced the split model/record checks with one operation
+        # check. Keep the legacy route for the Odoo 15-17 support window.
+        if hasattr(campaign, "check_access"):
+            campaign.check_access("read")
+        else:
+            campaign.check_access_rights("read")
+            campaign.check_access_rule("read")
 
         audience_model = self.env["openbeatz.marketing.campaign.recipient"]
         audience_domain = [("campaign_id", "=", campaign.id), ("revision", "=", campaign.revision)]

@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenBeatz GET and TicketPAY source synchronization
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=openbeatz-source-sync
+Group=openbeatz-source-sync
+WorkingDirectory=/opt/openbeatz/source-sync-service
+EnvironmentFile=/etc/openbeatz/source-sync.env
+ExecStart=/usr/bin/node /opt/openbeatz/source-sync-service/dist/cli.cjs daemon
+Restart=on-failure
+RestartSec=10s
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

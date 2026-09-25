@@ -6,6 +6,8 @@ from datetime import timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzMarketingCampaign(models.Model):
     _name = "openbeatz.marketing.campaign"
@@ -54,14 +56,24 @@ class OpenBeatzMarketingCampaign(models.Model):
     }
     _protected_fields = {"state", "revision", "approved_revision"}
 
-    _sql_constraints = [
-        ("openbeatz_campaign_code_unique", "unique(code)", "The campaign code must be unique."),
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_campaign_code_unique = named_constraint(
+            "openbeatz_campaign_code_unique", "UNIQUE(code)", "The campaign code must be unique."
+        )
+        _openbeatz_campaign_utm_unique = named_constraint(
             "openbeatz_campaign_utm_unique",
-            "unique(utm_source, utm_medium, utm_campaign)",
+            "UNIQUE(utm_source, utm_medium, utm_campaign)",
             "This UTM campaign is already assigned.",
-        ),
-    ]
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_campaign_code_unique", "unique(code)", "The campaign code must be unique."),
+            (
+                "openbeatz_campaign_utm_unique",
+                "unique(utm_source, utm_medium, utm_campaign)",
+                "This UTM campaign is already assigned.",
+            ),
+        ]
 
     @api.constrains("code", "utm_source", "utm_medium", "utm_campaign")
     def _check_tracking_values(self):
@@ -116,7 +128,10 @@ class OpenBeatzMarketingCampaign(models.Model):
 
     def _delivery_policy(self):
         self.ensure_one()
-        return self.env["openbeatz.marketing.delivery.policy"].get_policy(
+        # A delivery policy is enforcement configuration, not caller-owned
+        # business data. Controlled operations may evaluate it even when their
+        # group cannot browse policy records directly.
+        return self.env["openbeatz.marketing.delivery.policy"].sudo().get_policy(
             self.channel, self.purpose
         )
 
@@ -219,7 +234,10 @@ class OpenBeatzMarketingCampaign(models.Model):
             campaign._write_transition({"state": "pending_approval"})
 
     def action_approve(self):
-        if not self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_manager"):
+        if not (
+            self.env.is_superuser()
+            or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_manager")
+        ):
             raise AccessError(_("Only a marketing manager may approve campaigns."))
         for campaign in self:
             if campaign.state != "pending_approval":
@@ -296,13 +314,20 @@ class OpenBeatzMarketingCampaignRecipient(models.Model):
         ondelete="set null",
     )
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_campaign_recipient_unique = named_constraint(
             "openbeatz_campaign_recipient_unique",
-            "unique(campaign_id, revision, partner_id)",
+            "UNIQUE(campaign_id, revision, partner_id)",
             "A partner may only occur once in a campaign audience revision.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_campaign_recipient_unique",
+                "unique(campaign_id, revision, partner_id)",
+                "A partner may only occur once in a campaign audience revision.",
+            )
+        ]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -406,9 +431,16 @@ class OpenBeatzMarketingDeliveryPolicy(models.Model):
     )
     active = fields.Boolean(default=True)
 
-    _sql_constraints = [
-        ("openbeatz_delivery_policy_unique", "unique(channel, purpose)", "A channel and purpose policy already exists."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_delivery_policy_unique = named_constraint(
+            "openbeatz_delivery_policy_unique",
+            "UNIQUE(channel, purpose)",
+            "A channel and purpose policy already exists.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_delivery_policy_unique", "unique(channel, purpose)", "A channel and purpose policy already exists."),
+        ]
 
     @api.model
     def get_policy(self, channel, purpose):
@@ -437,9 +469,16 @@ class OpenBeatzMarketingCampaignApproval(models.Model):
     approved_by = fields.Many2one("res.users", required=True, ondelete="restrict")
     approved_at = fields.Datetime(required=True, default=fields.Datetime.now)
 
-    _sql_constraints = [
-        ("openbeatz_campaign_approval_revision_unique", "unique(campaign_id, revision)", "A campaign revision can only be approved once."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_campaign_approval_revision_unique = named_constraint(
+            "openbeatz_campaign_approval_revision_unique",
+            "UNIQUE(campaign_id, revision)",
+            "A campaign revision can only be approved once.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_campaign_approval_revision_unique", "unique(campaign_id, revision)", "A campaign revision can only be approved once."),
+        ]
 
     def write(self, vals):
         raise UserError(_("Campaign approval evidence is immutable."))
@@ -483,9 +522,16 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
     provider_reference = fields.Char(readonly=True, index=True)
     dispatch_error = fields.Text(readonly=True)
 
-    _sql_constraints = [
-        ("openbeatz_campaign_outbox_unique", "unique(campaign_id, partner_id, campaign_revision, delivery_kind)", "This delivery is already queued."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_campaign_outbox_unique = named_constraint(
+            "openbeatz_campaign_outbox_unique",
+            "UNIQUE(campaign_id, partner_id, campaign_revision, delivery_kind)",
+            "This delivery is already queued.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_campaign_outbox_unique", "unique(campaign_id, partner_id, campaign_revision, delivery_kind)", "This delivery is already queued."),
+        ]
 
     @api.model
     def create_or_get(self, campaign, partner, delivery_kind):
@@ -530,7 +576,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
                 raise UserError(_("This delivery belongs to an obsolete campaign revision."))
             campaign._assert_approval_fingerprint()
             campaign._assert_delivery_policy("external_outbox")
-            self.env["openbeatz.marketing.consent.ledger"].assert_sendable(
+            self.env["openbeatz.marketing.consent.ledger"].sudo().assert_sendable(
                 item.partner_id.id, campaign.channel, campaign.purpose
             )
         return True
@@ -552,7 +598,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
                 raise UserError(_("This delivery belongs to an obsolete campaign revision."))
             campaign._assert_approval_fingerprint()
             campaign._assert_delivery_policy("external_outbox")
-            self.env["openbeatz.marketing.consent.ledger"].assert_sendable(
+            self.env["openbeatz.marketing.consent.ledger"].sudo().assert_sendable(
                 item.partner_id.id, campaign.channel, campaign.purpose
             )
             item.sudo()._write_delivery_state(
@@ -605,11 +651,12 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
             }
         )
         partner = item.partner_id
+        mobile = partner.mobile if "mobile" in partner._fields else False
         return {
             "outboxId": item.id, "claimId": claim_id, "expiresAt": expires_at,
             "channel": item.campaign_id.channel, "purpose": item.campaign_id.purpose,
             "campaignCode": item.campaign_id.code,
-            "recipient": {"partnerId": partner.id, "email": partner.email or False, "mobile": partner.mobile or partner.phone or False},
+            "recipient": {"partnerId": partner.id, "email": partner.email or False, "mobile": mobile or partner.phone or False},
         }
 
     @api.model
@@ -621,6 +668,10 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
             raise ValidationError(_("A valid worker ID is required to report a delivery result."))
         if outcome not in {"dispatched", "failed", "queued"}:
             raise ValidationError(_("Delivery outcome must be dispatched, failed, or queued."))
+        # The preceding claim is an ORM write.  Odoo 19's TransactionCase does
+        # not necessarily flush it before this explicit row lock, so flush the
+        # state transition before querying it through SQL.
+        self.env.flush_all()
         self.env.cr.execute(
             """
             SELECT id FROM openbeatz_marketing_campaign_outbox
@@ -665,13 +716,20 @@ class OpenBeatzMarketingCampaignAttribution(models.Model):
         [("last_touch", "Last Touch")], required=True, default="last_touch"
     )
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_campaign_attribution_unique = named_constraint(
             "openbeatz_campaign_attribution_unique",
-            "unique(campaign_id, engagement_id)",
+            "UNIQUE(campaign_id, engagement_id)",
             "An engagement may only be attributed once per campaign.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_campaign_attribution_unique",
+                "unique(campaign_id, engagement_id)",
+                "An engagement may only be attributed once per campaign.",
+            )
+        ]
 
     @api.model
     def record_purchase(self, campaign_code, engagement):
@@ -720,13 +778,20 @@ class OpenBeatzMarketingEventTrigger(models.Model):
     )
     state_reason = fields.Char()
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_event_trigger_unique = named_constraint(
             "openbeatz_event_trigger_unique",
-            "unique(campaign_id, engagement_id, campaign_revision)",
+            "UNIQUE(campaign_id, engagement_id, campaign_revision)",
             "An engagement may only trigger a campaign once per campaign revision.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_event_trigger_unique",
+                "unique(campaign_id, engagement_id, campaign_revision)",
+                "An engagement may only trigger a campaign once per campaign revision.",
+            )
+        ]
 
     @api.model
     def enqueue_for_engagement(self, engagement):

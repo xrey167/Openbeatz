@@ -36,14 +36,16 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "openbeatz-odoo-mcp": "./dist/bridge.js"
+    "openbeatz-odoo-mcp": "./dist/bridge.js",
+    "openbeatz-odoo-mcp-live-probe": "./dist/mcp-live-probe-cli.js"
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/client/index.ts src/server/index.ts src/models/index.ts src/host/index.ts src/bridge.ts --format esm,cjs --dts --clean --sourcemap",
+    "build": "tsup src/index.ts src/client/index.ts src/server/index.ts src/models/index.ts src/host/index.ts src/bridge.ts src/mcp-live-probe-cli.ts --format esm,cjs --dts --clean --sourcemap",
     "clean": "tsup --clean",
+    "live-probe": "pnpm run build && node dist/mcp-live-probe-cli.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

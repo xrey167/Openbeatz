@@ -26,9 +26,9 @@ export interface GetProjectSyncOptions {
   readonly mapper: GetProjectMapper;
   readonly checkpoint: MarketingSyncCheckpointPort;
   readonly lease: MarketingSyncLeasePort;
-  readonly allowedProjectIds: readonly string[];
   readonly pageSize: number;
   readonly maxPagesPerRun: number;
+  readonly asOf?: Date;
   readonly leaseSeconds?: number;
   readonly signal?: AbortSignal;
 }
@@ -47,27 +47,36 @@ const boundedInteger = (value: number, name: string, minimum: number, maximum: n
   return value;
 };
 
-const projectScope = (ids: readonly string[]): MarketingSyncScope => {
-  if (ids.length === 0 || ids.length > 1_000)
-    throw new TypeError("allowedProjectIds must contain between 1 and 1000 IDs");
-  const normalized = [...new Set(ids.map((id) => id.trim()).filter(Boolean))].sort();
-  if (normalized.length !== ids.length)
-    throw new TypeError("allowedProjectIds must be unique non-empty IDs");
-  const digest = createHash("sha256").update(normalized.join("\n")).digest("hex");
-  return { source: "get", resource: "projects", scopeKey: `allowlist-${digest}` };
+const projectScope: MarketingSyncScope = {
+  source: "get",
+  resource: "projects",
+  scopeKey: "catalog-current-v1"
+};
+
+const isCurrentOrUpcomingProject = (project: GetProject, asOf: Date): boolean => {
+  if (!project.beginDate || !project.endDate) return false;
+  const beginDate = Date.parse(project.beginDate);
+  const endDate = Date.parse(project.endDate);
+  return (
+    Number.isFinite(beginDate) &&
+    Number.isFinite(endDate) &&
+    beginDate <= endDate &&
+    endDate >= asOf.getTime()
+  );
 };
 
 const emptyCounts = () => ({ processed: 0, created: 0, updated: 0, skipped: 0, failed: 0 });
 
-/** Executes one bounded, resumable pass over the GET project catalog. */
+/** Reads the full GET catalog and syncs projects that have not ended as of this pass. */
 export const syncGetProjectsOnce = async (
   options: GetProjectSyncOptions
 ): Promise<GetProjectSyncResult> => {
   const pageSize = boundedInteger(options.pageSize, "pageSize", 1, 500);
   const maxPages = boundedInteger(options.maxPagesPerRun, "maxPagesPerRun", 1, 1_000);
   const leaseSeconds = boundedInteger(options.leaseSeconds ?? 120, "leaseSeconds", 30, 900);
-  const scope = projectScope(options.allowedProjectIds);
-  const allowlist = new Set(options.allowedProjectIds.map((id) => id.trim()));
+  const asOf = options.asOf ?? new Date();
+  if (!Number.isFinite(asOf.getTime())) throw new TypeError("asOf must be a valid date");
+  const scope = projectScope;
   const token = await options.lease.acquire(scope, leaseSeconds);
   if (token === undefined) return { ...scope, status: "already-running", ...emptyCounts() };
 
@@ -93,7 +102,11 @@ export const syncGetProjectsOnce = async (
         ...(options.signal === undefined ? {} : { signal: options.signal })
       });
       for (const project of page.items) {
-        if (!allowlist.has(project.id)) continue;
+        counts.processed += 1;
+        if (!isCurrentOrUpcomingProject(project, asOf)) {
+          counts.skipped += 1;
+          continue;
+        }
         if (!(await options.lease.renew(scope, token, leaseSeconds))) {
           lostLease = true;
           throw new Error("GET project sync lease was lost");
@@ -107,7 +120,6 @@ export const syncGetProjectsOnce = async (
               .slice(0, 16)}`
           )
         );
-        counts.processed += 1;
         counts.created += result.created;
         counts.updated += result.updated;
         counts.skipped += result.skipped;

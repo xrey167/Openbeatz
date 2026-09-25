@@ -20,7 +20,12 @@
     </record>
     <record id="action_openbeatz_workspace_migration_run" model="ir.actions.act_window"><field name="name">Migration Runs</field><field name="res_model">openbeatz.workspace.migration.run</field><field name="view_mode">list,form</field></record>
     <record id="action_openbeatz_workspace_migration_review" model="ir.actions.act_window"><field name="name">Migration Review</field><field name="res_model">openbeatz.workspace.migration.review</field><field name="view_mode">list,form</field><field name="domain">[('state','!=','resolved')]</field></record>
+    <record id="action_openbeatz_workspace_my_work" model="ir.actions.client">
+        <field name="name">My Work</field>
+        <field name="tag">openbeatz_workspace.my_work</field>
+    </record>
     <menuitem id="menu_openbeatz_workspace_root" name="OpenBeatz Workspace" sequence="75" groups="group_openbeatz_workspace_user,group_openbeatz_workspace_manager,group_openbeatz_workspace_integrator"/>
+    <menuitem id="menu_openbeatz_workspace_my_work" name="My Work" parent="menu_openbeatz_workspace_root" action="action_openbeatz_workspace_my_work" sequence="5" groups="group_openbeatz_workspace_user,group_openbeatz_workspace_manager,group_openbeatz_workspace_integrator"/>
     <menuitem id="menu_openbeatz_workspace_migration_run" name="Migration Runs" parent="menu_openbeatz_workspace_root" action="action_openbeatz_workspace_migration_run" sequence="10"/>
     <menuitem id="menu_openbeatz_workspace_migration_review" name="Migration Review" parent="menu_openbeatz_workspace_root" action="action_openbeatz_workspace_migration_review" sequence="20"/>
 </odoo>

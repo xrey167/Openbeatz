@@ -1,6 +1,5 @@
 import { createGetClient, type GetClient } from "@openbeatz/get-client";
 import { GetToOdooSync } from "@openbeatz/get-to-odoo";
-import { createOdooJson2Transport } from "@openbeatz/odoo-client";
 import {
   OdooMarketingIngestionPort,
   OdooMarketingSyncCheckpointPort,
@@ -14,7 +13,10 @@ import {
   type SourceSyncConfig
 } from "./config.js";
 import { createGetProjectSyncAdapters } from "./get-project-adapter.js";
-import { OdooMarketingJson2Gateway } from "./odoo-marketing-json2-gateway.js";
+import {
+  OdooMarketingVersionedGateway,
+  type OdooMarketingAddonCapabilities
+} from "./odoo-marketing-versioned-gateway.js";
 import { syncGetProjectsOnce, type GetProjectSyncResult } from "./get-project-sync.js";
 import { createTicketpayExportAdapters } from "./ticketpay-export-adapters.js";
 import {
@@ -24,6 +26,7 @@ import {
 
 export interface SourceSyncDoctorResult {
   readonly odooCheckpointAccess: boolean;
+  readonly odooMarketingContractVersion: 1;
   readonly getApiAccess: boolean;
   readonly ticketpayApiAccess: boolean;
 }
@@ -53,7 +56,7 @@ const audit = {
   }
 };
 
-/** Odoo-backed, allowlisted GET/TicketPAY source synchronization for Odoo 19 JSON-2. */
+/** Odoo-backed source sync: account-wide GET projects and allowlisted TicketPAY events. */
 export class SourceSyncService {
   public readonly config: SourceSyncConfig;
   private readonly getClient: GetClient | undefined;
@@ -61,18 +64,18 @@ export class SourceSyncService {
   private readonly ingestion;
   private readonly checkpoint;
   private readonly lease;
-  private readonly gateway: OdooMarketingJson2Gateway;
+  private readonly gateway: OdooMarketingVersionedGateway;
 
   public constructor(config: SourceSyncConfig = parseSourceSyncConfig()) {
     this.config = parseSourceSyncConfigValue(config);
     config = this.config;
-    const odooTransport = createOdooJson2Transport({
+    this.gateway = new OdooMarketingVersionedGateway({
       url: config.odooUrl,
       apiKey: config.odooApiKey,
+      ...(config.odooLogin === undefined ? {} : { login: config.odooLogin }),
       ...(config.odooDatabase === undefined ? {} : { database: config.odooDatabase }),
       requestTimeoutMs: 15_000
     });
-    this.gateway = new OdooMarketingJson2Gateway(odooTransport);
     this.ingestion = new OdooMarketingIngestionPort(this.gateway);
     this.checkpoint = new OdooMarketingSyncCheckpointPort(this.gateway);
     this.lease = new OdooMarketingSyncLeasePort(this.gateway);
@@ -88,6 +91,7 @@ export class SourceSyncService {
 
   /** Bounded read-only provider probes and a non-creating Odoo checkpoint permission probe. */
   public async doctor(signal?: AbortSignal): Promise<SourceSyncDoctorResult> {
+    const capabilities = await this.preflightOdoo();
     if (this.getClient !== undefined)
       await this.getClient.projects.list({ limit: 1, ...(signal === undefined ? {} : { signal }) });
     if (this.ticketpayClient !== undefined) {
@@ -98,9 +102,9 @@ export class SourceSyncService {
         signal === undefined ? {} : { signal }
       );
     }
-    await this.checkpoint.load({ source: "get", resource: "projects", scopeKey: "doctor" });
     return {
       odooCheckpointAccess: true,
+      odooMarketingContractVersion: capabilities.contractVersion,
       getApiAccess: this.getClient !== undefined,
       ticketpayApiAccess: this.ticketpayClient !== undefined
     };
@@ -108,6 +112,7 @@ export class SourceSyncService {
 
   /** Executes one bounded run, with TicketPAY children always restricted to explicit events. */
   public async runOnce(signal?: AbortSignal): Promise<SourceSyncRunResult> {
+    await this.preflightOdoo();
     let get: GetProjectSyncResult | undefined;
     if (this.getClient !== undefined && this.config.getBearerToken !== undefined) {
       const workflow = new GetToOdooSync({ audit, marketingIngestion: this.ingestion });
@@ -117,7 +122,6 @@ export class SourceSyncService {
         mapper: adapters.mapper,
         checkpoint: this.checkpoint,
         lease: this.lease,
-        allowedProjectIds: this.config.getProjectIds,
         pageSize: this.config.pageSize,
         maxPagesPerRun: this.config.maxPagesPerRun,
         leaseSeconds: this.config.leaseSeconds,
@@ -151,5 +155,11 @@ export class SourceSyncService {
     }
 
     return { ...(get === undefined ? {} : { get }), ticketpay: ticketpayResults };
+  }
+
+  private async preflightOdoo(): Promise<OdooMarketingAddonCapabilities> {
+    const capabilities = await this.gateway.getMarketingAddonCapabilities();
+    await this.checkpoint.load({ source: "get", resource: "projects", scopeKey: "doctor" });
+    return capabilities;
   }
 }

@@ -25,11 +25,28 @@ export const parseTicketpayRecord = (input: unknown): TicketpayRecord =>
   parseWithSchema(ticketpayRecordSchema, input, "TicketPAY record");
 export const isTicketpayRecord = isWithSchema<TicketpayRecord>(ticketpayRecordSchema);
 
+/** Group or variant details embedded in the TicketPAY product export. */
+export const ticketpayArticleMetadataSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).optional(),
+    name_de: z.string().nullable().optional(),
+    name_en: z.string().nullable().optional(),
+    priority: z.number().optional(),
+    slug: z.string().optional()
+  })
+  .passthrough();
+export type TicketpayArticleMetadata = z.infer<typeof ticketpayArticleMetadataSchema>;
+export const parseTicketpayArticleMetadata = (input: unknown): TicketpayArticleMetadata =>
+  parseWithSchema(ticketpayArticleMetadataSchema, input, "TicketPAY article metadata");
+export const isTicketpayArticleMetadata = isWithSchema<TicketpayArticleMetadata>(
+  ticketpayArticleMetadataSchema
+);
+
 export const ticketpayProductSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
   type: z.string().optional(),
   name_de: z.string().optional(),
-  name_en: z.string().optional(),
+  name_en: z.string().nullable().optional(),
   amount: z.union([z.string(), z.number()]).optional(),
   amount_cents: z.number().int().optional(),
   pos_amount: z.union([z.string(), z.number()]).optional(),
@@ -37,8 +54,8 @@ export const ticketpayProductSchema = ticketpayRecordSchema.extend({
   customer_fees: z.number().int().optional(),
   webmaster_fees: z.number().int().optional(),
   vat_percentage: z.number().optional(),
-  article_group: z.string().optional(),
-  article_variant: z.string().optional(),
+  article_group: ticketpayArticleMetadataSchema.nullable().optional(),
+  article_variant: ticketpayArticleMetadataSchema.nullable().optional(),
   sales_start: z.string().datetime({ offset: true }).optional(),
   sales_end: z.string().datetime({ offset: true }).optional(),
   valid_from: z.string().datetime({ offset: true }).optional(),
@@ -52,11 +69,13 @@ export const isTicketpayProduct = isWithSchema<TicketpayProduct>(ticketpayProduc
 export const ticketpayEventSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
   name_de: z.string().optional(),
-  name_en: z.string().optional(),
+  name_en: z.string().nullable().optional(),
   start_time: z.string().datetime({ offset: true }).optional(),
   end_time: z.string().datetime({ offset: true }).optional(),
-  location_name: z.string().optional(),
-  location_address: z.string().optional()
+  location_name: z.string().nullable().optional(),
+  location_address: z.string().nullable().optional(),
+  homepage: z.string().nullable().optional(),
+  logo_url: z.string().nullable().optional()
 });
 export type TicketpayEvent = z.infer<typeof ticketpayEventSchema>;
 export const parseTicketpayEvent = (input: unknown): TicketpayEvent =>

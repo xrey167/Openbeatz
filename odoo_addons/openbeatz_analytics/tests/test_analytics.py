@@ -4,7 +4,12 @@ from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
+
+from odoo.addons.openbeatz_marketing_core.test_support import user_group_field
 
 
 class TestOpenBeatzAnalytics(SavepointCase):
@@ -36,7 +41,7 @@ class TestOpenBeatzAnalytics(SavepointCase):
 
     def test_non_admin_cannot_read_analytics_context(self):
         user = self.env["res.users"].with_context(no_reset_password=True).create(
-            {"name": "Analytics user", "login": "analytics-user@example.test", "groups_id": [(6, 0, [self.env.ref("base.group_user").id])]}
+            {"name": "Analytics user", "login": "analytics-user@example.test", user_group_field(self.env): [(6, 0, [self.env.ref("base.group_user").id])]}
         )
         with self.assertRaises(AccessError):
             self.env["openbeatz.analytics.workbench"].with_user(user).get_context("res.partner", self.partner.id)

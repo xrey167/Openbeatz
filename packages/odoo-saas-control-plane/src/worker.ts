@@ -26,6 +26,15 @@ export class OdooSaasControlPlaneWorker {
       throw new ValidationError("Control-plane worker lease duration is invalid");
   }
 
+  /**
+   * Back off retries independently of the poll interval. This keeps a missing connection or
+   * unavailable provider from consuming every worker pass while retaining durable at-least-once
+   * delivery. The cap makes recovery timely after an extended outage.
+   */
+  private retryDelay(attempts: number): number {
+    return Math.min(5 * 60_000, 1_000 * 2 ** Math.min(Math.max(attempts - 1, 0), 8));
+  }
+
   /** Processes at most one bounded batch; the hosting process controls scheduling and shutdown. */
   public async runOnce(): Promise<{ readonly processed: number; readonly retried: number }> {
     const items = await this.options.queue.lease(this.batchSize, this.leaseMs);
@@ -37,14 +46,14 @@ export class OdooSaasControlPlaneWorker {
         // Another worker owns the durable idempotency lease. Keep the queue item so a crashed
         // owner can expire and be recovered; acknowledging it here would lose the Studio signal.
         if (outcome === "in_progress") {
-          await this.options.queue.retry(item.id);
+          await this.options.queue.retry(item.id, this.retryDelay(item.attempts));
           retried += 1;
           continue;
         }
         await this.options.queue.acknowledge(item.id);
         processed += 1;
       } catch {
-        await this.options.queue.retry(item.id);
+        await this.options.queue.retry(item.id, this.retryDelay(item.attempts));
         retried += 1;
       }
     }

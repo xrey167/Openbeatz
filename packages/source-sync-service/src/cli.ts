@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { SourceSyncService } from "./service.js";
+import { OdooMarketingAddonCompatibilityError } from "./odoo-marketing-versioned-gateway.js";
 
 const write = (record: Readonly<Record<string, unknown>>): void => {
   process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -8,7 +9,8 @@ const writeError = (event: string, error: unknown): void => {
   process.stderr.write(
     `${JSON.stringify({
       event,
-      errorKind: error instanceof Error ? error.name : "unknown"
+      errorKind: error instanceof Error ? error.name : "unknown",
+      ...(error instanceof OdooMarketingAddonCompatibilityError ? { diagnosis: error.message } : {})
     })}\n`
   );
 };

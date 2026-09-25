@@ -9,7 +9,7 @@ const REQUIRED_COUNTS = Object.freeze({
 const requests = Object.freeze([
   {
     model: "account.analytic.plan",
-    fields: ["id", "name", "root_id"],
+    fields: ["id", "name", "root_id", "default_applicability"],
     limit: 200
   },
   {
@@ -18,13 +18,36 @@ const requests = Object.freeze([
     limit: 500
   },
   {
+    model: "account.analytic.applicability",
+    fields: [
+      "id",
+      "analytic_plan_id",
+      "business_domain",
+      "applicability",
+      "company_id",
+      "account_prefix",
+      "product_categ_id"
+    ],
+    limit: 200
+  },
+  {
     model: "budget.analytic",
     fields: ["id", "name", "state"],
     limit: 200
   },
   {
     model: "product.template",
-    fields: ["id", "default_code", "name", "type", "purchase_ok", "sale_ok"],
+    fields: [
+      "id",
+      "default_code",
+      "name",
+      "type",
+      "purchase_ok",
+      "sale_ok",
+      "active",
+      "categ_id",
+      "seller_ids"
+    ],
     limit: 1000
   },
   {
@@ -83,6 +106,19 @@ const REQUIRED_AI_REQUEST_FIELDS = Object.freeze([
 const asRelationId = (value) =>
   Array.isArray(value) && Number.isSafeInteger(value[0]) ? value[0] : undefined;
 
+const asRelationName = (value) =>
+  Array.isArray(value) && typeof value[1] === "string" ? value[1] : undefined;
+
+const productPositionCode = (product) => {
+  if (
+    typeof product.name === "string" &&
+    product.name.trim().toLocaleLowerCase("de-DE") === "hackschnitzel"
+  )
+    return "OB26-26-02-005";
+  const match = /^OB26-(\d{2})-(\d{3})$/.exec(product.default_code ?? "");
+  return match ? `OB26-26-${match[1]}-${match[2]}` : undefined;
+};
+
 const nonEmptyJsonArray = (value, isAllowedItem) => {
   if (typeof value !== "string" || value.trim() === "") return false;
   try {
@@ -95,10 +131,7 @@ const nonEmptyJsonArray = (value, isAllowedItem) => {
 
 const sourceSetup = (environment) => ({
   getTokenConfigured: Boolean(environment.OPENBEATZ_GET_BEARER_TOKEN?.trim()),
-  getProjectAllowlistConfigured: nonEmptyJsonArray(
-    environment.OPENBEATZ_GET_PROJECT_IDS_JSON,
-    (item) => typeof item === "string" && item.trim() !== ""
-  ),
+  getFullCatalogModeConfigured: environment.OPENBEATZ_GET_PROJECT_CATALOG_MODE === "all",
   ticketpayKeyConfigured: Boolean(environment.TICKETPAY_API_KEY?.trim()),
   ticketpayEventAllowlistConfigured: nonEmptyJsonArray(
     environment.TICKETPAY_EVENT_IDS_JSON,
@@ -148,27 +181,58 @@ export const auditOb26Data = (data, environment = {}) => {
   const projectPlan = data.plans.find(
     (record) => record.id === asRelationId(projectAccount?.plan_id)
   );
-  const areaPlan = data.plans.find((record) => record.name === "Kostenbereiche OB26 2026");
-  const positionPlan = data.plans.find((record) => record.name === "Kostenpositionen OB26 2026");
+  const planForCodes = (pattern) => {
+    const ids = new Set(
+      data.accounts
+        .filter((record) => pattern.test(record.code ?? ""))
+        .map((record) => asRelationId(record.root_plan_id))
+    );
+    return ids.size === 1 ? data.plans.find((record) => record.id === [...ids][0]) : undefined;
+  };
+  const areaPlan = planForCodes(/^OB26-AREA-\d{2}$/);
+  const positionPlan = planForCodes(/^OB26-26-\d{2}-\d{3}$/);
+  const mandatoryPurchaseAndBillPlanRules = [projectPlan, areaPlan, positionPlan]
+    .filter(Boolean)
+    .flatMap((plan) =>
+      ["purchase_order", "bill"].filter((domain) => {
+        const matchingRules = data.applicabilities.filter(
+          (record) =>
+            asRelationId(record.analytic_plan_id) === plan.id &&
+            record.business_domain === domain &&
+            (!record.company_id ||
+              asRelationId(record.company_id) === asRelationId(projectAccount?.company_id)) &&
+            !record.account_prefix &&
+            !record.product_categ_id
+        );
+        return matchingRules.length > 0
+          ? matchingRules.every((record) => record.applicability === "mandatory")
+          : plan.default_applicability === "mandatory";
+      })
+    ).length;
   const areas = data.accounts.filter(
     (record) =>
-      typeof record.code === "string" &&
-      /^OB26-AREA-\d{2}$/.test(record.code) &&
+      /^OB26-AREA-\d{2}$/.test(record.code ?? "") &&
       asRelationId(record.root_plan_id) === areaPlan?.id
   );
   const positions = data.accounts.filter(
     (record) =>
-      typeof record.code === "string" &&
-      /^OB26-26-\d{2}-\d{3}$/.test(record.code) &&
+      /^OB26-26-\d{2}-\d{3}$/.test(record.code ?? "") &&
       asRelationId(record.root_plan_id) === positionPlan?.id
   );
-  const budget = data.budgets.find((record) => record.name === "OB26 2026 – Festivalbudget");
+  const budget =
+    data.budgets.find((record) => record.name === "Festivalbudget OB26 2026") ??
+    data.budgets.find((record) => record.name === "OB26 2026 – Festivalbudget");
   const supplierPartners = data.suppliers.length;
   const budgetLines = data.budgetLines.filter(
     (record) => asRelationId(record.budget_analytic_id) === budget?.id
   );
-  const ob26Products = data.products.filter((record) =>
-    /^OB26-\d{2}-\d{3}$/.test(record.default_code ?? "")
+  const activeProducts = data.products.filter((record) => record.active !== false);
+  const ob26Products = activeProducts.filter(
+    (record) =>
+      /^OB26-\d{2}-\d{3}$/.test(record.default_code ?? "") ||
+      /^OpenBeatz \/ Festival 2026 \/ Beschaffung(?: \/|$)/.test(
+        asRelationName(record.categ_id) ?? ""
+      )
   );
   const catalogReviewCounts = Object.fromEntries(
     Object.keys(catalogReviewReferences).map((category) => [
@@ -205,6 +269,11 @@ export const auditOb26Data = (data, environment = {}) => {
   issue(issues, Boolean(projectPlan && areaPlan && positionPlan), "analytic_plan_missing");
   issue(
     issues,
+    mandatoryPurchaseAndBillPlanRules === 6,
+    "purchase_and_bill_analytic_enforcement_missing"
+  );
+  issue(
+    issues,
     Boolean(areaPlan && positionPlan && areaPlan.id !== positionPlan.id),
     "cost_area_and_position_plans_must_be_distinct_roots"
   );
@@ -227,18 +296,37 @@ export const auditOb26Data = (data, environment = {}) => {
     const positionId = asRelationId(record[positionField]);
     const area = accountsById.get(areaId);
     const position = accountsById.get(positionId);
+    const areaCodeFromPosition = /^OB26-26-(\d{2})-\d{3}$/.exec(position?.code ?? "")?.[1];
     return (
       asRelationId(record.account_id) !== projectAccount?.id ||
       areaId === undefined ||
       positionId === undefined ||
       asRelationId(area?.root_plan_id) !== areaPlan?.id ||
-      asRelationId(position?.root_plan_id) !== positionPlan?.id
+      asRelationId(position?.root_plan_id) !== positionPlan?.id ||
+      area?.code !== `OB26-AREA-${areaCodeFromPosition}`
     );
   });
   issue(issues, invalidBudgetLines.length === 0, "budget_line_analytic_mapping_invalid");
+  const coveredPositionIds = new Set(
+    budgetLines.map((record) =>
+      asRelationId(record[positionPlan ? `x_plan${positionPlan.id}_id` : ""])
+    )
+  );
+  issue(
+    issues,
+    coveredPositionIds.size === positions.length &&
+      positions.every((position) => coveredPositionIds.has(position.id)),
+    "budget_position_coverage_incomplete"
+  );
 
-  const productCodes = new Set(ob26Products.map((record) => record.default_code));
-  issue(issues, productCodes.size === ob26Products.length, "duplicate_product_reference");
+  const nonEmptyProductCodes = ob26Products
+    .map((record) => record.default_code)
+    .filter((code) => typeof code === "string" && code.trim() !== "");
+  issue(
+    issues,
+    new Set(nonEmptyProductCodes).size === nonEmptyProductCodes.length,
+    "duplicate_product_reference"
+  );
   issue(
     issues,
     ob26Products.every((record) => record.purchase_ok === true),
@@ -251,7 +339,7 @@ export const auditOb26Data = (data, environment = {}) => {
   );
   issue(
     issues,
-    data.products.every(
+    activeProducts.every(
       (record) => !/hackschnitzel/i.test(record.name ?? "") || record.type !== "service"
     ),
     "hackschnitzel_product_marked_as_service"
@@ -279,14 +367,15 @@ export const auditOb26Data = (data, environment = {}) => {
     const project = accountsById.get(Number(parts[0]));
     const area = accountsById.get(Number(parts[1]));
     const position = accountsById.get(Number(parts[2]));
-    const expectedPositionCode = `OB26-26-${product.default_code.slice(5)}`;
+    const expectedPositionCode = productPositionCode(product);
     if (
       parts.length !== 3 ||
       asRelationId(rule.company_id) !== asRelationId(projectAccount?.company_id) ||
       project?.id !== projectAccount?.id ||
       asRelationId(area?.plan_id) !== areaPlan?.id ||
       asRelationId(position?.plan_id) !== positionPlan?.id ||
-      position?.code !== expectedPositionCode ||
+      (expectedPositionCode !== undefined && position?.code !== expectedPositionCode) ||
+      area?.code !== `OB26-AREA-${/^OB26-26-(\d{2})-\d{3}$/.exec(position?.code ?? "")?.[1]}` ||
       distribution[distributionKeys[0]] !== 100
     ) {
       invalidRules.push("analytic_distribution_mismatch");
@@ -297,8 +386,16 @@ export const auditOb26Data = (data, environment = {}) => {
   const budgetAmountsEntered = budgetLines.filter(
     (record) => typeof record.budget_amount === "number" && record.budget_amount !== 0
   ).length;
-  if (budgetAmountsEntered !== budgetLines.length) pending.push("budget_amounts_not_fully_entered");
+  if (budgetLines.length > 0 && budgetAmountsEntered === 0)
+    pending.push("budget_amounts_not_entered");
+  if (budget && budget.state !== "open") pending.push("festival_budget_not_open");
   if (ob26Products.length === 0) pending.push("procurement_catalog_not_configured");
+  if (
+    ob26Products.some(
+      (record) => Array.isArray(record.seller_ids) && record.seller_ids.length === 0
+    )
+  )
+    pending.push("procurement_supplier_terms_missing");
   if (supplierPartners === 0) pending.push("supplier_catalog_empty");
   if (!marketingModels.has("x_openbeatz_ai_request"))
     pending.push("studio_ai_request_model_missing");
@@ -310,8 +407,8 @@ export const auditOb26Data = (data, environment = {}) => {
     pending.push("marketing_addon_missing");
   if (!marketingModels.has("openbeatz.marketing.sync.checkpoint"))
     pending.push("marketing_sync_checkpoint_missing");
-  if (!source.getTokenConfigured || !source.getProjectAllowlistConfigured)
-    pending.push("get_source_connection_or_allowlist_missing");
+  if (!source.getTokenConfigured || !source.getFullCatalogModeConfigured)
+    pending.push("get_source_connection_or_full_catalog_mode_missing");
   if (!source.ticketpayKeyConfigured || !source.ticketpayEventAllowlistConfigured)
     pending.push("ticketpay_source_connection_or_allowlist_missing");
 
@@ -326,6 +423,7 @@ export const auditOb26Data = (data, environment = {}) => {
     pending: [...new Set(pending)].sort(),
     counts: {
       analyticPlans: [projectPlan, areaPlan, positionPlan].filter(Boolean).length,
+      mandatoryPurchaseAndBillPlanRules,
       costAreas: areas.length,
       costPositions: positions.length,
       budgetLines: budgetLines.length,
@@ -413,7 +511,7 @@ export const runOb26Audit = async (config, fetchImpl = fetch, environment = {}) 
   const data = {};
   const plansRequest = {
     model: "account.analytic.plan",
-    fields: ["id", "name", "root_id"],
+    fields: ["id", "name", "root_id", "default_applicability"],
     limit: 200
   };
   data.plans = await read(plansRequest);
@@ -429,14 +527,14 @@ export const runOb26Audit = async (config, fetchImpl = fetch, environment = {}) 
   });
   const dynamicBudgetFields = budgetLineAuditFieldsFromMetadata(analyticBudgetFields);
   const orderedRequests = [
-    ...requests.slice(1, 2),
+    ...requests.slice(1, 3),
     {
       model: "budget.analytic",
       fields: ["id", "name", "state"],
       limit: 200
     },
     { model: "budget.line", fields: dynamicBudgetFields, limit: 500 },
-    ...requests.slice(3)
+    ...requests.slice(4)
   ];
   for (const request of orderedRequests) {
     if (request.model === "account.analytic.plan") continue;
@@ -444,6 +542,7 @@ export const runOb26Audit = async (config, fetchImpl = fetch, environment = {}) 
       {
         "account.analytic.plan": "plans",
         "account.analytic.account": "accounts",
+        "account.analytic.applicability": "applicabilities",
         "budget.analytic": "budgets",
         "budget.line": "budgetLines",
         "product.template": "products",

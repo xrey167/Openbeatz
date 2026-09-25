@@ -16,20 +16,31 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "openbeatz-odoo-saas-control-plane": "./dist/cli.js"
+    "openbeatz-odoo-saas-control-plane": "./dist/cli.js",
+    "openbeatz-odoo-saas-control-plane-configuration-status": "./dist/configuration-status-cli.js",
+    "openbeatz-odoo-saas-control-plane-demo": "./dist/demo-cli.js",
+    "openbeatz-odoo-saas-control-plane-live-preflight": "./dist/live-preflight-cli.js",
+    "openbeatz-odoo-saas-control-plane-native-mcp-live-preflight": "./dist/native-mcp-live-preflight-cli.js",
+    "openbeatz-odoo-saas-control-plane-preflight": "./dist/preflight-cli.js"
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "build": "tsup src/index.ts src/cli.ts src/configuration-status-cli.ts src/demo-cli.ts src/preflight-cli.ts src/live-preflight-cli.ts src/native-mcp-live-preflight-cli.ts --format esm,cjs --dts --clean --sourcemap",
     "clean": "tsup --clean",
+    "configuration-status": "pnpm run build && node dist/configuration-status-cli.js",
+    "demo": "pnpm run build && node dist/demo-cli.js",
+    "live-preflight": "pnpm run build && node dist/live-preflight-cli.js",
+    "native-mcp-live-preflight": "pnpm run build && node dist/native-mcp-live-preflight-cli.js",
+    "preflight": "pnpm run build && node dist/preflight-cli.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@openbeatz/integration-core": "workspace:^",
     "@openbeatz/odoo-client": "workspace:^",
+    "@openbeatz/odoo-mcp": "workspace:^",
     "@openbeatz/sso-client": "workspace:^",
     "jose": "6.2.12",
     "zod": "4.6.5"

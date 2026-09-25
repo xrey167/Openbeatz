@@ -112,7 +112,54 @@
         <field name="name">openbeatz.marketing.delivery.alert.form</field>
         <field name="model">openbeatz.marketing.delivery.alert</field>
         <field name="arch" type="xml">
-            <form create="0" delete="0"><header><button name="action_acknowledge" type="object" string="Acknowledge" class="btn-primary" invisible="state != 'open'"/></header><sheet><group><field name="state" readonly="1"/><field name="alert_type" readonly="1"/><field name="provider_id" readonly="1"/><field name="observed_count" readonly="1"/><field name="threshold" readonly="1"/><field name="detected_at" readonly="1"/><field name="last_seen_at" readonly="1"/><field name="acknowledged_at" readonly="1"/><field name="acknowledged_by" readonly="1"/></group></sheet></form>
+            <form create="0" delete="0"><header><button name="action_acknowledge" type="object" string="Acknowledge" class="btn-primary" invisible="state != 'open'"/></header><sheet><group><field name="state" readonly="1"/><field name="alert_type" readonly="1"/><field name="provider_id" readonly="1"/><field name="observed_count" readonly="1"/><field name="threshold" readonly="1"/><field name="detected_at" readonly="1"/><field name="last_seen_at" readonly="1"/><field name="acknowledged_at" readonly="1"/><field name="acknowledged_by" readonly="1"/></group></sheet><chatter/></form>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_reply_tree" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.reply.tree</field>
+        <field name="model">openbeatz.marketing.delivery.reply</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0">
+                <field name="state"/><field name="occurred_at"/><field name="partner_id"/>
+                <field name="channel"/><field name="source"/><field name="message_reference"/>
+                <field name="assigned_to"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_openbeatz_delivery_reply_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.delivery.reply.form</field>
+        <field name="model">openbeatz.marketing.delivery.reply</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <header>
+                    <button name="action_take" type="object" string="Take reply" class="btn-primary" invisible="state != 'new'"/>
+                    <button name="action_resolve" type="object" string="Resolve" class="btn-primary" invisible="state != 'assigned'"/>
+                    <button name="action_reopen" type="object" string="Reopen" invisible="state != 'resolved'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="new,assigned,resolved"/>
+                </header>
+                <sheet>
+                    <group string="Provider reply">
+                        <field name="partner_id"/><field name="channel"/><field name="source"/>
+                        <field name="occurred_at"/><field name="message_reference"/>
+                        <field name="payload_reference" widget="url"/>
+                    </group>
+                    <group string="Handling">
+                        <field name="assigned_to"/><field name="assigned_at"/>
+                        <field name="resolved_by"/><field name="resolved_at"/>
+                        <field name="resolution_summary" readonly="state != 'assigned'"/>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        The provider message body remains in the protected mailbox or payload vault. Record only a concise operational outcome here; do not copy raw reply content into Odoo.
+                    </div>
+                    <notebook>
+                        <page string="Handling audit">
+                            <field name="transition_ids" readonly="1">
+                                <list create="0" delete="0"><field name="occurred_at"/><field name="actor_id"/><field name="from_state"/><field name="to_state"/><field name="action"/><field name="resolution_summary_hash"/></list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
         </field>
     </record>
     <record id="view_openbeatz_replay_request_tree" model="ir.ui.view">
@@ -149,6 +196,9 @@
     <record id="action_openbeatz_delivery_alert" model="ir.actions.act_window">
         <field name="name">Delivery Alerts</field><field name="res_model">openbeatz.marketing.delivery.alert</field><field name="view_mode">list,form</field><field name="domain">[('state','=','open')]</field>
     </record>
+    <record id="action_openbeatz_delivery_reply" model="ir.actions.act_window">
+        <field name="name">Reply Queue</field><field name="res_model">openbeatz.marketing.delivery.reply</field><field name="view_mode">list,form</field><field name="domain">[('state','!=','resolved')]</field>
+    </record>
     <record id="action_openbeatz_replay_request" model="ir.actions.act_window">
         <field name="name">Source Replays</field><field name="res_model">openbeatz.marketing.replay.request</field><field name="view_mode">list</field><field name="domain">[('state','!=','processed')]</field>
     </record>
@@ -162,5 +212,6 @@
     <menuitem id="menu_openbeatz_delivery_provider" name="Delivery Providers" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_provider" sequence="51" groups="group_openbeatz_marketing_manager"/>
     <menuitem id="menu_openbeatz_delivery_receipt" name="Webhook Receipts" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_receipt" sequence="52" groups="group_openbeatz_marketing_manager,group_openbeatz_marketing_operations"/>
     <menuitem id="menu_openbeatz_delivery_alert" name="Delivery Alerts" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_alert" sequence="53" groups="group_openbeatz_marketing_manager,group_openbeatz_marketing_operations"/>
+    <menuitem id="menu_openbeatz_delivery_reply" name="Reply Queue" parent="menu_openbeatz_marketing_root" action="action_openbeatz_delivery_reply" sequence="54" groups="group_openbeatz_marketing_manager,group_openbeatz_marketing_operations"/>
     <menuitem id="menu_openbeatz_replay_request" name="Source Replays" parent="menu_openbeatz_marketing_root" action="action_openbeatz_replay_request" sequence="55" groups="group_openbeatz_marketing_data_steward,group_openbeatz_marketing_operations"/>
 </odoo>

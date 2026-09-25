@@ -7,7 +7,6 @@
         <field name="code">model.action_cleanup()</field>
         <field name="interval_number">1</field>
         <field name="interval_type">days</field>
-        <field name="numbercall">-1</field>
         <field name="active">True</field>
     </record>
     <record id="ir_cron_openbeatz_analytics_snapshots" model="ir.cron">
@@ -17,7 +16,6 @@
         <field name="code">model.sync_scheduled_snapshots()</field>
         <field name="interval_number">1</field>
         <field name="interval_type">days</field>
-        <field name="numbercall">-1</field>
         <field name="active">True</field>
     </record>
 </odoo>

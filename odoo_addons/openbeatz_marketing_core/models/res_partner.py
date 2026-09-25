@@ -29,10 +29,15 @@ class ResPartner(models.Model):
         readonly=True,
     )
 
-    @api.depends("email", "phone", "mobile")
+    # ``mobile`` was not present on the Odoo 19 community model used by the
+    # integration harness.  Keep the dependency list to fields guaranteed by
+    # our supported Odoo versions; the optional field is still folded in below
+    # when an edition provides it.
+    @api.depends("email", "phone")
     def _compute_openbeatz_marketing_identifiers(self):
         for partner in self:
             partner.openbeatz_marketing_email_normalized = _normalize_email(partner.email)
+            mobile = partner.mobile if "mobile" in partner._fields else False
             partner.openbeatz_marketing_phone_normalized = _normalize_phone(
-                partner.mobile or partner.phone
+                mobile or partner.phone
             )

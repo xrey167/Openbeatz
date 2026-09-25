@@ -6,23 +6,18 @@
     </record>
     <record id="group_openbeatz_marketing_user" model="res.groups">
         <field name="name">Marketing Author</field>
-        <field name="category_id" ref="module_category_openbeatz"/>
     </record>
     <record id="group_openbeatz_marketing_manager" model="res.groups">
         <field name="name">Marketing Manager</field>
-        <field name="category_id" ref="module_category_openbeatz"/>
         <field name="implied_ids" eval="[(4, ref('group_openbeatz_marketing_user'))]"/>
     </record>
     <record id="group_openbeatz_marketing_integrator" model="res.groups">
         <field name="name">Marketing Integrator</field>
-        <field name="category_id" ref="module_category_openbeatz"/>
     </record>
     <record id="group_openbeatz_marketing_data_steward" model="res.groups">
         <field name="name">Marketing Data Steward</field>
-        <field name="category_id" ref="module_category_openbeatz"/>
     </record>
     <record id="group_openbeatz_marketing_operations" model="res.groups">
         <field name="name">Marketing Operations</field>
-        <field name="category_id" ref="module_category_openbeatz"/>
     </record>
 </odoo>

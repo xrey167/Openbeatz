@@ -120,6 +120,31 @@ describe("parseOdooSaasControlPlaneRuntimeConfig", () => {
     });
   });
 
+  it("accepts the MCP-only bot credential without requiring JSON-2", () => {
+    expect(
+      parseOdooSaasControlPlaneRuntimeConfig({
+        ...environment,
+        OPENBEATZ_ODOO_BOT_API_KEY: undefined,
+        OPENBEATZ_ODOO_TRANSPORT: "native-mcp",
+        OPENBEATZ_ODOO_MCP_TOKEN: "mcp-only-transport-key"
+      })
+    ).toMatchObject({ odooTransport: "native-mcp", odooMcpToken: "mcp-only-transport-key" });
+  });
+
+  it("composes the native MCP runtime without opening an Odoo connection during initialization", async () => {
+    const nativeMcp = parseOdooSaasControlPlaneRuntimeConfig({
+      ...environment,
+      OPENBEATZ_ODOO_BOT_API_KEY: undefined,
+      OPENBEATZ_ODOO_TRANSPORT: "native-mcp",
+      OPENBEATZ_ODOO_MCP_TOKEN: "mcp-only-transport-key"
+    });
+    const runtime = createOdooSaasControlPlaneRuntime(nativeMcp);
+
+    expect(runtime.config.odooTransport).toBe("native-mcp");
+    await expect(runtime.initialize()).resolves.toBeUndefined();
+    await expect(runtime.close()).resolves.toBeUndefined();
+  });
+
   it("fails closed for an unmapped provider secret or non-32-byte encryption key", () => {
     const missingSecret = { ...environment, OPENBEATZ_AI_PROVIDER_CLIENT_SECRETS_JSON: "{}" };
     expect(() => parseOdooSaasControlPlaneRuntimeConfig(missingSecret)).toThrow(
@@ -160,5 +185,25 @@ describe("parseOdooSaasControlPlaneRuntimeConfig", () => {
       oidcSubject: "corp-admin-1"
     });
     runtime.store.close();
+  });
+
+  it("closes an initialized runtime safely before its listener has opened", async () => {
+    const runtime = createOdooSaasControlPlaneRuntime(
+      parseOdooSaasControlPlaneRuntimeConfig(environment)
+    );
+    await runtime.initialize();
+
+    await expect(runtime.close()).resolves.toBeUndefined();
+    await expect(runtime.close()).resolves.toBeUndefined();
+  });
+
+  it("rejects an agent endpoint outside its configured allow-list during offline configuration parsing", () => {
+    expect(() =>
+      parseOdooSaasControlPlaneRuntimeConfig({
+        ...environment,
+        OPENBEATZ_AI_AGENT_ENDPOINT: "https://untrusted.example.test/mcp",
+        OPENBEATZ_AI_AGENT_ALLOWED_HOSTS: "agent.example.test"
+      })
+    ).toThrow("allow-listed");
   });
 });

@@ -1,0 +1,30 @@
+[Unit]
+Description=OpenBeatz Odoo Online AI Control Plane
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=openbeatz-ai
+Group=openbeatz-ai
+WorkingDirectory=/opt/openbeatz/odoo-saas-control-plane
+EnvironmentFile=/etc/openbeatz/odoo-ai-control-plane.env
+# Validates secret-to-provider correspondence and policy without any network call.
+ExecStartPre=/usr/bin/node /opt/openbeatz/odoo-saas-control-plane/dist/preflight-cli.cjs
+ExecStart=/usr/bin/node /opt/openbeatz/odoo-saas-control-plane/dist/cli.cjs
+Restart=on-failure
+RestartSec=10s
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/openbeatz-ai
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

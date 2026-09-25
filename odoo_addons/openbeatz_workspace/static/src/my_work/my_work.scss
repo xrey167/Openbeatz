@@ -1,0 +1,21 @@
+.o_openbeatz_my_work {
+  max-width: 960px;
+  padding-bottom: 2rem;
+
+  .o_openbeatz_my_work_header {
+    margin: 1.5rem 0;
+  }
+
+  .o_openbeatz_my_work_section {
+    margin-top: 2rem;
+  }
+
+  .o_openbeatz_my_work_task + .o_openbeatz_my_work_task {
+    margin-top: 0.75rem;
+  }
+
+  .o_openbeatz_my_work_status,
+  .o_openbeatz_my_work_empty {
+    padding: 2rem 0;
+  }
+}

@@ -9,7 +9,12 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
+
+from odoo.addons.openbeatz_marketing_core.test_support import user_group_field
 
 from ..models import oauth_ai
 from ..models.oauth_ai import (
@@ -190,7 +195,7 @@ class TestOpenBeatzOAuthAi(SavepointCase):
             {
                 "name": "Other OAuth user",
                 "login": "other-oauth-user@example.test",
-                "groups_id": [(6, 0, [self.env.ref("base.group_user").id])],
+                user_group_field(self.env): [(6, 0, [self.env.ref("base.group_user").id])],
             }
         )
 

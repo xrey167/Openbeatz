@@ -6,5 +6,5 @@ class OpenBeatzAnalyticsOidcProvider(models.Model):
 
     code = fields.Selection(
         selection_add=[("openbeatz_analytics", "OpenBeatz Analytics")],
-        ondelete={"openbeatz_analytics": "set default"},
+        ondelete={"openbeatz_analytics": "cascade"},
     )

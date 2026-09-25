@@ -1,5 +1,7 @@
 from odoo import fields, models
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzEventEngagement(models.Model):
     _name = "openbeatz.marketing.event.engagement"
@@ -33,10 +35,17 @@ class OpenBeatzEventEngagement(models.Model):
     payload_reference = fields.Char()
     version_or_hash = fields.Char(required=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_event_engagement_unique = named_constraint(
             "openbeatz_event_engagement_unique",
-            "unique(source, engagement_type, external_id)",
+            "UNIQUE(source, engagement_type, external_id)",
             "An engagement may only be projected once for its source event.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_event_engagement_unique",
+                "unique(source, engagement_type, external_id)",
+                "An engagement may only be projected once for its source event.",
+            )
+        ]

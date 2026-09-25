@@ -2,8 +2,14 @@ import hashlib
 import json
 
 from odoo import _, fields, models
-from odoo.exceptions import UserError
-from odoo.osv import expression
+from odoo.exceptions import AccessError, UserError
+
+try:
+    from odoo.fields import Domain
+except ImportError:  # Odoo 15-18 compatibility; Domain is public in Odoo 19.
+    from odoo.osv import expression
+
+    Domain = None
 
 
 class OpenBeatzMarketingMailing(models.Model):
@@ -54,10 +60,20 @@ class OpenBeatzMarketingMailing(models.Model):
         campaigns = self.env["openbeatz.marketing.campaign"].sudo().search(
             [("mailing_id", "=", self.id)]
         )
-        if len(campaigns) != 1:
-            raise UserError(
+        if not campaigns:
+            # OpenBeatz must not take over unrelated Odoo mailings.  Once an
+            # active Odoo-mailing policy exists, however, an unlinked mailing
+            # is a deliberate policy violation and fails closed.
+            policy_enabled = self.env["openbeatz.marketing.delivery.policy"].sudo().search_count(
+                [("channel", "=", "email"), ("mode", "=", "odoo_mailing"), ("active", "=", True)]
+            )
+            if not policy_enabled:
+                return False
+            raise AccessError(
                 _("Every marketing mailing must be linked to exactly one OpenBeatz campaign.")
             )
+        if len(campaigns) != 1:
+            raise AccessError(_("A marketing mailing cannot be linked to more than one OpenBeatz campaign."))
         campaign = campaigns[0]
         if campaign.state != "approved" or campaign.delivery_mode != "broadcast":
             raise UserError(_("Only approved broadcast campaigns may queue a mailing."))
@@ -76,6 +92,8 @@ class OpenBeatzMarketingMailing(models.Model):
     def _openbeatz_sendable_recipient_ids(self, candidate_ids):
         self.ensure_one()
         campaign = self._openbeatz_campaign()
+        if not campaign:
+            return candidate_ids
         recipients = self.env["openbeatz.marketing.campaign.recipient"].sudo().search(
             [
                 ("campaign_id", "=", campaign.id),
@@ -106,6 +124,8 @@ class OpenBeatzMarketingMailing(models.Model):
         """Limit Odoo's recipient query to the immutable approved snapshot."""
         self.ensure_one()
         campaign = self._openbeatz_campaign()
+        if not campaign:
+            return super()._get_recipients_domain()
         partner_ids = self.env["openbeatz.marketing.campaign.recipient"].sudo().search(
             [
                 ("campaign_id", "=", campaign.id),
@@ -113,7 +133,10 @@ class OpenBeatzMarketingMailing(models.Model):
                 ("snapshot_status", "=", "eligible"),
             ]
         ).mapped("partner_id").ids
-        return expression.AND([super()._get_recipients_domain() or [], [("id", "in", partner_ids)]])
+        domains = [super()._get_recipients_domain() or [], [("id", "in", partner_ids)]]
+        if Domain is not None:
+            return Domain.AND(domains)
+        return expression.AND(domains)
 
     def _get_remaining_recipients(self):
         self.ensure_one()
@@ -122,10 +145,12 @@ class OpenBeatzMarketingMailing(models.Model):
 
     def action_send_mail(self, res_ids=None):
         self.ensure_one()
+        if not self._openbeatz_campaign():
+            return super().action_send_mail(res_ids)
         candidates = res_ids if res_ids is not None else self._get_remaining_recipients()
         allowed_ids = self._openbeatz_sendable_recipient_ids(candidates)
         if not allowed_ids:
-            raise UserError(_("No approved, sendable recipients remain for this mailing."))
+            raise AccessError(_("No approved, sendable recipients remain for this mailing."))
         # Odoo 19's public send hook is used here so both queued batches and
         # direct calls execute the same final consent and policy gate.
         return super().action_send_mail(allowed_ids)
@@ -138,10 +163,12 @@ class OpenBeatzMarketingMailing(models.Model):
         suppression checks instead of relying on ``action_send_mail``.
         """
         self.ensure_one()
+        if not self._openbeatz_campaign():
+            return super()._action_send_mail(res_ids)
         candidates = res_ids if res_ids is not None else self._get_remaining_recipients()
         allowed_ids = self._openbeatz_sendable_recipient_ids(candidates)
         if not allowed_ids:
-            raise UserError(_("No approved, sendable recipients remain for this mailing."))
+            raise AccessError(_("No approved, sendable recipients remain for this mailing."))
         return super()._action_send_mail(allowed_ids)
 
     def action_put_in_queue(self):

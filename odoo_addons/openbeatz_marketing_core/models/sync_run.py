@@ -4,6 +4,8 @@ from datetime import timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzSyncRun(models.Model):
     _name = "openbeatz.marketing.sync.run"
@@ -100,13 +102,20 @@ class OpenBeatzMarketingReplayRequest(models.Model):
     claim_expires_at = fields.Datetime(readonly=True, index=True)
     error_message = fields.Text(readonly=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_replay_resolution_unique = named_constraint(
             "openbeatz_replay_resolution_unique",
-            "unique(review_id, resolution_version)",
+            "UNIQUE(review_id, resolution_version)",
             "A review resolution can request source replay only once.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_replay_resolution_unique",
+                "unique(review_id, resolution_version)",
+                "A review resolution can request source replay only once.",
+            )
+        ]
 
     @api.model
     def _request_for_review(self, review):
@@ -243,5 +252,8 @@ class OpenBeatzMarketingReplayRequest(models.Model):
 
     @api.model
     def _assert_integrator(self):
-        if not self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_integrator"):
+        if not (
+            self.env.is_superuser()
+            or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
+        ):
             raise AccessError(_("Only the marketing integrator may process source replays."))

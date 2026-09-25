@@ -53,6 +53,17 @@ documented in [the OB26 product catalog guide](docs/odoo-ob26-product-catalog.md
 It records the real item/supplier leads and the evidence still required before
 creating product or budget import files.
 
+For an immediate Odoo Online presentation, use the
+[five-minute OB26 demo runbook](docs/odoo-ob26-demo-runbook.md) and the separate, clearly marked
+fictitious budget and draft-document walkthrough in the
+[OB26 budget operating guide](docs/odoo-ob26-budget-operation.md#live-presentation-fixture-25-september-2026).
+It shows a live EUR 250 plan value and a draft purchase request and bill with
+manually checked demo analytic assignments. The real `Hackschnitzel` product
+proposes the real OB26 analytic accounts through its distribution rule; the
+demo documents were deliberately redirected to isolated demo accounts. This
+does **not** prove commitments or posted actuals, and it does not replace
+approved 2026 amounts.
+
 ## Local Odoo demo check
 
 The repository can verify an Odoo 19 JSON-2 API key from the local shell without
@@ -84,21 +95,30 @@ printing product/customer records or credentials. Odoo Online normally routes a
 single database by host; provide `ODOO_DATABASE` only when the deployment
 requires explicit routing.
 
-The audit deliberately reports unallocated budget amounts, an empty supplier
-catalogue, a missing procurement catalog, and missing marketing source
-prerequisites as incomplete; it never invents budget values or writes records to
-Odoo. It flags any product containing “Hackschnitzel” in its name if configured
-as a service. It also flags known reserve, payroll, bank-charge and interest
-positions if they are imported as procurement products. Budget positions are
-not automatically treated as products: only
-orderable goods and services belong in the procurement catalog. The current
-Odoo export contains standard Odoo product templates and Weekend Ticket, not a
-verified GET/TicketPAY catalog, so the audit does not enforce an invented product
-count. It only counts supplier-role contacts and does not retrieve or print
-their names. It exits with code `2` when the audit completed but setup is
-incomplete, and code `1` for connection/configuration or response errors. The
-RPC user needs read access to the analytic plans/accounts, budgets, products,
-suppliers, distribution models, and model metadata used by this audit.
+The audit deliberately reports unallocated budget amounts, unopened budgets,
+missing supplier terms, and missing marketing source prerequisites as incomplete;
+it never invents budget values or writes records to Odoo. It checks the 213
+position-to-area budget mappings and whether project, cost area, and cost position
+are mandatory on purchase orders and vendor bills. It excludes archived
+placeholder products and recognizes active festival procurement products even
+without an invented article number. The current live catalog includes the
+SKU-free goods product `Hackschnitzel`, but it has no confirmed supplier terms.
+Budget positions are not automatically products: only orderable goods and
+services belong in the procurement catalog. A verified GET/TicketPAY catalog is
+still needed before creating ticket products or customer orders. The audit only
+counts supplier-role contacts and does not retrieve or print their names. It
+exits with code `2` when the audit completed but setup is incomplete, and code
+`1` for connection/configuration or response errors. The RPC user needs read
+access to the analytic plans/accounts and applicability rules, budgets, products,
+suppliers, distribution models, and model metadata used by this audit. See the
+[OB26 budget operating workflow](docs/odoo-ob26-budget-operation.md) before
+booking real documents.
+
+Its GET readiness field follows the source-sync service's current contract:
+`OPENBEATZ_GET_PROJECT_CATALOG_MODE=all` and a token are required. This mode
+reads the complete GET project catalog before selecting current/upcoming
+projects, not an OB26-only allowlist. The audit only checks configuration; it
+does not authorize or start that account-wide retrieval.
 
 Use a dedicated least-privilege demo user and a fresh API key. Do not add the
 key to `.env`, commit it, or paste it into tickets or chat. The key must permit

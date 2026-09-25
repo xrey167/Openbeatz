@@ -302,7 +302,8 @@ export interface WebhookSignalWorkItem {
 export interface DurableWebhookSignalQueue extends WebhookSignalQueue {
   lease(limit: number, leaseMs: number): Promise<readonly WebhookSignalWorkItem[]>;
   acknowledge(id: number): Promise<void>;
-  retry(id: number): Promise<void>;
+  /** Makes a failed item eligible again only after a bounded durable delay. */
+  retry(id: number, retryAfterMs?: number): Promise<void>;
 }
 
 /** Test-only queue; production must use a durable queue shared by all control-plane workers. */
@@ -350,12 +351,24 @@ export const odooSaasPolicySchema = z
   })
   .strict();
 const sensitiveCampaignField =
-  /(?:recipient|contact|partner|email|e-mail|phone|mobile|attachment|binary|body|message|html|content|address|street|postal|zip|domain|audience|member|subscriber)/i;
+  /(?:recipient|contact|partner|email|e-mail|phone|mobile|attachment|binary|body|message|html|content|subject|address|street|postal|zip|domain|audience|member|subscriber)/i;
 const aggregateMetricSuffix = /(?:_count|_total|_sum|_average|_avg|_rate|_percent|_percentage)$/i;
 const relationalOrIdentityField = /(?:^id$|_id$|_ids$|_uid$|_uids$)/i;
+const approvedCampaignAggregateFields = new Set([
+  "state",
+  "mailing_type",
+  "total",
+  "sent",
+  "delivered",
+  "opened",
+  "clicked",
+  "bounced"
+]);
 /**
  * A policy is not merely a caller-provided field list: fields that could contain identities,
  * message bodies, attachment payloads, or targeting definitions are categorically excluded.
+ * Even a benign scalar is rejected unless Marketing has explicitly approved it for this fixed
+ * Odoo Online campaign-context contract.
  */
 export const parseOdooSaasPolicy = (input: unknown): OdooSaasPolicy => {
   const policy = parseWithSchema(odooSaasPolicySchema, input, "Odoo SaaS policy");
@@ -368,6 +381,13 @@ export const parseOdooSaasPolicy = (input: unknown): OdooSaasPolicy => {
     throw new ValidationError(
       `Odoo SaaS policy prohibits non-aggregate campaign field: ${prohibited}`
     );
+  const unapproved = policy.campaignFields.find(
+    (field) => !approvedCampaignAggregateFields.has(field)
+  );
+  if (unapproved !== undefined)
+    throw new ValidationError(`Odoo SaaS policy does not allow campaign field: ${unapproved}`);
+  if (new Set(policy.campaignFields).size !== policy.campaignFields.length)
+    throw new ValidationError("Odoo SaaS policy cannot repeat campaign fields");
   return policy;
 };
 

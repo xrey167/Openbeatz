@@ -127,6 +127,238 @@
         </field>
     </record>
 
+    <record id="view_openbeatz_marketing_source_contract_list" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.source.contract.list</field>
+        <field name="model">openbeatz.marketing.source.contract</field>
+        <field name="arch" type="xml">
+            <list default_order="cutover_blocker desc, source, source_resource, name">
+                <field name="cutover_blocker" widget="boolean_toggle" readonly="1"/>
+                <field name="source"/>
+                <field name="source_resource"/>
+                <field name="name"/>
+                <field name="planned_target"/>
+                <field name="status" widget="badge"/>
+                <field name="owner_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_source_contract_search" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.source.contract.search</field>
+        <field name="model">openbeatz.marketing.source.contract</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="source_resource"/>
+                <field name="planned_target"/>
+                <filter name="filter_blockers" string="Cutover blockers" domain="[('cutover_blocker','=',True)]"/>
+                <filter name="filter_get" string="GET" domain="[('source','=','get')]"/>
+                <filter name="filter_ticketpay" string="TicketPAY" domain="[('source','=','ticketpay')]"/>
+                <filter name="filter_accepted" string="Accepted mappings" domain="[('status','=','accepted')]"/>
+                <filter name="filter_not_in_scope" string="Not in scope" domain="[('status','=','not_in_scope')]"/>
+                <separator/>
+                <filter name="group_source" string="Source" context="{'group_by':'source'}"/>
+                <filter name="group_status" string="Status" context="{'group_by':'status'}"/>
+                <filter name="group_owner" string="Owner" context="{'group_by':'owner_id'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_source_contract_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.source.contract.form</field>
+        <field name="model">openbeatz.marketing.source.contract</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_mark_evidenced" type="object" string="Record schema evidence" class="btn-secondary" invisible="status != 'discovered'"/>
+                    <button name="action_accept" type="object" string="Accept mapping" class="btn-primary" invisible="status != 'evidenced'"/>
+                    <button name="action_mark_not_in_scope" type="object" string="Document not in scope" class="btn-secondary" invisible="status != 'evidenced'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="discovered,evidenced,accepted,not_in_scope"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="not cutover_blocker">
+                        This source contract blocks source reconciliation. Do not map this resource until its schema, relationships, allowlist, and reconciliation evidence are complete.
+                    </div>
+                    <div class="alert alert-success" role="alert" invisible="cutover_blocker">
+                        This source contract has a terminal, auditable decision. A material change reopens it.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="status != 'not_in_scope'">
+                        This omission is documented, but it remains a P0 source-reconciliation blocker. Change the approved programme scope explicitly before relying on it for a JUNE cutover.
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Source boundary">
+                            <field name="contract_key"/>
+                            <field name="source"/>
+                            <field name="source_resource"/>
+                            <field name="planned_target"/>
+                            <field name="owner_id"/>
+                        </group>
+                        <group string="Replay and state">
+                            <field name="schema_version"/>
+                            <field name="identity_field"/>
+                            <field name="occurred_at_field"/>
+                            <field name="cutover_blocker" readonly="1"/>
+                            <field name="transition_count" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Schema and data boundary">
+                            <group>
+                                <field name="relationship_field_summary" placeholder="Exact event, order, product, ticket, organisation, and visitor relationship fields."/>
+                                <field name="allowed_field_summary" placeholder="Allowlisted fields only; never paste a raw provider payload."/>
+                                <field name="prohibited_field_summary" placeholder="PII, secrets, payment instruments, free text, and raw payload fields excluded from Odoo."/>
+                            </group>
+                        </page>
+                        <page string="Evidence and decision">
+                            <group>
+                                <field name="evidence_summary" placeholder="Protected schema capture, provider docs, anonymised fixture, or response metadata reference."/>
+                                <field name="reconciliation_evidence" placeholder="Replay, count, identity, relationship, DLQ, and stated-limit reconciliation evidence."/>
+                                <field name="decision_rationale" placeholder="Required when this contract is documented as not in scope."/>
+                            </group>
+                        </page>
+                        <page string="Contract audit">
+                            <field name="transition_ids" readonly="1">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="create_date"/>
+                                    <field name="actor_id"/>
+                                    <field name="from_status"/>
+                                    <field name="to_status"/>
+                                    <field name="action"/>
+                                    <field name="configuration_hash"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_openbeatz_marketing_source_contract" model="ir.actions.act_window">
+        <field name="name">Source Projection Contracts</field>
+        <field name="res_model">openbeatz.marketing.source.contract</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_openbeatz_marketing_source_contract_search"/>
+        <field name="context">{'search_default_filter_blockers': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create a contract before extending a GET or TicketPAY mapping.</p>
+            <p>Document source semantics, field allowlists, excluded fields, target projection, and reconciliation before a mapping can be accepted.</p>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_readiness_gate_list" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.readiness.gate.list</field>
+        <field name="model">openbeatz.marketing.readiness.gate</field>
+        <field name="arch" type="xml">
+            <list default_order="required_for_cutover desc, sequence">
+                <field name="cutover_blocker" widget="boolean_toggle" readonly="1"/>
+                <field name="phase"/>
+                <field name="name"/>
+                <field name="status" widget="badge"/>
+                <field name="owner_id"/>
+                <field name="transition_count"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_readiness_gate_search" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.readiness.gate.search</field>
+        <field name="model">openbeatz.marketing.readiness.gate</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="owner_id"/>
+                <filter name="filter_blockers" string="Cutover blockers" domain="[('cutover_blocker','=',True)]"/>
+                <filter name="filter_p0" string="P0 operational readiness" domain="[('phase','=','p0')]"/>
+                <filter name="filter_p1" string="P1 campaign acceptance" domain="[('phase','=','p1')]"/>
+                <filter name="filter_accepted" string="Accepted" domain="[('status','=','accepted')]"/>
+                <separator/>
+                <filter name="group_phase" string="Phase" context="{'group_by':'phase'}"/>
+                <filter name="group_owner" string="Owner" context="{'group_by':'owner_id'}"/>
+                <filter name="group_status" string="Status" context="{'group_by':'status'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_readiness_gate_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.readiness.gate.form</field>
+        <field name="model">openbeatz.marketing.readiness.gate</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_start" type="object" string="Start" class="btn-secondary" invisible="status not in ('not_started', 'blocked')"/>
+                    <button name="action_block" type="object" string="Mark blocked" class="btn-secondary" invisible="status not in ('not_started', 'in_progress', 'ready')"/>
+                    <button name="action_mark_ready" type="object" string="Mark evidence ready" class="btn-primary" invisible="status not in ('in_progress', 'blocked')"/>
+                    <button name="action_accept" type="object" string="Accept release gate" class="btn-primary" invisible="status != 'ready'"/>
+                    <button name="action_reopen" type="object" string="Reopen" class="btn-secondary" invisible="status != 'accepted'"/>
+                    <field name="status" widget="statusbar" statusbar_visible="not_started,in_progress,blocked,ready,accepted"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="not cutover_blocker">
+                        This release gate still blocks the JUNE cutover. Record concrete evidence and a dated acceptance.
+                    </div>
+                    <div class="alert alert-success" role="alert" invisible="cutover_blocker">
+                        This release gate is accepted and has an immutable audit trail.
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Gate">
+                            <field name="gate_key"/>
+                            <field name="phase"/>
+                            <field name="required_for_cutover"/>
+                            <field name="owner_id"/>
+                            <field name="transition_count" readonly="1"/>
+                        </group>
+                        <group string="Evidence state">
+                            <field name="cutover_blocker" readonly="1"/>
+                            <field name="blocker_reason" placeholder="Explain why this release gate cannot proceed."/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Scope and evidence">
+                            <group>
+                                <field name="description"/>
+                                <field name="evidence_summary" placeholder="Reference the exact test run, data reconciliation, provider configuration, or runbook."/>
+                                <field name="acceptance_evidence" placeholder="Reference the dated acceptance and accountable approver."/>
+                            </group>
+                        </page>
+                        <page string="Release gate audit">
+                            <field name="transition_ids" readonly="1">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="create_date"/>
+                                    <field name="actor_id"/>
+                                    <field name="from_status"/>
+                                    <field name="to_status"/>
+                                    <field name="action"/>
+                                    <field name="configuration_hash"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_openbeatz_marketing_readiness_gate" model="ir.actions.act_window">
+        <field name="name">JUNE Replacement Release Gates</field>
+        <field name="res_model">openbeatz.marketing.readiness.gate</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_openbeatz_marketing_readiness_gate_search"/>
+        <field name="context">{'search_default_filter_blockers': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Track the operational proof required before switching off JUNE.</p>
+            <p>Each release gate needs concrete evidence, an explicit acceptance, and an immutable transition audit.</p>
+        </field>
+    </record>
+
     <record id="view_openbeatz_marketing_inventory_dashboard_form" model="ir.ui.view">
         <field name="name">openbeatz.marketing.inventory.dashboard.form</field>
         <field name="model">openbeatz.marketing.inventory.dashboard</field>
@@ -135,17 +367,23 @@
                 <sheet>
                     <div class="oe_title">
                         <h1>JUNE Replacement Readiness</h1>
-                        <p class="text-muted">A cutover is ready only when every inventoried asset has an accepted migration or a documented retirement.</p>
+                        <p class="text-muted">A cutover is ready only when every inventoried asset is classified and the independent source, delivery, runtime, and campaign gates are accepted.</p>
                     </div>
                     <div class="alert alert-success" role="alert" invisible="not cutover_ready">
-                        The current inventory has no remaining cutover blockers. Confirm the separate operational and staging gates before switching off JUNE.
+                        Every inventory checkpoint and release gate has been accepted. The recorded evidence is ready for the formal JUNE shutdown decision.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="cutover_ready">
-                        Resolve every cutover blocker below before approving a JUNE shutdown.
+                        Complete the missing inventory checkpoints and release gates before approving a JUNE shutdown.
                     </div>
                     <group col="4">
                         <button name="action_seed_june_inventory" type="object" class="oe_stat_button" icon="fa-list">
                             <span class="o_stat_text">Create missing starter items</span>
+                        </button>
+                        <button name="action_seed_release_gates" type="object" class="oe_stat_button" icon="fa-flag-checkered">
+                            <span class="o_stat_text">Create missing release gates</span>
+                        </button>
+                        <button name="action_seed_source_contracts" type="object" class="oe_stat_button" icon="fa-sitemap">
+                            <span class="o_stat_text">Create source-contract checklist</span>
                         </button>
                         <button name="action_open_cutover_blockers" type="object" class="oe_stat_button" icon="fa-exclamation-triangle">
                             <field name="cutover_blocker_count" widget="statinfo" string="Cutover blockers"/>
@@ -159,6 +397,12 @@
                         <button name="action_open_migration_ready" type="object" class="oe_stat_button" icon="fa-check-circle">
                             <field name="migration_ready_count" widget="statinfo" string="Ready for acceptance"/>
                         </button>
+                        <button name="action_open_release_gate_blockers" type="object" class="oe_stat_button" icon="fa-shield">
+                            <field name="release_gate_blocker_count" widget="statinfo" string="Release-gate blockers"/>
+                        </button>
+                        <button name="action_open_source_contract_blockers" type="object" class="oe_stat_button" icon="fa-random">
+                            <field name="source_contract_blocker_count" widget="statinfo" string="Source-contract blockers"/>
+                        </button>
                     </group>
                     <group string="Inventory status" col="4">
                         <field name="total_count" readonly="1"/>
@@ -166,8 +410,16 @@
                         <field name="migrated_count" readonly="1"/>
                         <field name="retired_count" readonly="1"/>
                     </group>
+                    <group string="Required cutover evidence" col="4">
+                        <field name="inventory_checkpoint_missing_count" readonly="1" string="Missing inventory checkpoints"/>
+                        <field name="inventory_complete" readonly="1"/>
+                        <field name="release_gate_missing_count" readonly="1" string="Missing release gates"/>
+                        <field name="release_gates_complete" readonly="1"/>
+                        <field name="source_contract_missing_count" readonly="1" string="Missing source contracts"/>
+                        <field name="source_contracts_complete" readonly="1"/>
+                    </group>
                     <div class="alert alert-info" role="alert">
-                        The dashboard evaluates the inventory decision gate only. Delivery provider configuration, source reconciliation, production monitoring, and the Odoo 19 staging test remain independent release gates.
+                        The dashboard is fail-closed: an empty or partial checklist is never cutover-ready. Keep raw exports, provider secrets, and customer data outside this evidence view; reference their protected location instead.
                     </div>
                 </sheet>
             </form>
@@ -183,4 +435,6 @@
 
     <menuitem id="menu_openbeatz_marketing_inventory_dashboard" name="JUNE Replacement Readiness" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_dashboard" sequence="5" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
     <menuitem id="menu_openbeatz_marketing_inventory" name="JUNE Replacement Inventory" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_item" sequence="6" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+    <menuitem id="menu_openbeatz_marketing_readiness_gates" name="JUNE Replacement Release Gates" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_readiness_gate" sequence="7" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+    <menuitem id="menu_openbeatz_marketing_source_contracts" name="Source Projection Contracts" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_source_contract" sequence="8" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
 </odoo>

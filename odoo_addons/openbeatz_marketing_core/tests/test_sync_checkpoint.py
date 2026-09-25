@@ -2,7 +2,12 @@ from datetime import timedelta
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
+
+from ..test_support import user_group_field
 
 
 class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
@@ -16,6 +21,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
     def test_successful_completion_then_failure_preserves_resume_state_and_last_success(self):
         source, resource, scope_key = self.scope
         self.checkpoints.begin_scope(source, resource, scope_key)
+        lease_token = self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60)
         complete = self.checkpoints.commit_page(
             source,
             resource,
@@ -24,13 +30,16 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
             "2026-09-24 10:00:00",
             self.counts,
             True,
+            lease_token,
         )
         last_success_at = complete["lastSuccessAt"]
         self.assertEqual(complete["status"], "complete")
         self.assertTrue(last_success_at)
         self.assertFalse(complete["cursor"])
 
+        self.assertTrue(self.checkpoints.release_scope_lease(source, resource, scope_key, lease_token))
         self.checkpoints.begin_scope(source, resource, scope_key)
+        lease_token = self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60)
         page = self.checkpoints.commit_page(
             source,
             resource,
@@ -39,6 +48,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
             "2026-09-24 10:05:00",
             self.counts,
             False,
+            lease_token,
         )
         failed = self.checkpoints.record_failure(source, resource, scope_key, "provider_timeout")
 
@@ -51,6 +61,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
 
     def test_partial_page_does_not_advance_cursor_or_watermark(self):
         source, resource, scope_key = self.scope
+        lease_token = self.checkpoints.acquire_scope_lease(source, resource, scope_key, 60)
         self.checkpoints.commit_page(
             source,
             resource,
@@ -59,6 +70,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
             "2026-09-24 10:00:00",
             self.counts,
             False,
+            lease_token,
         )
         partial_counts = {**self.counts, "processed": 4, "failed": 1}
 
@@ -70,6 +82,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
             "2026-09-24 10:10:00",
             partial_counts,
             True,
+            lease_token,
         )
 
         self.assertEqual(partial["status"], "partial")
@@ -90,7 +103,7 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
             {
                 "name": "Checkpoint Readonly User",
                 "login": "checkpoint-readonly@example.test",
-                "groups_id": [(6, 0, [internal_user_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_user_group.id])],
             }
         )
 
@@ -110,6 +123,20 @@ class TestOpenBeatzMarketingSyncCheckpoint(SavepointCase):
         self.assertFalse(checkpoint["cursor"])
         self.assertFalse(checkpoint["lastSuccessAt"])
         self.assertFalse(self.checkpoints.search_count([("scope_key", "=", self.scope[2])]))
+
+    def test_source_sync_capability_contract_is_versioned_and_integrator_only(self):
+        self.assertEqual(self.checkpoints.get_source_sync_capabilities(), {"contractVersion": 1})
+
+        internal_user_group = self.env.ref("base.group_user")
+        user = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Checkpoint Capability User",
+                "login": "checkpoint-capability@example.test",
+                user_group_field(self.env): [(6, 0, [internal_user_group.id])],
+            }
+        )
+        with self.assertRaises(AccessError):
+            self.checkpoints.with_user(user).get_source_sync_capabilities()
 
     def test_scope_lease_serializes_workers_and_fences_expired_owner(self):
         source, resource, scope_key = self.scope

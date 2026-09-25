@@ -1,6 +1,7 @@
 {
     "name": "OpenBeatz Marketing Campaigns",
     "summary": "Consent-aware event segments, campaign approval, and attribution",
+    "author": "OpenBeatz",
     "version": "19.0.1.3.0",
     "category": "Marketing",
     "license": "LGPL-3",

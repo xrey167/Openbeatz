@@ -1,7 +1,8 @@
 {
     "name": "OpenBeatz Marketing Migration Inventory",
     "summary": "Evidence-based JUNE to Odoo replacement inventory",
-    "version": "19.0.1.1.0",
+    "author": "OpenBeatz",
+    "version": "19.0.1.3.0",
     "category": "Marketing",
     "license": "LGPL-3",
     "depends": ["openbeatz_marketing_core"],

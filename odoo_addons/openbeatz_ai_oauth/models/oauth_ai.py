@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from datetime import timedelta
 from urllib.parse import urlencode, urlparse
 
@@ -16,6 +17,8 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,9 +91,16 @@ class OpenBeatzAiOauthProvider(models.Model):
         required=True,
     )
 
-    _sql_constraints = [
-        ("openbeatz_ai_oauth_provider_code_uniq", "unique(code)", "Each provider code can only be configured once."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_ai_oauth_provider_code_uniq = named_constraint(
+            "openbeatz_ai_oauth_provider_code_uniq",
+            "UNIQUE(code)",
+            "Each provider code can only be configured once.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_ai_oauth_provider_code_uniq", "unique(code)", "Each provider code can only be configured once."),
+        ]
 
     @api.constrains(
         "state",
@@ -327,13 +337,20 @@ class OpenBeatzAiOauthConnection(models.Model):
         readonly=True,
     )
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_ai_oauth_connection_user_provider_uniq = named_constraint(
             "openbeatz_ai_oauth_connection_user_provider_uniq",
-            "unique(user_id, provider_id)",
+            "UNIQUE(user_id, provider_id)",
             "Each user can only have one connection to a provider.",
-        ),
-    ]
+        )
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_ai_oauth_connection_user_provider_uniq",
+                "unique(user_id, provider_id)",
+                "Each user can only have one connection to a provider.",
+            ),
+        ]
 
     @api.model
     def _fernet(self):

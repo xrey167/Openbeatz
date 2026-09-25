@@ -8,6 +8,8 @@ from datetime import timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 _PROVIDER_CODE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -33,13 +35,20 @@ class OpenBeatzMarketingSuppression(models.Model):
     lifted_at = fields.Datetime()
     lifted_by = fields.Many2one("res.users")
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_suppression_unique = named_constraint(
             "openbeatz_suppression_unique",
-            "unique(partner_id, channel, reason, source, proof_reference)",
+            "UNIQUE(partner_id, channel, reason, source, proof_reference)",
             "The suppression event is already recorded.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_suppression_unique",
+                "unique(partner_id, channel, reason, source, proof_reference)",
+                "The suppression event is already recorded.",
+            )
+        ]
 
     def action_lift(self):
         self.write({"active": False, "lifted_at": fields.Datetime.now(), "lifted_by": self.env.user.id})
@@ -73,13 +82,20 @@ class OpenBeatzMarketingDeliveryEvent(models.Model):
     payload_reference = fields.Char()
     version_or_hash = fields.Char(required=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_delivery_event_unique = named_constraint(
             "openbeatz_delivery_event_unique",
-            "unique(source, provider_event_id)",
+            "UNIQUE(source, provider_event_id)",
             "A provider delivery event may only be recorded once.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_delivery_event_unique",
+                "unique(source, provider_event_id)",
+                "A provider delivery event may only be recorded once.",
+            )
+        ]
 
 
 class OpenBeatzMarketingDeliveryProvider(models.Model):
@@ -103,13 +119,20 @@ class OpenBeatzMarketingDeliveryProvider(models.Model):
     timeout_alert_threshold = fields.Integer(default=3, required=True)
     timeout_alert_window_minutes = fields.Integer(default=5, required=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_delivery_provider_code_unique = named_constraint(
             "openbeatz_delivery_provider_code_unique",
-            "unique(code)",
+            "UNIQUE(code)",
             "A delivery provider code may only be configured once.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_delivery_provider_code_unique",
+                "unique(code)",
+                "A delivery provider code may only be configured once.",
+            )
+        ]
 
     @api.constrains(
         "code",
@@ -166,17 +189,25 @@ class OpenBeatzMarketingDeliveryWebhookReceipt(models.Model):
     run_id = fields.Many2one("openbeatz.marketing.sync.run", ondelete="set null", index=True)
     error_code = fields.Char()
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_delivery_webhook_receipt_unique = named_constraint(
             "openbeatz_delivery_webhook_receipt_unique",
-            "unique(provider_id, request_hash)",
+            "UNIQUE(provider_id, request_hash)",
             "This webhook request has already been recorded.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_delivery_webhook_receipt_unique",
+                "unique(provider_id, request_hash)",
+                "This webhook request has already been recorded.",
+            )
+        ]
 
 
 class OpenBeatzMarketingDeliveryAlert(models.Model):
     _name = "openbeatz.marketing.delivery.alert"
+    _inherit = ["mail.thread", "mail.activity.mixin"]
     _description = "OpenBeatz Marketing Delivery Alert"
     _order = "last_seen_at desc, id desc"
 
@@ -198,8 +229,93 @@ class OpenBeatzMarketingDeliveryAlert(models.Model):
     acknowledged_at = fields.Datetime()
     acknowledged_by = fields.Many2one("res.users", ondelete="set null")
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        alerts = super().create(vals_list)
+        alerts._schedule_operations_activities()
+        return alerts
+
+    def _operations_users(self):
+        """Return active internal Operations users, falling back to Managers.
+
+        A delivery outage should appear in a user's native Odoo activity inbox,
+        but a deployment without Operations users must not silently lose the
+        alert.  The Manager fallback covers that bootstrap state without adding
+        a shared inbox or an external notification dependency.
+        """
+
+        def group_users(xml_id):
+            group = self.env.ref(xml_id, raise_if_not_found=False)
+            if not group:
+                return self.env["res.users"]
+            field_name = next(
+                (name for name in ("users", "user_ids") if name in group._fields), None
+            )
+            users = group.sudo()[field_name] if field_name else self.env["res.users"]
+            return users.filtered(lambda user: user.active and not user.share)
+
+        operations_users = group_users(
+            "openbeatz_marketing_core.group_openbeatz_marketing_operations"
+        )
+        return operations_users or group_users(
+            "openbeatz_marketing_core.group_openbeatz_marketing_manager"
+        )
+
+    @api.model
+    def _operations_activity_summary(self):
+        return _("OpenBeatz delivery alert")
+
+    def _schedule_operations_activities(self):
+        activity_model = self.env["mail.activity"].sudo()
+        todo_type = self.env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
+        if not todo_type:
+            return
+        for alert in self:
+            for user in alert._operations_users():
+                existing = activity_model.search(
+                    [
+                        ("res_model", "=", alert._name),
+                        ("res_id", "=", alert.id),
+                        ("activity_type_id", "=", todo_type.id),
+                        ("user_id", "=", user.id),
+                        ("summary", "=", alert._operations_activity_summary()),
+                        ("active", "=", True),
+                    ],
+                    limit=1,
+                )
+                if not existing:
+                    alert.sudo().activity_schedule(
+                        "mail.mail_activity_data_todo",
+                        date_deadline=fields.Date.context_today(alert),
+                        summary=alert._operations_activity_summary(),
+                        note=_("Review the linked delivery alert and record the incident outcome."),
+                        user_id=user.id,
+                    )
+
+    def _complete_operations_activities(self):
+        todo_type = self.env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
+        if not todo_type:
+            return
+        activities = self.env["mail.activity"].sudo().search(
+            [
+                ("res_model", "=", self._name),
+                ("res_id", "in", self.ids),
+                ("activity_type_id", "=", todo_type.id),
+                ("summary", "=", self._operations_activity_summary()),
+                ("active", "=", True),
+            ]
+        )
+        if activities:
+            activities.action_done()
+
     def action_acknowledge(self):
-        self.check_access_rights("read")
+        # ``check_access`` combines the legacy model and record-rule checks
+        # on Odoo 18+. Retain the older API for the Odoo 15-17 support range.
+        if hasattr(self, "check_access"):
+            self.check_access("read")
+        else:
+            self.check_access_rights("read")
+            self.check_access_rule("read")
         if not self.env.is_superuser() and not (
             self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_manager")
             or self.env.user.has_group("openbeatz_marketing_core.group_openbeatz_marketing_operations")
@@ -214,6 +330,7 @@ class OpenBeatzMarketingDeliveryAlert(models.Model):
                 "acknowledged_by": self.env.user.id,
             }
         )
+        self._complete_operations_activities()
 
     def write(self, values):
         # Alert evidence is immutable to every ordinary user and API client.
@@ -349,7 +466,10 @@ class OpenBeatzMarketingDeliveryWebhook(models.AbstractModel):
             [
                 ("source", "=", provider.code),
                 ("event_type", "=", "provider_timeout"),
-                ("occurred_at", ">=", window_start),
+                # Alert on the rate at which timeouts reach this gateway, not
+                # the provider-supplied occurrence timestamp.  A delayed
+                # delivery report must still surface an active outage.
+                ("create_date", ">=", window_start),
             ]
         )
         if count >= provider.timeout_alert_threshold:
@@ -429,6 +549,8 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
                     "proof_reference": event.get("payloadReference") or event["externalId"],
                 }
             )
+        if event_type == "reply":
+            self.env["openbeatz.marketing.delivery.reply"].sudo().create_from_delivery(delivery)
         self.env["openbeatz.marketing.external.identity"].bind(
             event["source"],
             event["entityType"],

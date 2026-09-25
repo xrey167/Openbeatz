@@ -33,7 +33,7 @@ Ein betreibbarer, read-only Hintergrunddienst synchronisiert freigegebene GET- u
 - Zustand und Laufstatus bleiben in Odoo; keine zusätzliche Queue oder lokale nicht gesicherte Checkpoint-DB.
 - Der Odoo-Service-Login ist ein dedizierter, minimal berechtigter Integrationsnutzer. Interaktive per-user OAuth bleibt separat.
 - Logs und Healthchecks enthalten keine Credentials, Tokens, PII oder unredigierte Provider-Payloads.
-- GET-Projekt- und TicketPAY-Event-Allowlist begrenzt alle initialen und inkrementellen Scopes.
+- TicketPAY-Event-Scopes sind durch die Event-Allowlist begrenzt. GET muss für die Projekt-ID-Erkennung den organisationsweiten Projektkatalog lesen; der Nutzer hat diesen Metadaten-Lesezugriff am 2026-09-25 ausdrücklich freigegeben. Vor dem Mapping in Odoo werden ausschließlich Projekte aus der konfigurierten GET-Allowlist verarbeitet. Ein vollständiger Kataloglauf schlägt fehl, wenn eine freigegebene Projekt-ID nicht gefunden wird.
 
 ### Non-functional requirements
 
@@ -131,6 +131,7 @@ Ein betreibbarer, read-only Hintergrunddienst synchronisiert freigegebene GET- u
    - Change Review focus: period semantics, Partial-Run-Promotion, Datenminimierung und korrekte Freshnesslabels.
 
 6. **Odoo 15–19 wird durch Transport- und Addon-Matrix unterstützt**
+   - Status: version detection and transport routing are implemented for JSON-RPC (15–18) and JSON-2 (19), with fail-closed unknown-version handling. Addon manifests/compatibility and the Odoo 15–19 runtime matrix remain pending; transport support alone is not end-to-end version support.
    - Value: derselbe Dienst kann installierte Odoo-Versionen über denselben internen Vertrag ansprechen, ohne beliebige Versionen ungeprüft zu behaupten.
    - Work: `/web/version`-/Capability-Erkennung und Adapterrouting; bisherige External-RPC-Nutzung für Odoo 15–18, JSON-2 für Odoo 19; Marketing-Core-/Event-Marketing-/Sync-Status-Addons versionskompatibel verpacken; CI-Testcontainer für 15, 16, 17, 18 und 19 dokumentieren.
    - Dependencies: Slices 1–5 stabil; verfügbares Docker/CI und API-fähige Odoo-Edition für Integrationstests.
@@ -139,6 +140,7 @@ Ein betreibbarer, read-only Hintergrunddienst synchronisiert freigegebene GET- u
    - Change Review focus: echte Versionskompatibilität statt nur Transport, Auth-Schema, RPC-Abkündigung und Addon-Abhängigkeiten.
 
 7. **Dienst ist installierbar, beobachtbar und staging-freigabefähig**
+   - Status: reference systemd unit and operator instructions are implemented, with a static contract test. The Windows service-wrapper profile, systemd host verification, secret-manager integration, rollback drill, and staging evidence remain pending.
    - Value: ein Operator kann den Dienst sicher einrichten, prüfen, neu starten, abschalten und eine Wiederherstellung demonstrieren.
    - Work: systemd-Unit mit least-privilege user, Restart/Shutdown/EnvironmentFile-Secret-Referenzen; Windows-Betriebsprofil und erforderlichen Wrapper transparent dokumentieren; Health-/Statusausgabe ohne sensible Daten; per-source disable, Rotation, Rollback- und Staging-Runbook.
    - Dependencies: Slices 1–6; tatsächliche Hosting-/Tarif-/Secret-Manager-Auswahl.

@@ -69,6 +69,14 @@ const fixture = () => {
   }
 
   const budget = { id: 50, name: "OB26 2026 – Festivalbudget", state: "draft" };
+  const applicabilities = plans.flatMap((plan) =>
+    ["purchase_order", "bill"].map((business_domain) => ({
+      analytic_plan_id: relation(plan.id, plan.name),
+      business_domain,
+      applicability: "mandatory",
+      company_id: relation(1, "Openbeatz")
+    }))
+  );
   const budgetLines = positions.map((position, index) => ({
     id: 1000 + index,
     budget_analytic_id: relation(budget.id, budget.name),
@@ -110,6 +118,7 @@ const fixture = () => {
 
   return {
     plans,
+    applicabilities,
     accounts,
     budgets: [budget],
     budgetLines,
@@ -135,6 +144,111 @@ const fixture = () => {
 };
 
 describe("OB26 Odoo audit", () => {
+  it("recognizes the current Odoo names and an active SKU-free good without counting archived placeholders", () => {
+    const data = fixture();
+    data.plans[1].name = "Kostenbereiche";
+    data.plans[2].name = "Kostenpositionen";
+    data.budgets[0].name = "Festivalbudget OB26 2026";
+    data.products.forEach((product) => {
+      product.active = false;
+    });
+    data.products.push({
+      id: 900,
+      name: "Hackschnitzel",
+      default_code: false,
+      active: true,
+      type: "consu",
+      purchase_ok: true,
+      sale_ok: false,
+      seller_ids: [],
+      categ_id: relation(99, "OpenBeatz / Festival 2026 / Beschaffung / Material & Anschaffungen")
+    });
+    data.variants.push({ id: 901, product_tmpl_id: relation(900, "Hackschnitzel") });
+    data.distributionRules.push({
+      id: 902,
+      product_id: relation(901, "Hackschnitzel"),
+      company_id: relation(1, "Openbeatz"),
+      analytic_distribution: {
+        [`100,${data.accounts.find((account) => account.code === "OB26-AREA-02").id},${data.accounts.find((account) => account.code === "OB26-26-02-005").id}`]: 100
+      }
+    });
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toEqual([]);
+    expect(result.counts).toMatchObject({
+      analyticPlans: 3,
+      costAreas: 16,
+      costPositions: 213,
+      budgetLines: 213,
+      procurementProducts: 1,
+      procurementProductTypes: { consu: 1 },
+      productsWithValidBudgetDistribution: 1
+    });
+    expect(result.pending).toContain("procurement_supplier_terms_missing");
+    expect(result.pending).toContain("festival_budget_not_open");
+  });
+
+  it("rejects duplicate budget coverage and a position assigned to the wrong cost area", () => {
+    const data = fixture();
+    const duplicatedPosition = data.budgetLines[1].x_plan42_id;
+    data.budgetLines[0].x_plan42_id = duplicatedPosition;
+    data.budgetLines[2].x_plan41_id = relation(202, "Area 2");
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("budget_position_coverage_incomplete");
+    expect(result.issues).toContain("budget_line_analytic_mapping_invalid");
+  });
+
+  it("detects when a purchase order or vendor bill can omit a budget dimension", () => {
+    const data = fixture();
+    data.applicabilities = data.applicabilities.filter(
+      (rule) => !(rule.analytic_plan_id[0] === 42 && rule.business_domain === "bill")
+    );
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("purchase_and_bill_analytic_enforcement_missing");
+    expect(result.counts.mandatoryPurchaseAndBillPlanRules).toBe(5);
+  });
+
+  it("does not count category-restricted mandatory rules as universal coverage", () => {
+    const data = fixture();
+    const purchaseAreaRule = data.applicabilities.find(
+      (rule) => rule.analytic_plan_id[0] === 41 && rule.business_domain === "purchase_order"
+    );
+    purchaseAreaRule.product_categ_id = relation(99, "Festival Procurement");
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("purchase_and_bill_analytic_enforcement_missing");
+    expect(result.counts.mandatoryPurchaseAndBillPlanRules).toBe(5);
+  });
+
+  it("accepts a plan that is mandatory by default when it has no domain override", () => {
+    const data = fixture();
+    data.plans[0].default_applicability = "mandatory";
+    data.applicabilities = data.applicabilities.filter((rule) => rule.analytic_plan_id[0] !== 1);
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toEqual([]);
+    expect(result.counts.mandatoryPurchaseAndBillPlanRules).toBe(6);
+  });
+
+  it("does not require a nonzero plan amount on every position", () => {
+    const data = fixture();
+    data.budgets[0].state = "open";
+    data.budgetLines[0].budget_amount = 1000;
+
+    const result = auditOb26Data(data);
+
+    expect(result.pending).not.toContain("budget_amounts_not_entered");
+    expect(result.pending).not.toContain("festival_budget_not_open");
+    expect(result.counts.budgetAmountsEntered).toBe(1);
+  });
+
   it("selects dynamic analytic columns from Odoo model metadata", () => {
     expect(
       budgetLineAuditFieldsFromMetadata([
@@ -164,6 +278,7 @@ describe("OB26 Odoo audit", () => {
       requestedModels.push({ model, fields: request.fields, domain: request.domain });
       let result;
       if (model === "account.analytic.plan") result = data.plans;
+      else if (model === "account.analytic.applicability") result = data.applicabilities;
       else if (model === "account.analytic.account") result = data.accounts;
       else if (model === "budget.analytic") result = data.budgets;
       else if (model === "budget.line") result = data.budgetLines;
@@ -209,6 +324,9 @@ describe("OB26 Odoo audit", () => {
       expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan41_id");
       expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan42_id");
       expect(requestedModels[budgetLineRead]?.fields).not.toContain("x_plan7_id");
+      expect(
+        requestedModels.some((request) => request.model === "account.analytic.applicability")
+      ).toBe(true);
       expect(result.counts.budgetLinesWithAllAnalyticDimensions).toBe(213);
     } finally {
       vi.useRealTimers();
@@ -233,14 +351,27 @@ describe("OB26 Odoo audit", () => {
       productsWithValidBudgetDistribution: 12,
       productDistributionRules: 12
     });
-    expect(result.pending).toContain("budget_amounts_not_fully_entered");
+    expect(result.pending).toContain("budget_amounts_not_entered");
     expect(result.pending).toContain("supplier_catalog_empty");
     expect(result.pending).toContain("marketing_addon_missing");
     expect(result.pending).toContain("duplicate_studio_mailing_field_present");
     expect(result.marketing.studioAiRequestRequiredFieldCount).toBe(10);
     expect(result.marketing.studioAiRequestDuplicateMailingFieldPresent).toBe(true);
-    expect(result.pending).toContain("get_source_connection_or_allowlist_missing");
+    expect(result.pending).toContain("get_source_connection_or_full_catalog_mode_missing");
     expect(result.pending).toContain("ticketpay_source_connection_or_allowlist_missing");
+  });
+
+  it("reports the explicit account-wide GET catalog mode instead of an obsolete allowlist", () => {
+    const result = auditOb26Data(fixture(), {
+      OPENBEATZ_GET_BEARER_TOKEN: "test-token",
+      OPENBEATZ_GET_PROJECT_CATALOG_MODE: "all"
+    });
+
+    expect(result.marketing.sourceConnectionsConfigured).toMatchObject({
+      getTokenConfigured: true,
+      getFullCatalogModeConfigured: true
+    });
+    expect(result.pending).not.toContain("get_source_connection_or_full_catalog_mode_missing");
   });
 
   it("detects a product rule that points to a different budget position", () => {

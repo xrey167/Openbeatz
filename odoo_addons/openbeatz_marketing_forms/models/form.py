@@ -3,6 +3,8 @@ import hashlib
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzMarketingConsentTextVersion(models.Model):
     _name = "openbeatz.marketing.consent.text.version"
@@ -18,9 +20,16 @@ class OpenBeatzMarketingConsentTextVersion(models.Model):
     active = fields.Boolean(default=True)
     submission_ids = fields.One2many("openbeatz.marketing.form.submission", "consent_text_id")
 
-    _sql_constraints = [
-        ("openbeatz_consent_text_version_unique", "unique(purpose, version)", "This consent text version already exists for the purpose."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_consent_text_version_unique = named_constraint(
+            "openbeatz_consent_text_version_unique",
+            "UNIQUE(purpose, version)",
+            "This consent text version already exists for the purpose.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_consent_text_version_unique", "unique(purpose, version)", "This consent text version already exists for the purpose."),
+        ]
 
     @api.depends("body_html")
     def _compute_body_sha256(self):
@@ -163,9 +172,16 @@ class OpenBeatzMarketingFormMigrationAudit(models.Model):
     migration_key = fields.Char(required=True, readonly=True, index=True)
     details = fields.Text(required=True, readonly=True)
 
-    _sql_constraints = [
-        ("openbeatz_form_migration_audit_unique", "unique(migration_key)", "This migration audit already exists."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_form_migration_audit_unique = named_constraint(
+            "openbeatz_form_migration_audit_unique",
+            "UNIQUE(migration_key)",
+            "This migration audit already exists.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_form_migration_audit_unique", "unique(migration_key)", "This migration audit already exists."),
+        ]
 
     def write(self, vals):
         raise UserError(_("Migration audit records are immutable."))
@@ -184,6 +200,13 @@ class OpenBeatzMarketingFormMigrationReview(models.Model):
     details = fields.Text(required=True)
     state = fields.Selection([("open", "Open"), ("resolved", "Resolved")], required=True, default="open")
 
-    _sql_constraints = [
-        ("openbeatz_form_migration_review_unique", "unique(form_id, reason)", "This migration review already exists."),
-    ]
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_form_migration_review_unique = named_constraint(
+            "openbeatz_form_migration_review_unique",
+            "UNIQUE(form_id, reason)",
+            "This migration review already exists.",
+        )
+    else:
+        _sql_constraints = [
+            ("openbeatz_form_migration_review_unique", "unique(form_id, reason)", "This migration review already exists."),
+        ]

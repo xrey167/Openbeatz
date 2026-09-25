@@ -6,9 +6,13 @@ from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
 
 from ..models.ingestion import OpenBeatzMarketingIngestion
+from ..test_support import user_group_field
 
 
 class TestOpenBeatzMarketingIngestion(SavepointCase):
@@ -418,7 +422,7 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             {
                 "name": "Marketing Integrator",
                 "login": "marketing-integrator@example.test",
-                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, integrator_group.id])],
             }
         )
         response = self.ingestion.with_user(integrator).ingest(
@@ -462,7 +466,7 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             {
                 "name": "Consent Integrator",
                 "login": "consent-integrator@example.test",
-                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, integrator_group.id])],
             }
         )
         with self.assertRaises(AccessError):
@@ -556,7 +560,7 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             {
                 "name": "Replay Integrator",
                 "login": "replay-integrator@example.test",
-                "groups_id": [(6, 0, [internal_user_group.id, integrator_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, integrator_group.id])],
             }
         )
         requests = self.env["openbeatz.marketing.replay.request"].with_user(integrator).list_requested()
@@ -603,14 +607,14 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             {
                 "name": "Marketing Author",
                 "login": "author-review@example.test",
-                "groups_id": [(6, 0, [internal_group.id, author_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_group.id, author_group.id])],
             }
         )
         steward = self.env["res.users"].with_context(no_reset_password=True).create(
             {
                 "name": "Marketing Data Steward",
                 "login": "steward-review@example.test",
-                "groups_id": [(6, 0, [internal_group.id, steward_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_group.id, steward_group.id])],
             }
         )
         with self.assertRaises(AccessError):
@@ -678,6 +682,108 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             1,
         )
 
+    def test_provider_reply_creates_one_assignable_privacy_preserving_queue_entry(self):
+        contact = self.ingestion.ingest(self.event)
+        reply_event = {
+            "source": "test-esp",
+            "entityType": "delivery",
+            "externalId": "esp-reply-42",
+            "occurredAt": "2026-09-24 13:00:00",
+            "correlationId": "reply-correlation-42",
+            "versionOrHash": "sha256:esp-reply-42",
+            "payloadReference": "vault://esp/events/esp-reply-42",
+            "data": {
+                "channel": "email",
+                "eventType": "reply",
+                "partnerIdentity": {
+                    "source": "ticketpay",
+                    "entityType": "contact",
+                    "externalId": "customer-42",
+                },
+                "messageReference": "message-esp-reply-42",
+            },
+        }
+
+        accepted = self.ingestion.ingest(reply_event)
+        replay = self.ingestion.ingest(reply_event)
+        reply = self.env["openbeatz.marketing.delivery.reply"].search([])
+
+        self.assertEqual(contact["outcome"], "accepted")
+        self.assertEqual(accepted["outcome"], "accepted")
+        self.assertEqual(replay["outcome"], "idempotentReplay")
+        self.assertEqual(len(reply), 1)
+        self.assertEqual(reply.state, "new")
+        self.assertEqual(reply.partner_id.id, contact["targetId"])
+        self.assertEqual(reply.payload_reference, "vault://esp/events/esp-reply-42")
+        self.assertEqual(reply.transition_ids.action, "received_from_provider")
+        self.assertFalse("message_body" in reply._fields)
+
+    def test_reply_queue_allows_only_controlled_assignment_and_resolution(self):
+        self.ingestion.ingest(self.event)
+        self.ingestion.ingest(
+            {
+                "source": "test-esp",
+                "entityType": "delivery",
+                "externalId": "esp-reply-lifecycle-42",
+                "occurredAt": "2026-09-24 13:00:00",
+                "correlationId": "reply-lifecycle-correlation-42",
+                "versionOrHash": "sha256:esp-reply-lifecycle-42",
+                "payloadReference": "vault://esp/events/esp-reply-lifecycle-42",
+                "data": {
+                    "channel": "email",
+                    "eventType": "reply",
+                    "partnerIdentity": {
+                        "source": "ticketpay",
+                        "entityType": "contact",
+                        "externalId": "customer-42",
+                    },
+                    "messageReference": "message-esp-reply-lifecycle-42",
+                },
+            }
+        )
+        reply = self.env["openbeatz.marketing.delivery.reply"].search([])
+        operations_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_operations"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        operator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Reply Operator",
+                "login": "reply-operator@example.test",
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, operations_group.id])],
+            }
+        )
+
+        with self.assertRaises(AccessError):
+            self.env["openbeatz.marketing.delivery.reply"].create(
+                {"delivery_event_id": reply.delivery_event_id.id}
+            )
+        with self.assertRaises(AccessError):
+            reply.with_user(operator).write({"state": "resolved"})
+
+        reply.with_user(operator).action_take()
+        reply.invalidate_recordset()
+        self.assertEqual(reply.state, "assigned")
+        self.assertEqual(reply.assigned_to, operator)
+        reply.with_user(operator).write(
+            {"resolution_summary": "Provider mailbox ticket opened; no message body copied."}
+        )
+        reply.with_user(operator).action_resolve()
+        reply.invalidate_recordset()
+        self.assertEqual(reply.state, "resolved")
+        self.assertEqual(reply.resolved_by, operator)
+        self.assertEqual(len(reply.transition_ids), 3)
+        self.assertEqual(reply.transition_ids[0].action, "resolved")
+        with self.assertRaises(AccessError):
+            reply.with_user(operator).write({"resolution_summary": "cannot change evidence"})
+
+        reply.with_user(operator).action_reopen()
+        reply.invalidate_recordset()
+        self.assertEqual(reply.state, "new")
+        self.assertFalse(reply.resolution_summary)
+        self.assertEqual(len(reply.transition_ids), 4)
+        self.assertEqual(reply.transition_ids[0].action, "reopened")
+
     def test_delivery_webhook_rejects_a_tampered_signature_before_any_business_write(self):
         secret = "unit-test-tampered-signature-secret"
         self.env["ir.config_parameter"].sudo().set_param(
@@ -742,10 +848,75 @@ class TestOpenBeatzMarketingIngestion(SavepointCase):
             {
                 "name": "Marketing Operations",
                 "login": "operations-delivery-alert@example.test",
-                "groups_id": [(6, 0, [internal_user_group.id, operations_group.id])],
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, operations_group.id])],
             }
         )
         timeout_alert.with_user(operations_user).action_acknowledge()
         self.assertEqual(timeout_alert.state, "acknowledged")
         with self.assertRaises(AccessError):
             timeout_alert.with_user(operations_user).write({"observed_count": 0})
+
+    def test_delivery_alert_creates_and_completes_operations_activity(self):
+        self.ingestion.ingest(self.event)
+        operations_group = self.env.ref(
+            "openbeatz_marketing_core.group_openbeatz_marketing_operations"
+        )
+        internal_user_group = self.env.ref("base.group_user")
+        operations_user = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Operations Activity Recipient",
+                "login": "operations-activity@example.test",
+                user_group_field(self.env): [(6, 0, [internal_user_group.id, operations_group.id])],
+            }
+        )
+        secret = "unit-test-activity-alert-secret"
+        self.env["ir.config_parameter"].sudo().set_param(
+            "openbeatz_marketing.delivery_webhook_secret.activity-esp", secret
+        )
+        provider = self.env["openbeatz.marketing.delivery.provider"].create(
+            {"name": "Activity ESP", "code": "activity-esp", "timeout_alert_threshold": 1}
+        )
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-activity-timeout-42", "provider_timeout")
+        )
+        result = self.env["openbeatz.marketing.delivery.webhook"].process(
+            "activity-esp", timestamp, signature, raw_body
+        )
+        self.assertEqual(result["outcome"], "accepted")
+        alert = self.env["openbeatz.marketing.delivery.alert"].search(
+            [("provider_id", "=", provider.id), ("alert_type", "=", "provider_timeout")]
+        )
+        activity = self.env["mail.activity"].search(
+            [
+                ("res_model", "=", "openbeatz.marketing.delivery.alert"),
+                ("res_id", "=", alert.id),
+                ("user_id", "=", operations_user.id),
+                ("summary", "=", "OpenBeatz delivery alert"),
+                ("active", "=", True),
+            ]
+        )
+        self.assertEqual(len(activity), 1)
+
+        timestamp, signature, raw_body = self._signed_delivery_request(
+            secret, self._delivery_event("esp-activity-timeout-43", "provider_timeout")
+        )
+        self.env["openbeatz.marketing.delivery.webhook"].process(
+            "activity-esp", timestamp, signature, raw_body
+        )
+        self.assertEqual(
+            self.env["mail.activity"].search_count(
+                [
+                    ("res_model", "=", "openbeatz.marketing.delivery.alert"),
+                    ("res_id", "=", alert.id),
+                    ("user_id", "=", operations_user.id),
+                    ("summary", "=", "OpenBeatz delivery alert"),
+                    ("active", "=", True),
+                ]
+            ),
+            1,
+        )
+
+        alert.with_user(operations_user).action_acknowledge()
+        activity.invalidate_recordset()
+        self.assertEqual(alert.state, "acknowledged")
+        self.assertFalse(activity.active)

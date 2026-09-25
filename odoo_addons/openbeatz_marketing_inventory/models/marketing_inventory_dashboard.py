@@ -1,5 +1,8 @@
 from odoo import api, fields, models
 
+from .marketing_readiness import JUNE_REPLACEMENT_RELEASE_GATES
+from .marketing_source_contract import SOURCE_CONTRACT_CHECKPOINTS
+
 
 JUNE_INVENTORY_CHECKPOINTS = (
     {
@@ -86,30 +89,74 @@ class OpenBeatzMarketingInventoryDashboard(models.TransientModel):
     migration_ready_count = fields.Integer(compute="_compute_counts")
     migrated_count = fields.Integer(compute="_compute_counts")
     retired_count = fields.Integer(compute="_compute_counts")
+    inventory_checkpoint_missing_count = fields.Integer(compute="_compute_counts")
+    release_gate_missing_count = fields.Integer(compute="_compute_counts")
+    release_gate_blocker_count = fields.Integer(compute="_compute_counts")
+    source_contract_missing_count = fields.Integer(compute="_compute_counts")
+    source_contract_blocker_count = fields.Integer(compute="_compute_counts")
+    inventory_complete = fields.Boolean(compute="_compute_counts")
+    release_gates_complete = fields.Boolean(compute="_compute_counts")
+    source_contracts_complete = fields.Boolean(compute="_compute_counts")
     cutover_ready = fields.Boolean(compute="_compute_counts")
 
     @api.depends()
     def _compute_counts(self):
-        Inventory = self.env["openbeatz.marketing.inventory.item"]
+        # Retired assets remain part of the migration evidence.  The standard
+        # active-record filter would otherwise hide them from readiness totals.
+        Inventory = self.env["openbeatz.marketing.inventory.item"].with_context(active_test=False)
+        Gate = self.env["openbeatz.marketing.readiness.gate"]
+        SourceContract = self.env["openbeatz.marketing.source.contract"]
+        june_domain = [("source_system", "=", "june")]
+        inventory_keys = [checkpoint["inventory_key"] for checkpoint in JUNE_INVENTORY_CHECKPOINTS]
+        release_gate_keys = [gate["gate_key"] for gate in JUNE_REPLACEMENT_RELEASE_GATES]
+        source_contract_keys = [contract["contract_key"] for contract in SOURCE_CONTRACT_CHECKPOINTS]
         for dashboard in self:
-            dashboard.total_count = Inventory.search_count([])
-            dashboard.active_count = Inventory.search_count([("active", "=", True)])
+            dashboard.total_count = Inventory.search_count(june_domain)
+            dashboard.active_count = Inventory.search_count(june_domain + [("active", "=", True)])
             dashboard.cutover_blocker_count = Inventory.search_count(
-                [("cutover_blocker", "=", True)]
+                june_domain + [("cutover_blocker", "=", True)]
             )
             dashboard.critical_blocker_count = Inventory.search_count(
-                [("cutover_blocker", "=", True), ("business_critical", "=", True)]
+                june_domain + [("cutover_blocker", "=", True), ("business_critical", "=", True)]
             )
             dashboard.decision_pending_count = Inventory.search_count(
-                [("classification", "=", "pending")]
+                june_domain + [("classification", "=", "pending")]
             )
             dashboard.migration_ready_count = Inventory.search_count(
-                [("status", "=", "migration_ready")]
+                june_domain + [("status", "=", "migration_ready")]
             )
-            dashboard.migrated_count = Inventory.search_count([("status", "=", "migrated")])
-            dashboard.retired_count = Inventory.search_count([("status", "=", "retired")])
+            dashboard.migrated_count = Inventory.search_count(june_domain + [("status", "=", "migrated")])
+            dashboard.retired_count = Inventory.search_count(june_domain + [("status", "=", "retired")])
+            seeded_inventory_count = Inventory.search_count(
+                [("source_system", "=", "june"), ("inventory_key", "in", inventory_keys)]
+            )
+            dashboard.inventory_checkpoint_missing_count = len(inventory_keys) - seeded_inventory_count
+            dashboard.inventory_complete = dashboard.inventory_checkpoint_missing_count == 0
+            seeded_gate_count = Gate.search_count([("gate_key", "in", release_gate_keys)])
+            dashboard.release_gate_missing_count = len(release_gate_keys) - seeded_gate_count
+            stored_gate_blockers = Gate.search_count(
+                [("gate_key", "in", release_gate_keys), ("cutover_blocker", "=", True)]
+            )
+            dashboard.release_gate_blocker_count = (
+                dashboard.release_gate_missing_count + stored_gate_blockers
+            )
+            dashboard.release_gates_complete = dashboard.release_gate_blocker_count == 0
+            seeded_contract_count = SourceContract.search_count(
+                [("contract_key", "in", source_contract_keys)]
+            )
+            dashboard.source_contract_missing_count = len(source_contract_keys) - seeded_contract_count
+            stored_contract_blockers = SourceContract.search_count(
+                [("contract_key", "in", source_contract_keys), ("cutover_blocker", "=", True)]
+            )
+            dashboard.source_contract_blocker_count = (
+                dashboard.source_contract_missing_count + stored_contract_blockers
+            )
+            dashboard.source_contracts_complete = dashboard.source_contract_blocker_count == 0
             dashboard.cutover_ready = bool(
-                dashboard.total_count and dashboard.cutover_blocker_count == 0
+                dashboard.inventory_complete
+                and dashboard.cutover_blocker_count == 0
+                and dashboard.source_contracts_complete
+                and dashboard.release_gates_complete
             )
 
     @api.model
@@ -135,23 +182,52 @@ class OpenBeatzMarketingInventoryDashboard(models.TransientModel):
         }
 
     def action_open_cutover_blockers(self):
-        return self._open_inventory([("cutover_blocker", "=", True)], "JUNE Cutover Blockers")
+        return self._open_inventory(
+            [("source_system", "=", "june"), ("cutover_blocker", "=", True)],
+            "JUNE Cutover Blockers",
+        )
 
     def action_open_critical_blockers(self):
         return self._open_inventory(
-            [("cutover_blocker", "=", True), ("business_critical", "=", True)],
+            [
+                ("source_system", "=", "june"),
+                ("cutover_blocker", "=", True),
+                ("business_critical", "=", True),
+            ],
             "Business-Critical Cutover Blockers",
         )
 
     def action_open_pending_decisions(self):
         return self._open_inventory(
-            [("classification", "=", "pending")], "JUNE Assets Awaiting a Decision"
+            [("source_system", "=", "june"), ("classification", "=", "pending")],
+            "JUNE Assets Awaiting a Decision",
         )
 
     def action_open_migration_ready(self):
         return self._open_inventory(
-            [("status", "=", "migration_ready")], "JUNE Assets Ready for Acceptance"
+            [("source_system", "=", "june"), ("status", "=", "migration_ready")],
+            "JUNE Assets Ready for Acceptance",
         )
+
+    def action_open_release_gate_blockers(self):
+        return {
+            "type": "ir.actions.act_window",
+            "name": "JUNE Replacement Release Gates",
+            "res_model": "openbeatz.marketing.readiness.gate",
+            "view_mode": "list,form",
+            "domain": [("cutover_blocker", "=", True)],
+            "target": "current",
+        }
+
+    def action_open_source_contract_blockers(self):
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Source Projection Contract Blockers",
+            "res_model": "openbeatz.marketing.source.contract",
+            "view_mode": "list,form",
+            "domain": [("cutover_blocker", "=", True)],
+            "target": "current",
+        }
 
     def action_seed_june_inventory(self):
         Inventory = self.env["openbeatz.marketing.inventory.item"]
@@ -177,3 +253,37 @@ class OpenBeatzMarketingInventoryDashboard(models.TransientModel):
             [("source_system", "=", "june"), ("inventory_key", "in", keys)],
             "JUNE Inventory Starter Checklist",
         )
+
+    def action_seed_release_gates(self):
+        Gate = self.env["openbeatz.marketing.readiness.gate"]
+        keys = [gate["gate_key"] for gate in JUNE_REPLACEMENT_RELEASE_GATES]
+        existing = set(Gate.search([("gate_key", "in", keys)]).mapped("gate_key"))
+        missing = [gate for gate in JUNE_REPLACEMENT_RELEASE_GATES if gate["gate_key"] not in existing]
+        if missing:
+            Gate.with_context(openbeatz_controlled_seed=True).sudo().create(list(missing))
+        return {
+            "type": "ir.actions.act_window",
+            "name": "JUNE Replacement Release Gates",
+            "res_model": "openbeatz.marketing.readiness.gate",
+            "view_mode": "list,form",
+            "domain": [("gate_key", "in", keys)],
+            "target": "current",
+        }
+
+    def action_seed_source_contracts(self):
+        SourceContract = self.env["openbeatz.marketing.source.contract"]
+        keys = [contract["contract_key"] for contract in SOURCE_CONTRACT_CHECKPOINTS]
+        existing = set(SourceContract.search([("contract_key", "in", keys)]).mapped("contract_key"))
+        missing = [
+            contract for contract in SOURCE_CONTRACT_CHECKPOINTS if contract["contract_key"] not in existing
+        ]
+        if missing:
+            SourceContract.with_context(openbeatz_controlled_seed=True).sudo().create(list(missing))
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Source Projection Contracts",
+            "res_model": "openbeatz.marketing.source.contract",
+            "view_mode": "list,form",
+            "domain": [("contract_key", "in", keys)],
+            "target": "current",
+        }

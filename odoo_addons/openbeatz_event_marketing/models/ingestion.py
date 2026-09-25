@@ -78,8 +78,8 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             if not name or not starts_at or not ends_at:
                 raise ValidationError(_("Event updates require name, startsAt, and endsAt."))
             try:
-                fields.Datetime.to_datetime(starts_at)
-                fields.Datetime.to_datetime(ends_at)
+                starts_at = self._source_datetime(starts_at)
+                ends_at = self._source_datetime(ends_at)
             except (TypeError, ValueError) as error:
                 raise ValidationError(_("Event update dates must be ISO datetimes.")) from error
             target = self.env["event.event"].browse(identity.target_res_id).exists()
@@ -112,8 +112,8 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         if not name or not starts_at or not ends_at:
             return self._reject(run, _("Event definitions require name, startsAt, and endsAt."))
         try:
-            fields.Datetime.to_datetime(starts_at)
-            fields.Datetime.to_datetime(ends_at)
+            starts_at = self._source_datetime(starts_at)
+            ends_at = self._source_datetime(ends_at)
         except (TypeError, ValueError):
             return self._reject(run, _("Event startsAt and endsAt must be ISO datetimes."))
         event_record = self.env["event.event"].create(

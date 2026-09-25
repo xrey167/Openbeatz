@@ -1,5 +1,5 @@
 import json
-from datetime import timezone
+from datetime import datetime, timezone
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
@@ -62,6 +62,12 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         if event["entityType"] in {"contact", "organization"}:
             return self._ingest_partner(event, run)
         if event["entityType"] in {"event", "product", "order"}:
+            # The standalone core addon retains source records for safe
+            # staging.  Once the event-marketing addon is installed, its
+            # extension owns these entities and projects their documented
+            # Odoo targets (event, product, or engagement) instead.
+            if "openbeatz.marketing.event.engagement" in self.env.registry:
+                return None
             return self._ingest_source_record(event, run)
         return None
 
@@ -235,7 +241,18 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
 
     @api.model
     def _source_datetime(self, value):
-        result = fields.Datetime.to_datetime(value)
+        if isinstance(value, datetime):
+            result = value
+        elif isinstance(value, str):
+            normalized = value.strip()
+            if normalized.endswith(("Z", "z")):
+                normalized = f"{normalized[:-1]}+00:00"
+            try:
+                result = datetime.fromisoformat(normalized)
+            except ValueError:
+                result = fields.Datetime.to_datetime(value)
+        else:
+            result = fields.Datetime.to_datetime(value)
         if result.tzinfo:
             return result.astimezone(timezone.utc).replace(tzinfo=None)
         return result
@@ -304,10 +321,14 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             partner_values = {
                 "name": data.get("name") or data.get("email") or event["externalId"],
                 "email": data.get("email") or False,
-                "phone": data.get("phone") or False,
-                "mobile": data.get("mobile") or False,
+                # Odoo 19 community exposes ``phone`` but not ``mobile``.
+                # Preserve a source mobile number by using it as the phone
+                # fallback when the optional field is unavailable.
+                "phone": data.get("phone") or data.get("mobile") or False,
                 "company_type": company_type,
             }
+            if "mobile" in self.env["res.partner"]._fields:
+                partner_values["mobile"] = data.get("mobile") or False
             if company_type == "company":
                 partner_values.update(
                     {
@@ -479,7 +500,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
         if not isinstance(event["data"], dict):
             raise ValidationError(_("Event data must be an object."))
         try:
-            fields.Datetime.to_datetime(event["occurredAt"])
+            occurred_at = self._source_datetime(event["occurredAt"])
         except (TypeError, ValueError) as error:
             raise ValidationError(_("occurredAt must be an ISO datetime.")) from error
         # Serialisation detects accidental non-JSON transport objects before mapping starts.
@@ -488,7 +509,7 @@ class OpenBeatzMarketingIngestion(models.AbstractModel):
             "source": str(event["source"]).strip(),
             "entityType": str(event["entityType"]).strip(),
             "externalId": str(event["externalId"]).strip(),
-            "occurredAt": event["occurredAt"],
+            "occurredAt": occurred_at,
             "correlationId": str(event["correlationId"]).strip(),
             "versionOrHash": str(event["versionOrHash"]).strip(),
             "payloadReference": event.get("payloadReference"),

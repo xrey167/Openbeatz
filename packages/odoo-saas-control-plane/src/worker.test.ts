@@ -5,7 +5,7 @@ import { OdooSaasControlPlaneWorker } from "./worker.js";
 
 describe("OdooSaasControlPlaneWorker", () => {
   it("does not discard a signal that is actively leased by another processor", async () => {
-    const calls: string[] = [];
+    const calls: Array<{ readonly operation: string; readonly retryAfterMs?: number }> = [];
     const signal: WebhookSignal = {
       eventId: "event-1",
       model: "x_openbeatz_ai_request",
@@ -16,11 +16,14 @@ describe("OdooSaasControlPlaneWorker", () => {
       enqueue: () => Promise.resolve(),
       lease: () => Promise.resolve([{ id: 4, signal, attempts: 1 }]),
       acknowledge: () => {
-        calls.push("ack");
+        calls.push({ operation: "ack" });
         return Promise.resolve();
       },
-      retry: () => {
-        calls.push("retry");
+      retry: (_id, retryAfterMs) => {
+        calls.push({
+          operation: "retry",
+          ...(retryAfterMs === undefined ? {} : { retryAfterMs })
+        });
         return Promise.resolve();
       }
     };
@@ -31,6 +34,33 @@ describe("OdooSaasControlPlaneWorker", () => {
       } as unknown as OdooSaasControlPlane
     });
     await expect(worker.runOnce()).resolves.toEqual({ processed: 0, retried: 1 });
-    expect(calls).toEqual(["retry"]);
+    expect(calls).toEqual([{ operation: "retry", retryAfterMs: 1_000 }]);
+  });
+
+  it("exponentially backs off a failed signal instead of retrying it on every poll", async () => {
+    const delays: number[] = [];
+    const signal: WebhookSignal = {
+      eventId: "event-2",
+      model: "x_openbeatz_ai_request",
+      recordId: 2,
+      version: "1"
+    };
+    const worker = new OdooSaasControlPlaneWorker({
+      queue: {
+        enqueue: () => Promise.resolve(),
+        lease: () => Promise.resolve([{ id: 5, signal, attempts: 3 }]),
+        acknowledge: () => Promise.resolve(),
+        retry: (_id, retryAfterMs) => {
+          delays.push(retryAfterMs ?? 0);
+          return Promise.resolve();
+        }
+      },
+      controlPlane: {
+        processWebhook: () => Promise.reject(new Error("provider unavailable"))
+      } as unknown as OdooSaasControlPlane
+    });
+
+    await expect(worker.runOnce()).resolves.toEqual({ processed: 0, retried: 1 });
+    expect(delays).toEqual([4_000]);
   });
 });

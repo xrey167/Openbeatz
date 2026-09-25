@@ -1,5 +1,10 @@
 from odoo.exceptions import AccessError
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
+
+from odoo.addons.openbeatz_marketing_core.test_support import user_group_field
 
 
 class TestOpenBeatzMarketingWorkspace(SavepointCase):
@@ -22,6 +27,7 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
                 "text_sha256": "test-hash",
                 "evidence_status": "verified",
                 "proof_reference": "test:consent:1",
+                "occurred_at": "2026-01-01 12:00:00",
                 "processing_source": "test",
             }
         )
@@ -51,7 +57,7 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
             {
                 "name": "Marketing Author",
                 "login": "marketing-author@example.test",
-                "groups_id": [(6, 0, [base_group.id, author_group.id])],
+                user_group_field(self.env): [(6, 0, [base_group.id, author_group.id])],
             }
         )
         with self.assertRaises(AccessError):
@@ -83,7 +89,7 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
             {
                 "name": "Marketing Manager",
                 "login": "marketing-manager@example.test",
-                "groups_id": [(6, 0, [base_group.id, manager_group.id])],
+                user_group_field(self.env): [(6, 0, [base_group.id, manager_group.id])],
             }
         )
         action = self.env["openbeatz.marketing.workbench"].with_user(manager).action_open_workbench()
@@ -138,7 +144,7 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
             {
                 "name": "Workspace manager without system administration",
                 "login": "workspace-manager-no-admin@example.test",
-                "groups_id": [(6, 0, [base_group.id, manager_group.id])],
+                user_group_field(self.env): [(6, 0, [base_group.id, manager_group.id])],
             }
         )
         with self.assertRaises(AccessError):

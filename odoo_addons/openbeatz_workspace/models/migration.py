@@ -1,6 +1,8 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.openbeatz_marketing_core.constraint_compat import HAS_MODEL_CONSTRAINTS, named_constraint
+
 
 class OpenBeatzWorkspaceMigrationRun(models.Model):
     _name = "openbeatz.workspace.migration.run"
@@ -112,13 +114,20 @@ class OpenBeatzWorkspaceMigrationItem(models.Model):
     error_message = fields.Text()
     migrated_at = fields.Datetime(index=True)
 
-    _sql_constraints = [
-        (
+    if HAS_MODEL_CONSTRAINTS:
+        _openbeatz_workspace_migration_item_unique = named_constraint(
             "openbeatz_workspace_migration_item_unique",
-            "unique(run_id, entity_type, external_id)",
+            "UNIQUE(run_id, entity_type, external_id)",
             "Each source item may only appear once in a migration run.",
         )
-    ]
+    else:
+        _sql_constraints = [
+            (
+                "openbeatz_workspace_migration_item_unique",
+                "unique(run_id, entity_type, external_id)",
+                "Each source item may only appear once in a migration run.",
+            )
+        ]
 
     @api.constrains("mapping_state", "target_model", "target_res_id")
     def _check_target_mapping(self):

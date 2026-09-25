@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { TicketpayClient, TicketpayResponseValidationError, type TicketpayFetch } from "./index.js";
+import {
+  TicketpayClient,
+  TicketpayResponseValidationError,
+  isTicketpayArticleMetadata,
+  parseTicketpayArticleMetadata,
+  type TicketpayFetch
+} from "./index.js";
 
 const successResponse = (body: unknown) => ({
   ok: true,
@@ -34,6 +40,37 @@ describe("TicketpayClient", () => {
     await expect(client.orders.list({ eventId: 7 })).rejects.toBeInstanceOf(
       TicketpayResponseValidationError
     );
+  });
+
+  it("accepts null optional event fields returned by the live TicketPAY export", async () => {
+    const client = new TicketpayClient({
+      apiKey: "key",
+      fetch: () =>
+        Promise.resolve(
+          successResponse({
+            total: 1,
+            page: 1,
+            size: 1,
+            data: [
+              {
+                id: 42,
+                name_de: "Test event",
+                name_en: null,
+                homepage: null,
+                logo_url: null,
+                location_name: "Berlin",
+                location_address: "Berlin",
+                start_time: "2026-09-23T10:00:00+00:00",
+                end_time: "2026-09-24T10:00:00+00:00",
+                status: "active"
+              }
+            ]
+          })
+        )
+    });
+
+    const page = await client.events.list({ perPage: 1 });
+    expect(page.items[0]).toMatchObject({ id: 42, name_en: null, homepage: null, logo_url: null });
   });
 
   it("uses the documented products export with auth and normalized query parameters", async () => {
@@ -71,6 +108,64 @@ describe("TicketpayClient", () => {
 
     expect(page.items[0]?.id).toBe(99);
     expect(page.nextPage).toBeUndefined();
+  });
+
+  it("accepts nullable names and structured article metadata from live product exports", async () => {
+    const client = new TicketpayClient({
+      apiKey: "key",
+      fetch: () =>
+        Promise.resolve(
+          successResponse({
+            total: 1,
+            page: 1,
+            size: 1,
+            data: [
+              {
+                id: 99,
+                event_id: 118605,
+                name_de: "Festival Ticket",
+                name_en: null,
+                article_group: {
+                  id: 313939,
+                  name_de: "FREE TICKETS",
+                  name_en: "",
+                  priority: 1,
+                  slug: ""
+                },
+                article_variant: {}
+              }
+            ]
+          })
+        )
+    });
+
+    const page = await client.products.list({ eventId: 118605 });
+    expect(page.items[0]?.article_group).toMatchObject({ id: 313939, name_de: "FREE TICKETS" });
+    expect(page.items[0]?.article_variant).toEqual({});
+  });
+
+  it("rejects malformed article group metadata", async () => {
+    const client = new TicketpayClient({
+      apiKey: "key",
+      fetch: () =>
+        Promise.resolve(
+          successResponse({
+            total: 1,
+            page: 1,
+            size: 1,
+            data: [{ id: 99, article_group: { id: [], name_de: "Tickets" } }]
+          })
+        )
+    });
+
+    await expect(client.products.list()).rejects.toBeInstanceOf(TicketpayResponseValidationError);
+  });
+
+  it("exports runtime guards for article group and variant metadata", () => {
+    expect(isTicketpayArticleMetadata({ id: 313939, name_de: "FREE TICKETS" })).toBe(true);
+    expect(isTicketpayArticleMetadata({})).toBe(true);
+    expect(isTicketpayArticleMetadata({ id: [] })).toBe(false);
+    expect(() => parseTicketpayArticleMetadata({ id: [] })).toThrow();
   });
 
   it("iterates all TicketPAY pages without losing a filter", async () => {

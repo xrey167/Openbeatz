@@ -32,6 +32,8 @@ export interface OdooSaasControlPlaneHttpOptions {
   readonly studioWebhookSecret: string;
   readonly connectAuthenticator: ConnectPortalAuthenticator;
   readonly maximumRequestBytes?: number;
+  /** Returns false until durable initialization completes. It must not perform network I/O. */
+  readonly isReady?: () => boolean;
 }
 
 const json = (response: ServerResponse, status: number, body: unknown): void => {
@@ -78,6 +80,15 @@ export const createOdooSaasControlPlaneHttpServer = (options: OdooSaasControlPla
     try {
       if (request.method === "GET" && parts.length === 1 && parts[0] === "healthz")
         return json(response, 200, { status: "ok" });
+      if (request.method === "GET" && parts.length === 1 && parts[0] === "readyz") {
+        let ready = false;
+        try {
+          ready = options.isReady?.() ?? true;
+        } catch {
+          ready = false;
+        }
+        return json(response, ready ? 200 : 503, { status: ready ? "ready" : "not_ready" });
+      }
       if (
         request.method === "POST" &&
         parts.length === 4 &&

@@ -1,5 +1,8 @@
 from odoo import fields
-from odoo.tests.common import SavepointCase
+try:
+    from odoo.tests.common import SavepointCase
+except ImportError:  # Odoo 19 removed SavepointCase.
+    from odoo.tests.common import TransactionCase as SavepointCase
 
 
 class TestOpenBeatzEventEngagement(SavepointCase):
