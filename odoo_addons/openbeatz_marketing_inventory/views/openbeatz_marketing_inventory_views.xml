@@ -127,5 +127,57 @@
         </field>
     </record>
 
-    <menuitem id="menu_openbeatz_marketing_inventory" name="JUNE Replacement Inventory" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_item" sequence="5" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+    <record id="view_openbeatz_marketing_inventory_dashboard_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.inventory.dashboard.form</field>
+        <field name="model">openbeatz.marketing.inventory.dashboard</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>JUNE Replacement Readiness</h1>
+                        <p class="text-muted">A cutover is ready only when every inventoried asset has an accepted migration or a documented retirement.</p>
+                    </div>
+                    <div class="alert alert-success" role="alert" invisible="not cutover_ready">
+                        The current inventory has no remaining cutover blockers. Confirm the separate operational and staging gates before switching off JUNE.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="cutover_ready">
+                        Resolve every cutover blocker below before approving a JUNE shutdown.
+                    </div>
+                    <group col="4">
+                        <button name="action_open_cutover_blockers" type="object" class="oe_stat_button" icon="fa-exclamation-triangle">
+                            <field name="cutover_blocker_count" widget="statinfo" string="Cutover blockers"/>
+                        </button>
+                        <button name="action_open_critical_blockers" type="object" class="oe_stat_button" icon="fa-fire">
+                            <field name="critical_blocker_count" widget="statinfo" string="Critical blockers"/>
+                        </button>
+                        <button name="action_open_pending_decisions" type="object" class="oe_stat_button" icon="fa-question-circle">
+                            <field name="decision_pending_count" widget="statinfo" string="Decisions pending"/>
+                        </button>
+                        <button name="action_open_migration_ready" type="object" class="oe_stat_button" icon="fa-check-circle">
+                            <field name="migration_ready_count" widget="statinfo" string="Ready for acceptance"/>
+                        </button>
+                    </group>
+                    <group string="Inventory status" col="4">
+                        <field name="total_count" readonly="1"/>
+                        <field name="active_count" readonly="1" string="Still active in JUNE"/>
+                        <field name="migrated_count" readonly="1"/>
+                        <field name="retired_count" readonly="1"/>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        The dashboard evaluates the inventory decision gate only. Delivery provider configuration, source reconciliation, production monitoring, and the Odoo 19 staging test remain independent release gates.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_openbeatz_marketing_inventory_dashboard" model="ir.actions.server">
+        <field name="name">JUNE Replacement Readiness</field>
+        <field name="model_id" ref="model_openbeatz_marketing_inventory_dashboard"/>
+        <field name="state">code</field>
+        <field name="code">action = env['openbeatz.marketing.inventory.dashboard'].action_open_dashboard()</field>
+    </record>
+
+    <menuitem id="menu_openbeatz_marketing_inventory_dashboard" name="JUNE Replacement Readiness" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_dashboard" sequence="5" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+    <menuitem id="menu_openbeatz_marketing_inventory" name="JUNE Replacement Inventory" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_item" sequence="6" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
 </odoo>

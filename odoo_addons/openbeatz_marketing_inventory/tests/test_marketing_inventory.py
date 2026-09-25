@@ -154,3 +154,31 @@ class TestOpenBeatzMarketingInventory(SavepointCase):
         self.assertTrue(item.active)
         with self.assertRaises(ValidationError):
             item.action_mark_evidenced()
+
+    def test_readiness_dashboard_counts_and_opens_only_the_relevant_work(self):
+        blocker = self._item(business_critical=True, source_reference="JUNE consent export")
+        retired = self._item(
+            name="JUNE unused WhatsApp flow",
+            area="whatsapp",
+            source_asset_type="interactive flow",
+            source_reference="JUNE flow export",
+            classification="not_adopted",
+            decision_rationale="The inventory confirmed it is no longer used.",
+        )
+        retired.action_mark_evidenced()
+        retired.action_record_decision()
+        retired.action_retire_not_adopted()
+
+        action = self.env["openbeatz.marketing.inventory.dashboard"].action_open_dashboard()
+        dashboard = self.env["openbeatz.marketing.inventory.dashboard"].browse(action["res_id"])
+        self.assertEqual(dashboard.total_count, 2)
+        self.assertEqual(dashboard.active_count, 1)
+        self.assertEqual(dashboard.cutover_blocker_count, 1)
+        self.assertEqual(dashboard.critical_blocker_count, 1)
+        self.assertEqual(dashboard.decision_pending_count, 1)
+        self.assertFalse(dashboard.cutover_ready)
+        self.assertEqual(dashboard.action_open_cutover_blockers()["domain"], [("cutover_blocker", "=", True)])
+        self.assertEqual(
+            dashboard.action_open_critical_blockers()["domain"],
+            [("cutover_blocker", "=", True), ("business_critical", "=", True)],
+        )
