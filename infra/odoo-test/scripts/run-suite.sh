@@ -6,7 +6,7 @@ set -euo pipefail
 # run.  Production credentials and production databases are never accepted.
 
 readonly BASE_ADDON_NAMES="openbeatz_marketing_core,openbeatz_event_marketing,openbeatz_marketing_campaigns,openbeatz_marketing_forms"
-readonly ADDON_NAMES="${BASE_ADDON_NAMES},openbeatz_marketing_workspace,openbeatz_ai_oauth,openbeatz_analytics"
+readonly ADDON_NAMES="${BASE_ADDON_NAMES},openbeatz_marketing_workspace,openbeatz_marketing_inventory,openbeatz_ai_oauth,openbeatz_analytics"
 readonly ODOO_BIN="${ODOO_BIN:-odoo}"
 readonly DB_NAME="${ODOO_TEST_DATABASE:-openbeatz_marketing_test}"
 readonly DB_HOST="${DB_HOST:-postgres}"
@@ -83,7 +83,7 @@ run_upgrade() {
   legacy_addon_path="${legacy_addon_path},${legacy_workspace}/odoo_addons"
 
   "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${BASE_ADDON_NAMES}" --stop-after-init
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${BASE_ADDON_NAMES}" -i openbeatz_marketing_workspace,openbeatz_ai_oauth,openbeatz_analytics --test-enable --stop-after-init --log-level=test
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${BASE_ADDON_NAMES}" -i openbeatz_marketing_workspace,openbeatz_marketing_inventory,openbeatz_ai_oauth,openbeatz_analytics --test-enable --stop-after-init --log-level=test
 }
 
 wait_for_postgres

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_openbeatz_marketing_inventory_item_list" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.inventory.item.list</field>
+        <field name="model">openbeatz.marketing.inventory.item</field>
+        <field name="arch" type="xml">
+            <list default_order="cutover_blocker desc, business_critical desc, area, name">
+                <field name="cutover_blocker" widget="boolean_toggle" readonly="1"/>
+                <field name="business_critical"/>
+                <field name="area"/>
+                <field name="name"/>
+                <field name="source_system"/>
+                <field name="source_asset_type"/>
+                <field name="classification"/>
+                <field name="target_component"/>
+                <field name="status" widget="badge"/>
+                <field name="owner_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_inventory_item_search" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.inventory.item.search</field>
+        <field name="model">openbeatz.marketing.inventory.item</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="source_reference"/>
+                <field name="target_component"/>
+                <filter name="filter_cutover_blockers" string="Cutover blockers" domain="[('cutover_blocker','=',True)]"/>
+                <filter name="filter_critical" string="Business critical" domain="[('business_critical','=',True)]"/>
+                <filter name="filter_pending" string="Decision pending" domain="[('classification','=','pending')]"/>
+                <filter name="filter_active" string="Active in JUNE" domain="[('active','=',True)]"/>
+                <separator/>
+                <filter name="group_area" string="Area" context="{'group_by':'area'}"/>
+                <filter name="group_status" string="Status" context="{'group_by':'status'}"/>
+                <filter name="group_owner" string="Owner" context="{'group_by':'owner_id'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_openbeatz_marketing_inventory_item_form" model="ir.ui.view">
+        <field name="name">openbeatz.marketing.inventory.item.form</field>
+        <field name="model">openbeatz.marketing.inventory.item</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_mark_evidenced" type="object" string="Record evidence" class="btn-secondary" invisible="status != 'discovered'"/>
+                    <button name="action_record_decision" type="object" string="Record decision" class="btn-primary" invisible="status != 'evidenced'"/>
+                    <button name="action_mark_migration_ready" type="object" string="Mark migration ready" class="btn-primary" invisible="status != 'decided' or classification == 'not_adopted'"/>
+                    <button name="action_accept_migration" type="object" string="Accept migration" class="btn-primary" invisible="status != 'migration_ready'"/>
+                    <button name="action_retire_not_adopted" type="object" string="Retire not-adopted item" class="btn-primary" invisible="status != 'decided' or classification != 'not_adopted'"/>
+                    <button name="action_reopen" type="object" string="Reopen" class="btn-secondary" invisible="status in ('discovered', 'evidenced')"/>
+                    <field name="status" widget="statusbar" statusbar_visible="discovered,evidenced,decided,migration_ready,migrated,retired"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="not cutover_blocker">
+                        This item still blocks the JUNE cutover. Record a decision and either accept the Odoo migration or retire the deliberately not-adopted source asset.
+                    </div>
+                    <div class="alert alert-success" role="alert" invisible="cutover_blocker">
+                        This item has a completed, auditable cutover decision.
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. JUNE newsletter audience"/></h1>
+                    </div>
+                    <group>
+                        <group string="Current JUNE asset">
+                            <field name="area"/>
+                            <field name="source_system"/>
+                            <field name="source_asset_type"/>
+                            <field name="source_reference"/>
+                            <field name="active"/>
+                            <field name="asset_count"/>
+                            <field name="business_critical"/>
+                            <field name="owner_id"/>
+                        </group>
+                        <group string="Replacement decision">
+                            <field name="classification"/>
+                            <field name="target_component"/>
+                            <field name="cutover_blocker" readonly="1"/>
+                            <field name="decision_ready" readonly="1"/>
+                            <field name="transition_count" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Purpose and evidence">
+                            <group>
+                                <field name="purpose" placeholder="What business outcome does this asset support?"/>
+                                <field name="evidence_summary" placeholder="Use, source fields, consent proof, reproducible issue, or export location."/>
+                            </group>
+                        </page>
+                        <page string="Decision and delivery">
+                            <group>
+                                <field name="decision_rationale" placeholder="Why is this the right replacement or retirement decision?"/>
+                                <field name="dependency_summary" placeholder="Prerequisites, operational dependencies, and known risks."/>
+                                <field name="acceptance_evidence" placeholder="Accepted test, campaign reconstruction, handover, or change record."/>
+                            </group>
+                        </page>
+                        <page string="Decision audit">
+                            <field name="transition_ids" readonly="1">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="create_date"/>
+                                    <field name="actor_id"/>
+                                    <field name="from_status"/>
+                                    <field name="to_status"/>
+                                    <field name="action"/>
+                                    <field name="configuration_hash"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_openbeatz_marketing_inventory_item" model="ir.actions.act_window">
+        <field name="name">JUNE Replacement Inventory</field>
+        <field name="res_model">openbeatz.marketing.inventory.item</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_openbeatz_marketing_inventory_item_search"/>
+        <field name="context">{'search_default_filter_cutover_blockers': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Build the evidence-backed JUNE replacement inventory.</p>
+            <p>Record every active JUNE asset, give it exactly one target decision, and attach the evidence needed to remove it as a cutover blocker.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_openbeatz_marketing_inventory" name="JUNE Replacement Inventory" parent="openbeatz_marketing_core.menu_openbeatz_marketing_root" action="action_openbeatz_marketing_inventory_item" sequence="5" groups="openbeatz_marketing_core.group_openbeatz_marketing_manager,openbeatz_marketing_core.group_openbeatz_marketing_data_steward,openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+</odoo>
