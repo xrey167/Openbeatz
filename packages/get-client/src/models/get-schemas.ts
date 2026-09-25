@@ -1,4 +1,10 @@
-import { isWithSchema, parseWithSchema, pageRequestSchema, type Page, type PageRequest } from "@openbeatz/integration-core";
+import {
+  isWithSchema,
+  parseWithSchema,
+  pageRequestSchema,
+  type Page,
+  type PageRequest
+} from "@openbeatz/integration-core";
 import { z } from "zod";
 
 const guidSchema = z.string().uuid();
@@ -18,11 +24,29 @@ export const projectSchema = z
   })
   .passthrough();
 export type GetProject = z.infer<typeof projectSchema>;
-export const parseGetProject = (input: unknown): GetProject => parseWithSchema(projectSchema, input, "GET project");
+export const parseGetProject = (input: unknown): GetProject =>
+  parseWithSchema(projectSchema, input, "GET project");
 export const isGetProject = isWithSchema<GetProject>(projectSchema);
-export const siteSchema = z.object({ id: guidSchema, updateDate: dateTimeSchema }).passthrough();
+export const siteStatusSchema = z.enum(["Unknown", "Initialized", "Active", "Archived"]);
+export type GetSiteStatus = z.infer<typeof siteStatusSchema>;
+export const parseGetSiteStatus = (input: unknown): GetSiteStatus =>
+  parseWithSchema(siteStatusSchema, input, "GET site status");
+export const isGetSiteStatus = isWithSchema<GetSiteStatus>(siteStatusSchema);
+export const siteSchema = z
+  .object({
+    id: guidSchema,
+    unitId: guidSchema.optional(),
+    projectId: guidSchema,
+    name: z.string().optional(),
+    updateDate: dateTimeSchema,
+    checkInAreaId: guidSchema.optional(),
+    checkOutAreaId: guidSchema.optional(),
+    status: siteStatusSchema
+  })
+  .passthrough();
 export type GetSite = z.infer<typeof siteSchema>;
-export const parseGetSite = (input: unknown): GetSite => parseWithSchema(siteSchema, input, "GET site");
+export const parseGetSite = (input: unknown): GetSite =>
+  parseWithSchema(siteSchema, input, "GET site");
 export const isGetSite = isWithSchema<GetSite>(siteSchema);
 export const areaSchema = z
   .object({
@@ -39,7 +63,8 @@ export const areaSchema = z
   })
   .passthrough();
 export type GetArea = z.infer<typeof areaSchema>;
-export const parseGetArea = (input: unknown): GetArea => parseWithSchema(areaSchema, input, "GET area");
+export const parseGetArea = (input: unknown): GetArea =>
+  parseWithSchema(areaSchema, input, "GET area");
 export const isGetArea = isWithSchema<GetArea>(areaSchema);
 export const companySchema = z
   .object({
@@ -60,7 +85,8 @@ export const companySchema = z
   })
   .passthrough();
 export type GetCompany = z.infer<typeof companySchema>;
-export const parseGetCompany = (input: unknown): GetCompany => parseWithSchema(companySchema, input, "GET company");
+export const parseGetCompany = (input: unknown): GetCompany =>
+  parseWithSchema(companySchema, input, "GET company");
 export const isGetCompany = isWithSchema<GetCompany>(companySchema);
 export const productListSchema = z
   .object({
@@ -72,7 +98,8 @@ export const productListSchema = z
   })
   .passthrough();
 export type GetProductList = z.infer<typeof productListSchema>;
-export const parseGetProductList = (input: unknown): GetProductList => parseWithSchema(productListSchema, input, "GET product list");
+export const parseGetProductList = (input: unknown): GetProductList =>
+  parseWithSchema(productListSchema, input, "GET product list");
 export const isGetProductList = isWithSchema<GetProductList>(productListSchema);
 export const productVariantSchema = z
   .object({
@@ -87,7 +114,8 @@ export const productVariantSchema = z
   })
   .passthrough();
 export type GetProductVariant = z.infer<typeof productVariantSchema>;
-export const parseGetProductVariant = (input: unknown): GetProductVariant => parseWithSchema(productVariantSchema, input, "GET product variant");
+export const parseGetProductVariant = (input: unknown): GetProductVariant =>
+  parseWithSchema(productVariantSchema, input, "GET product variant");
 export const isGetProductVariant = isWithSchema<GetProductVariant>(productVariantSchema);
 export const productSchema = z
   .object({
@@ -104,14 +132,17 @@ export const productSchema = z
   })
   .passthrough();
 export type GetProduct = z.infer<typeof productSchema>;
-export const parseGetProduct = (input: unknown): GetProduct => parseWithSchema(productSchema, input, "GET product");
+export const parseGetProduct = (input: unknown): GetProduct =>
+  parseWithSchema(productSchema, input, "GET product");
 export const isGetProduct = isWithSchema<GetProduct>(productSchema);
 export const accountingCategorySchema = z
   .object({ id: guidSchema, key: optionalString, name: optionalString, updateDate: dateTimeSchema })
   .passthrough();
 export type GetAccountingCategory = z.infer<typeof accountingCategorySchema>;
-export const parseGetAccountingCategory = (input: unknown): GetAccountingCategory => parseWithSchema(accountingCategorySchema, input, "GET accounting category");
-export const isGetAccountingCategory = isWithSchema<GetAccountingCategory>(accountingCategorySchema);
+export const parseGetAccountingCategory = (input: unknown): GetAccountingCategory =>
+  parseWithSchema(accountingCategorySchema, input, "GET accounting category");
+export const isGetAccountingCategory =
+  isWithSchema<GetAccountingCategory>(accountingCategorySchema);
 export const ticketSchema = z
   .object({
     id: guidSchema,
@@ -137,7 +168,8 @@ export const ticketSchema = z
   })
   .passthrough();
 export type GetTicket = z.infer<typeof ticketSchema>;
-export const parseGetTicket = (input: unknown): GetTicket => parseWithSchema(ticketSchema, input, "GET ticket");
+export const parseGetTicket = (input: unknown): GetTicket =>
+  parseWithSchema(ticketSchema, input, "GET ticket");
 export const isGetTicket = isWithSchema<GetTicket>(ticketSchema);
 export const transactionSchema = z
   .object({
@@ -161,19 +193,373 @@ export const transactionSchema = z
   })
   .passthrough();
 export type GetTransaction = z.infer<typeof transactionSchema>;
-export const parseGetTransaction = (input: unknown): GetTransaction => parseWithSchema(transactionSchema, input, "GET transaction");
+export const parseGetTransaction = (input: unknown): GetTransaction =>
+  parseWithSchema(transactionSchema, input, "GET transaction");
 export const isGetTransaction = isWithSchema<GetTransaction>(transactionSchema);
 
-export const idEntitySchema = z.object({ id: guidSchema }).passthrough();
-export const tagOverviewSchema = z.object({}).passthrough();
-export const fieldSchema = z.object({ id: guidSchema, updateDate: dateTimeSchema }).passthrough();
-export const unitSchema = z
-  .object({ projectId: guidSchema, unitId: guidSchema, updateDate: dateTimeSchema })
+export const tagOverviewSchema = z
+  .object({
+    tagNr: z.string().optional(),
+    availableCredits: decimalSchema,
+    lockedCredits: decimalSchema
+  })
   .passthrough();
-export const tagChangeSchema = z.object({ updateDate: dateTimeSchema }).passthrough();
-export const tagStateSchema = z.object({ updateDate: dateTimeSchema }).passthrough();
-export const tagBlacklistSchema = z.object({}).passthrough();
-export const ticketValidationSchema = z.object({}).passthrough();
+export type GetTagOverview = z.infer<typeof tagOverviewSchema>;
+export const parseGetTagOverview = (input: unknown): GetTagOverview =>
+  parseWithSchema(tagOverviewSchema, input, "GET tag overview");
+export const isGetTagOverview = isWithSchema<GetTagOverview>(tagOverviewSchema);
+
+export const fieldTypeSchema = z.enum(["Unknown", "Flag", "Counter"]);
+export type GetFieldType = z.infer<typeof fieldTypeSchema>;
+export const parseGetFieldType = (input: unknown): GetFieldType =>
+  parseWithSchema(fieldTypeSchema, input, "GET field type");
+export const isGetFieldType = isWithSchema<GetFieldType>(fieldTypeSchema);
+export const fieldSchema = z
+  .object({
+    id: guidSchema,
+    projectId: guidSchema,
+    key: z.string().optional(),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    type: fieldTypeSchema,
+    startBit: z.number().int(),
+    numBits: z.number().int(),
+    minValue: z.number().int(),
+    maxValue: z.number().int(),
+    updateDate: dateTimeSchema
+  })
+  .passthrough();
+export type GetField = z.infer<typeof fieldSchema>;
+export const parseGetField = (input: unknown): GetField =>
+  parseWithSchema(fieldSchema, input, "GET field");
+export const isGetField = isWithSchema<GetField>(fieldSchema);
+
+export const unitSchema = z
+  .object({
+    projectId: guidSchema,
+    unitId: guidSchema,
+    unitName: z.string().optional(),
+    updateDate: dateTimeSchema,
+    accessNumber: z.number().int().optional(),
+    parentId: guidSchema.optional(),
+    parentName: z.string().optional(),
+    managerQuery: z.string().optional(),
+    companyId: guidSchema.optional(),
+    companyName: z.string().optional()
+  })
+  .passthrough();
+export type GetUnit = z.infer<typeof unitSchema>;
+export const parseGetUnit = (input: unknown): GetUnit =>
+  parseWithSchema(unitSchema, input, "GET unit");
+export const isGetUnit = isWithSchema<GetUnit>(unitSchema);
+
+export const taxRateSchema = z
+  .object({
+    id: guidSchema,
+    name: z.string().optional(),
+    rate: decimalSchema,
+    updateDate: dateTimeSchema
+  })
+  .passthrough();
+export type GetTaxRate = z.infer<typeof taxRateSchema>;
+export const parseGetTaxRate = (input: unknown): GetTaxRate =>
+  parseWithSchema(taxRateSchema, input, "GET tax rate");
+export const isGetTaxRate = isWithSchema<GetTaxRate>(taxRateSchema);
+
+export const tagAssignmentTypeSchema = z.enum(["Accredit", "TicketScan"]);
+export const tagAssignmentStatusSchema = z.enum(["Ok", "Revoked"]);
+export const genderSchema = z.enum(["Unknown", "Female", "Male", "Various"]);
+export type GetTagAssignmentType = z.infer<typeof tagAssignmentTypeSchema>;
+export type GetTagAssignmentStatus = z.infer<typeof tagAssignmentStatusSchema>;
+export type GetGender = z.infer<typeof genderSchema>;
+export const tagAssignmentSchema = z
+  .object({
+    id: guidSchema,
+    tagSession: z.string().optional(),
+    tagSessions: z.array(z.string()).optional(),
+    type: tagAssignmentTypeSchema,
+    status: tagAssignmentStatusSchema,
+    updateDate: dateTimeSchema,
+    externalTicketId: z.string().optional(),
+    givenName: z.string().optional(),
+    familyName: z.string().optional(),
+    email: z.string().optional(),
+    data: z.string().optional(),
+    isIdentityProvider: z.boolean(),
+    isPrimaryIdentity: z.boolean(),
+    ticketId: guidSchema.optional(),
+    ticketTypeId: guidSchema.optional(),
+    ticketTypeKey: z.string().optional(),
+    companyName: z.string().optional(),
+    role: z.string().optional(),
+    phone: z.string().optional(),
+    gender: genderSchema.optional(),
+    street: z.string().optional(),
+    zipCode: z.string().optional(),
+    city: z.string().optional(),
+    country: z.string().optional(),
+    dateOfBirth: z.string().optional()
+  })
+  .passthrough();
+export type GetTagAssignment = z.infer<typeof tagAssignmentSchema>;
+export const parseGetTagAssignment = (input: unknown): GetTagAssignment =>
+  parseWithSchema(tagAssignmentSchema, input, "GET tag assignment");
+export const isGetTagAssignment = isWithSchema<GetTagAssignment>(tagAssignmentSchema);
+
+export const tagBlacklistSchema = z
+  .object({
+    id: guidSchema,
+    projectId: guidSchema,
+    updateDate: dateTimeSchema,
+    createDate: dateTimeSchema,
+    tagNr: z.string().optional(),
+    tagSessionCounter: z.number().int(),
+    unitId: guidSchema.optional(),
+    reason: z.string().optional(),
+    blockOnSite: z.boolean().optional(),
+    blockOnline: z.boolean().optional(),
+    note: z.string().optional()
+  })
+  .passthrough();
+export type GetTagBlacklist = z.infer<typeof tagBlacklistSchema>;
+export const parseGetTagBlacklist = (input: unknown): GetTagBlacklist =>
+  parseWithSchema(tagBlacklistSchema, input, "GET tag blacklist");
+export const isGetTagBlacklist = isWithSchema<GetTagBlacklist>(tagBlacklistSchema);
+
+export const tagChangeStatusSchema = z.enum(["Pending", "Written", "Failed", "Cancelled"]);
+export const tagChangeItemChangeSchema = z
+  .object({ request: z.string().optional(), results: z.array(z.string()).optional() })
+  .passthrough();
+export const tagChangeItemSchema = z
+  .object({
+    reference: z.string().optional(),
+    name: z.string().optional(),
+    taxRate: decimalSchema,
+    accountingCategory: z.string().optional(),
+    changes: z.array(tagChangeItemChangeSchema).optional()
+  })
+  .passthrough();
+export const tagChangeSchema = z
+  .object({
+    externalReference: z.string().optional(),
+    updateDate: dateTimeSchema,
+    referenceDate: z.string(),
+    tagSession: z.string().optional(),
+    transactionId: guidSchema,
+    tagChangeId: guidSchema,
+    unitId: guidSchema,
+    siteId: guidSchema,
+    cancellationRequested: z.boolean(),
+    status: tagChangeStatusSchema,
+    items: z.array(tagChangeItemSchema).optional()
+  })
+  .passthrough();
+export type GetTagChange = z.infer<typeof tagChangeSchema>;
+export const parseGetTagChange = (input: unknown): GetTagChange =>
+  parseWithSchema(tagChangeSchema, input, "GET tag change");
+export const isGetTagChange = isWithSchema<GetTagChange>(tagChangeSchema);
+
+export const ticketChangeItemChangeSchema = z
+  .object({ changeId: guidSchema, request: z.string().optional() })
+  .passthrough();
+export const ticketChangeItemSchema = z
+  .object({
+    reference: z.string().optional(),
+    name: z.string().optional(),
+    taxRate: decimalSchema,
+    accountingCategory: z.string().optional(),
+    changes: z.array(ticketChangeItemChangeSchema).optional()
+  })
+  .passthrough();
+export const ticketChangeResultSchema = z
+  .object({ changeId: guidSchema, results: z.array(z.string()).optional() })
+  .passthrough();
+export const ticketChangeApplySchema = z
+  .object({
+    applyDate: dateTimeSchema,
+    tagSession: z.string().optional(),
+    destinationTransactionId: guidSchema,
+    changeResults: z.array(ticketChangeResultSchema).optional(),
+    appliedOnline: z.boolean(),
+    tagChangeExternalReference: z.string().optional()
+  })
+  .passthrough();
+export const ticketChangeSchema = z
+  .object({
+    externalReference: z.string().optional(),
+    updateDate: dateTimeSchema,
+    barcode: z.string().optional(),
+    changeId: guidSchema,
+    unitId: guidSchema,
+    siteId: guidSchema,
+    items: z.array(ticketChangeItemSchema).optional(),
+    applies: z.array(ticketChangeApplySchema).optional()
+  })
+  .passthrough();
+export type GetTicketChange = z.infer<typeof ticketChangeSchema>;
+export const parseGetTicketChange = (input: unknown): GetTicketChange =>
+  parseWithSchema(ticketChangeSchema, input, "GET ticket change");
+export const isGetTicketChange = isWithSchema<GetTicketChange>(ticketChangeSchema);
+
+export const workTimeStampTypeSchema = z.enum(["Info", "Begin", "End"]);
+export const workTimeStampSchema = z
+  .object({
+    id: guidSchema,
+    updateDate: dateTimeSchema,
+    type: workTimeStampTypeSchema,
+    recordDate: dateTimeSchema,
+    unitId: guidSchema,
+    costCenterId: guidSchema.optional(),
+    costCenterName: z.string().optional(),
+    siteId: guidSchema.optional(),
+    siteName: z.string().optional(),
+    workerTagSession: z.string().optional(),
+    workerGivenName: z.string().optional(),
+    workerFamilyName: z.string().optional(),
+    operatorTagSession: z.string().optional(),
+    operatorGivenName: z.string().optional(),
+    operatorFamilyName: z.string().optional(),
+    rating: z.number().int(),
+    note: z.string().optional()
+  })
+  .passthrough();
+export type GetWorkTimeStamp = z.infer<typeof workTimeStampSchema>;
+export const parseGetWorkTimeStamp = (input: unknown): GetWorkTimeStamp =>
+  parseWithSchema(workTimeStampSchema, input, "GET work time stamp");
+export const isGetWorkTimeStamp = isWithSchema<GetWorkTimeStamp>(workTimeStampSchema);
+
+export const workTimeSchema = z
+  .object({
+    id: guidSchema,
+    updateDate: dateTimeSchema,
+    unitId: guidSchema,
+    workerTagSession: z.string().optional(),
+    beginStampId: guidSchema.optional(),
+    beginDate: dateTimeSchema.optional(),
+    beginCostCenterId: guidSchema.optional(),
+    beginCostCenterName: z.string().optional(),
+    beginSiteId: guidSchema.optional(),
+    beginSiteName: z.string().optional(),
+    beginNote: z.string().optional(),
+    endStampId: guidSchema.optional(),
+    endDate: dateTimeSchema.optional(),
+    endCostCenterId: guidSchema.optional(),
+    endCostCenterName: z.string().optional(),
+    endSiteId: guidSchema.optional(),
+    endSiteName: z.string().optional(),
+    endNote: z.string().optional(),
+    hours: z.number().optional(),
+    seconds: z.number().optional(),
+    rating: z.number().int().optional()
+  })
+  .passthrough();
+export type GetWorkTime = z.infer<typeof workTimeSchema>;
+export const parseGetWorkTime = (input: unknown): GetWorkTime =>
+  parseWithSchema(workTimeSchema, input, "GET work time");
+export const isGetWorkTime = isWithSchema<GetWorkTime>(workTimeSchema);
+
+export const ticketValidationSchema = z
+  .object({
+    id: guidSchema,
+    ticketId: guidSchema.optional(),
+    barcode: z.string().optional(),
+    ticketTypeId: guidSchema.optional(),
+    ticketDeclaredValid: z.boolean(),
+    ticketValid: z.boolean(),
+    isReversal: z.boolean(),
+    visits: z.number().int(),
+    unitId: guidSchema.optional(),
+    siteId: guidSchema.optional(),
+    unitName: z.string().optional(),
+    siteName: z.string().optional(),
+    workerTagNr: z.string().optional(),
+    errorMessage: z.string().optional(),
+    genericData: z.string().optional(),
+    updateDate: dateTimeSchema
+  })
+  .passthrough();
+export type GetTicketValidation = z.infer<typeof ticketValidationSchema>;
+export const parseGetTicketValidation = (input: unknown): GetTicketValidation =>
+  parseWithSchema(ticketValidationSchema, input, "GET ticket validation");
+export const isGetTicketValidation = isWithSchema<GetTicketValidation>(ticketValidationSchema);
+
+export const tagSystemFlagsSchema = z
+  .object({
+    chipEnabled: z.boolean(),
+    postPayEnabled: z.boolean(),
+    isBlacklisted: z.boolean(),
+    isNotInitialChip: z.boolean(),
+    tagPawnPaid: z.boolean(),
+    tagPawnDisabled: z.boolean(),
+    activationFeePaid: z.boolean(),
+    activationFeeDisabled: z.boolean(),
+    adminPermission: z.boolean(),
+    managerPermission: z.boolean(),
+    workerPermission: z.boolean(),
+    powerWorkerPermission: z.boolean()
+  })
+  .passthrough();
+export const flagValueFieldSchema = z
+  .object({
+    key: z.string().optional(),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    booleanValue: z.boolean()
+  })
+  .passthrough();
+export const counterValueFieldSchema = z
+  .object({
+    key: z.string().optional(),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    integerValue: z.number().int()
+  })
+  .passthrough();
+export const utf8StringValueFieldSchema = z
+  .object({
+    key: z.string().optional(),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    utf8StringValue: z.string().optional()
+  })
+  .passthrough();
+export const projectFieldsSchema = z
+  .object({
+    flagValueFields: z.array(flagValueFieldSchema).optional(),
+    counterValueFields: z.array(counterValueFieldSchema).optional(),
+    utf8StringValueFields: z.array(utf8StringValueFieldSchema).optional()
+  })
+  .passthrough();
+export const publicTagStateSchema = z
+  .object({
+    timeStamp: dateTimeSchema,
+    tagNr: z.string().optional(),
+    sessionCounter: z.number().int(),
+    managerGroup: z.number().int(),
+    normalCredits: decimalSchema,
+    pureGiftCredits: decimalSchema,
+    preGiftCredits: decimalSchema,
+    totalCredits: decimalSchema,
+    creditsForPayout: decimalSchema,
+    systemFlags: tagSystemFlagsSchema.optional(),
+    projectFields: projectFieldsSchema.optional()
+  })
+  .passthrough();
+export const tagStateSchema = z
+  .object({
+    isRootTag: z.boolean(),
+    rootTagNr: z.string().optional(),
+    rootSessionCounter: z.number().int().optional(),
+    isBlocked: z.boolean(),
+    blockReason: z.string().optional(),
+    lastKnownTagState: publicTagStateSchema.optional(),
+    updateDate: dateTimeSchema
+  })
+  .passthrough();
+export type GetTagState = z.infer<typeof tagStateSchema>;
+export const parseGetTagState = (input: unknown): GetTagState =>
+  parseWithSchema(tagStateSchema, input, "GET tag state");
+export const isGetTagState = isWithSchema<GetTagState>(tagStateSchema);
 export const pageSchema = <T>(itemSchema: z.ZodType<T>) =>
   z.object({
     data: z.array(itemSchema).default([]),
@@ -196,15 +582,36 @@ export const getTransactionFilterSchema = pageRequestSchema.extend({
   receivedUntil: dateTimeSchema.optional()
 });
 export const parseGetTransactionFilter = (input: unknown): GetTransactionFilter =>
-  parseWithSchema(getTransactionFilterSchema, input, "GET transaction filter") as GetTransactionFilter;
-export const isGetTransactionFilter = (
-  request: unknown
-): request is GetTransactionFilter => getTransactionFilterSchema.safeParse(request).success;
+  parseWithSchema(
+    getTransactionFilterSchema,
+    input,
+    "GET transaction filter"
+  ) as GetTransactionFilter;
+export const isGetTransactionFilter = (request: unknown): request is GetTransactionFilter =>
+  getTransactionFilterSchema.safeParse(request).success;
+export interface GetTagAssignmentFilter extends PageRequest {
+  readonly externalTicketId?: string;
+}
+export const getTagAssignmentFilterSchema = pageRequestSchema.extend({
+  externalTicketId: z.string().min(1).optional()
+});
+export const parseGetTagAssignmentFilter = (input: unknown): GetTagAssignmentFilter =>
+  parseWithSchema(
+    getTagAssignmentFilterSchema,
+    input,
+    "GET tag assignment filter"
+  ) as GetTagAssignmentFilter;
+export const isGetTagAssignmentFilter = (request: unknown): request is GetTagAssignmentFilter =>
+  getTagAssignmentFilterSchema.safeParse(request).success;
 export interface GetClientConfig {
   readonly defaultPageSize?: number;
 }
-export const getClientConfigSchema = z.object({ defaultPageSize: z.number().int().positive().max(500).optional() });
+export const getClientConfigSchema = z.object({
+  defaultPageSize: z.number().int().positive().max(500).optional()
+});
 export const parseGetClientConfig = (input: unknown): GetClientConfig =>
   parseWithSchema(getClientConfigSchema, input, "GET client configuration") as GetClientConfig;
-export const isGetClientConfig = isWithSchema<GetClientConfig>(getClientConfigSchema as z.ZodType<GetClientConfig>);
+export const isGetClientConfig = isWithSchema<GetClientConfig>(
+  getClientConfigSchema as z.ZodType<GetClientConfig>
+);
 export type GetPage<T> = Page<T>;

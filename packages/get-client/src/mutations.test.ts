@@ -1,12 +1,50 @@
 import { describe, expect, it } from "vitest";
 
 import { createCursor } from "@openbeatz/integration-core";
-import { createGetMutationClient, type GetFetch } from "./index.js";
+import { createGetMutationClient, parseGetSiteUpsertInput, type GetFetch } from "./index.js";
 import { createGetClient } from "./index.js";
 
 const projectId = "123e4567-e89b-12d3-a456-426614174000";
 
 describe("GET mutation client", () => {
+  const siteUpsertInput = {
+    unitId: projectId,
+    type: "Pos" as const,
+    enablePosTargets: true,
+    enablePayout: false,
+    ticketsUseCart: true,
+    ticketsAllowBarcodeByKeyboard: true,
+    ticketsSwapToChip: false,
+    ticketsAllowSearch: true,
+    ticketsEmitAccessCheck: false,
+    acCheckSellProduct: false,
+    acCheckUseTurnstyle: false,
+    enableMasterBarcodes: false,
+    menuId: "123e4567-e89b-12d3-a456-426614174001",
+    tipConfigId: "123e4567-e89b-12d3-a456-426614174002"
+  };
+
+  it("accepts documented site-upsert-only fields and requires provider fields", async () => {
+    const requests: Array<{ readonly url: string; readonly body: string | undefined }> = [];
+    const client = createGetMutationClient({
+      bearerToken: "token",
+      baseUrl: "https://example.test",
+      fetch: (url, init) => {
+        requests.push({ url, body: init.body });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      }
+    });
+
+    await client.sites.upsert(projectId, "site-1", siteUpsertInput);
+
+    expect(requests[0]?.url).toBe(`https://example.test/projects/${projectId}/sites/site-1`);
+    expect(JSON.parse(requests[0]?.body ?? "")).toEqual(siteUpsertInput);
+    expect(() =>
+      parseGetSiteUpsertInput({ ...siteUpsertInput, enablePayout: undefined })
+    ).toThrow();
+    expect(() => parseGetSiteUpsertInput({ ...siteUpsertInput, unknown: true })).toThrow();
+  });
+
   it("keeps ticket upserts explicitly opt-in and never retries them", async () => {
     let attempts = 0;
     const fetch: GetFetch = (url, init) => {

@@ -11,22 +11,28 @@ import {
   areaSchema,
   companySchema,
   fieldSchema,
+  type GetTagAssignmentFilter,
   type GetTransactionFilter,
-  idEntitySchema,
+  isGetTagAssignmentFilter,
   isGetTransactionFilter,
   pageSchema,
   productListSchema,
   productSchema,
   projectSchema,
   siteSchema,
+  tagAssignmentSchema,
   tagBlacklistSchema,
   tagChangeSchema,
   tagOverviewSchema,
   tagStateSchema,
+  taxRateSchema,
   ticketSchema,
+  ticketChangeSchema,
   ticketValidationSchema,
   transactionSchema,
   unitSchema,
+  workTimeSchema,
+  workTimeStampSchema,
   type GetClientConfig
 } from "../models/get-schemas.js";
 import {
@@ -36,7 +42,7 @@ import {
 
 export interface GetClientOptions extends GetFetchTransportOptions, GetClientConfig {}
 export type { GetClientConfig } from "../models/get-schemas.js";
-export { type GetTransactionFilter } from "../models/get-schemas.js";
+export { type GetTagAssignmentFilter, type GetTransactionFilter } from "../models/get-schemas.js";
 export class GetClient {
   private readonly defaultPageSize: number;
 
@@ -52,12 +58,7 @@ export class GetClient {
     iterate: (request?: PageRequest) => this.iterate("/projects", request, projectSchema),
     sites: {
       list: (projectId: string, request?: PageRequest) =>
-        this.list(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema),
-      get: (projectId: string, siteId: string) =>
-        this.get(
-          `/projects/${encodeURIComponent(projectId)}/sites/${encodeURIComponent(siteId)}`,
-          siteSchema
-        )
+        this.list(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema)
     },
     areas: {
       list: (projectId: string, request?: PageRequest) =>
@@ -164,14 +165,14 @@ export class GetClient {
     },
     taxRates: {
       list: (projectId: string, request?: PageRequest) =>
-        this.list(`/projects/${encodeURIComponent(projectId)}/tax-rates`, request, idEntitySchema)
+        this.list(`/projects/${encodeURIComponent(projectId)}/tax-rates`, request, taxRateSchema)
     },
     tagAssignments: {
-      list: (projectId: string, request?: PageRequest) =>
+      list: (projectId: string, request?: GetTagAssignmentFilter) =>
         this.list(
           `/projects/${encodeURIComponent(projectId)}/tag-assignments`,
           request,
-          idEntitySchema
+          tagAssignmentSchema
         )
     },
     tagBlacklists: {
@@ -179,7 +180,7 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/tag-blacklists`,
           request,
-          idEntitySchema
+          tagBlacklistSchema
         ),
       listBySession: (
         projectId: string,
@@ -211,12 +212,12 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/tag-changes-via-ticket`,
           request,
-          tagChangeSchema
+          ticketChangeSchema
         ),
       get: (projectId: string, externalReference: string) =>
         this.get(
           `/projects/${encodeURIComponent(projectId)}/tag-changes-via-ticket/${encodeURIComponent(externalReference)}`,
-          tagChangeSchema
+          ticketChangeSchema
         )
     },
     workTimeStamps: {
@@ -224,21 +225,21 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/work-time-stamps`,
           request,
-          idEntitySchema
+          workTimeStampSchema
         ),
       get: (projectId: string, id: string) =>
         this.get(
           `/projects/${encodeURIComponent(projectId)}/work-time-stamps/${encodeURIComponent(id)}`,
-          idEntitySchema
+          workTimeStampSchema
         )
     },
     workTimes: {
       list: (projectId: string, request?: PageRequest) =>
-        this.list(`/projects/${encodeURIComponent(projectId)}/work-times`, request, idEntitySchema),
+        this.list(`/projects/${encodeURIComponent(projectId)}/work-times`, request, workTimeSchema),
       get: (projectId: string, id: string) =>
         this.get(
           `/projects/${encodeURIComponent(projectId)}/work-times/${encodeURIComponent(id)}`,
-          idEntitySchema
+          workTimeSchema
         )
     },
     ticketValidations: {
@@ -246,7 +247,7 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/ticket-validations`,
           request,
-          idEntitySchema
+          ticketValidationSchema
         ),
       listByTicketId: (projectId: string, ticketId: string, request?: PageRequest) =>
         this.list(
@@ -322,7 +323,7 @@ export class GetClient {
 
   private async list<T>(
     path: string,
-    request: PageRequest | GetTransactionFilter | undefined,
+    request: PageRequest | GetTagAssignmentFilter | GetTransactionFilter | undefined,
     itemSchema: z.ZodType<T>
   ): Promise<Page<T>> {
     const pageRequest = request ?? { limit: this.defaultPageSize };
@@ -342,6 +343,9 @@ export class GetClient {
                 receivedFrom: pageRequest.receivedFrom,
                 receivedUntil: pageRequest.receivedUntil
               }
+            : {}),
+          ...(isGetTagAssignmentFilter(pageRequest)
+            ? { externalTicketId: pageRequest.externalTicketId }
             : {})
         }
       },

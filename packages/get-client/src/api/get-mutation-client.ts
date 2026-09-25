@@ -59,24 +59,57 @@ const areaUpsertSchema = nonEmptyObject({
   countedWorkerTypes: z.array(nonEmptyString).optional(),
   parentAreaId: z.string().uuid().optional()
 });
-const siteUpsertSchema = nonEmptyObject({
-  unitId: z.string().uuid().optional(),
-  name: nonEmptyString.optional(),
-  type: nonEmptyString.optional(),
-  enablePosTargets: z.boolean().optional(),
-  enablePayout: z.boolean().optional(),
-  ticketsUseCart: z.boolean().optional(),
-  ticketsCartMaxSize: z.number().int().nonnegative().optional(),
-  ticketsAllowBarcodeByKeyboard: z.boolean().optional(),
-  ticketsSwapToChip: z.boolean().optional(),
-  ticketsAllowSearch: z.boolean().optional(),
-  ticketsEmitAccessCheck: z.boolean().optional(),
-  acCheckSellProduct: z.boolean().optional(),
-  acCheckUseTurnstyle: z.boolean().optional(),
-  enableMasterBarcodes: z.boolean().optional(),
-  paymentTypeIds: z.array(z.string().uuid()).optional(),
-  chipIds: z.array(z.string().uuid()).optional()
-});
+const siteTypeSchema = z.enum([
+  "Unknown",
+  "SelfService",
+  "Statistics",
+  "TagInfo",
+  "TicketExchange",
+  "AccessCheck",
+  "TagCorrection",
+  "Pos"
+]);
+const siteTicketLabelGroupSchema = z.object({ labels: z.array(z.string()).optional() }).strict();
+const siteTicketLabelSchema = z
+  .object({
+    allowAllTicketTypes: z.boolean(),
+    groups: z.array(siteTicketLabelGroupSchema).optional()
+  })
+  .strict();
+const siteUpsertSchema = z
+  .object({
+    unitId: z.string().uuid(),
+    name: nonEmptyString.optional(),
+    type: siteTypeSchema,
+    enablePosTargets: z.boolean(),
+    menuId: z.string().uuid().optional(),
+    acAreaId: z.string().uuid().optional(),
+    acAreaExitId: z.string().uuid().optional(),
+    menuItemId: z.string().uuid().optional(),
+    enablePayout: z.boolean(),
+    ticketsUseCart: z.boolean(),
+    ticketsCartMaxSize: z.number().int().nonnegative().optional(),
+    ticketsAllowBarcodeByKeyboard: z.boolean(),
+    ticketSiteMappingLabelConfig: siteTicketLabelSchema.optional(),
+    ticketsSwapToChip: z.boolean(),
+    ticketsAllowSearch: z.boolean(),
+    ticketsEmitAccessCheck: z.boolean(),
+    acCheckSellProduct: z.boolean(),
+    acCheckUseTurnstyle: z.boolean(),
+    selfServiceCardPaymentTypeId: z.string().uuid().optional(),
+    selfServiceCashPaymentTypeId: z.string().uuid().optional(),
+    selfServiceCashlessPaymentTypeId: z.string().uuid().optional(),
+    paymentTypeIds: z.array(z.string().uuid()).optional(),
+    chipIds: z.array(z.string().uuid()).optional(),
+    tipConfigId: z.string().uuid().optional(),
+    enableMasterBarcodes: z.boolean()
+  })
+  .strict();
+export type GetSiteUpsertInput = z.infer<typeof siteUpsertSchema>;
+export const parseGetSiteUpsertInput = (input: unknown): GetSiteUpsertInput =>
+  siteUpsertSchema.parse(input);
+export const isGetSiteUpsertInput = (input: unknown): input is GetSiteUpsertInput =>
+  siteUpsertSchema.safeParse(input).success;
 const fieldCreateSchema = nonEmptyObject({
   key: nonEmptyString.optional(),
   name: nonEmptyString.optional(),
@@ -182,7 +215,7 @@ export class GetMutationClient {
   };
 
   public readonly sites = {
-    upsert: (projectId: string, siteId: string, input: GetMutationPayload) =>
+    upsert: (projectId: string, siteId: string, input: GetSiteUpsertInput) =>
       this.mutate(
         "PUT",
         `/projects/${encodeURIComponent(projectId)}/sites/${encodeURIComponent(siteId)}`,

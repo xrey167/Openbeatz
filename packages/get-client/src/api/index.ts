@@ -9,12 +9,16 @@ export {
   createGetClient,
   type GetClientConfig,
   type GetClientOptions,
+  type GetTagAssignmentFilter,
   type GetTransactionFilter
 } from "./get-client.js";
 export {
   GetMutationClient,
   createGetMutationClient,
+  isGetSiteUpsertInput,
+  parseGetSiteUpsertInput,
   type GetMutationClientOptions,
   type GetMutationPayload,
+  type GetSiteUpsertInput,
   type GetTicketUpsertInput
 } from "./get-mutation-client.js";

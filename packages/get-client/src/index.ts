@@ -4,11 +4,15 @@ export {
   createGetClient,
   GetMutationClient,
   createGetMutationClient,
+  isGetSiteUpsertInput,
+  parseGetSiteUpsertInput,
   type GetClientConfig,
   type GetClientOptions,
   type GetMutationClientOptions,
   type GetMutationPayload,
+  type GetSiteUpsertInput,
   type GetTicketUpsertInput,
+  type GetTagAssignmentFilter,
   type GetTransactionFilter
 } from "./api/index.js";
 export {
