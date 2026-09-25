@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   auditOb26Data,
   budgetLineAuditFieldsFromMetadata,
+  catalogReviewCategoryForReference,
   createOdooJson2Reader,
   parseOb26AuditConfig,
   runOb26Audit
@@ -261,6 +262,24 @@ describe("OB26 Odoo audit", () => {
     const result = auditOb26Data(data);
 
     expect(result.issues).toContain("hackschnitzel_product_marked_as_service");
+  });
+
+  it("flags finance-only budget positions if they were imported as products", () => {
+    const data = fixture();
+    data.products[0].default_code = "OB26-10-001";
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("non_orderable_cost_categories_in_product_catalog");
+    expect(result.counts.productsRequiringCatalogReview).toBe(1);
+    expect(result.procurementCatalogReview.payrollAndPayrollTax).toBe(1);
+  });
+
+  it("classifies catalog review references independently of translated product names", () => {
+    expect(catalogReviewCategoryForReference("OB26-04-021")).toBe("budgetReserves");
+    expect(catalogReviewCategoryForReference("OB26-10-001")).toBe("payrollAndPayrollTax");
+    expect(catalogReviewCategoryForReference("OB26-12-015")).toBe("financialCharges");
+    expect(catalogReviewCategoryForReference("OB26-01-001")).toBeUndefined();
   });
 
   it("finds the festival analytic plan through its account instead of translated plan text", () => {

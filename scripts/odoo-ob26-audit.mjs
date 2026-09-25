@@ -112,6 +112,19 @@ const issue = (issues, condition, message) => {
   if (!condition) issues.push(message);
 };
 
+const catalogReviewReferences = Object.freeze({
+  budgetReserves: new Set(["OB26-04-021", "OB26-05-017"]),
+  payrollAndPayrollTax: new Set(["OB26-10-001", "OB26-10-002", "OB26-10-003"]),
+  financialCharges: new Set(["OB26-12-003", "OB26-12-015"])
+});
+
+export const catalogReviewCategoryForReference = (reference) => {
+  if (typeof reference !== "string") return undefined;
+  return Object.entries(catalogReviewReferences).find(([, references]) =>
+    references.has(reference)
+  )?.[0];
+};
+
 export const budgetLineAuditFieldsFromMetadata = (rows) => {
   if (!Array.isArray(rows)) throw new TypeError("Budget line field metadata must be an array");
   const dynamicFields = rows
@@ -156,6 +169,18 @@ export const auditOb26Data = (data, environment = {}) => {
   );
   const ob26Products = data.products.filter((record) =>
     /^OB26-\d{2}-\d{3}$/.test(record.default_code ?? "")
+  );
+  const catalogReviewCounts = Object.fromEntries(
+    Object.keys(catalogReviewReferences).map((category) => [
+      category,
+      ob26Products.filter(
+        (record) => catalogReviewCategoryForReference(record.default_code) === category
+      ).length
+    ])
+  );
+  const productsRequiringCatalogReview = Object.values(catalogReviewCounts).reduce(
+    (total, count) => total + count,
+    0
   );
   const templateIds = new Set(ob26Products.map((record) => record.id));
   const variantsById = new Map(
@@ -231,6 +256,11 @@ export const auditOb26Data = (data, environment = {}) => {
     ),
     "hackschnitzel_product_marked_as_service"
   );
+  issue(
+    issues,
+    productsRequiringCatalogReview === 0,
+    "non_orderable_cost_categories_in_product_catalog"
+  );
   const invalidRules = [];
   for (const product of ob26Products) {
     const variant = data.variants.find(
@@ -304,9 +334,11 @@ export const auditOb26Data = (data, environment = {}) => {
       supplierPartners,
       procurementProducts: ob26Products.length,
       procurementProductTypes: productTypes,
+      productsRequiringCatalogReview,
       productsWithValidBudgetDistribution: ob26Products.length - invalidRules.length,
       productDistributionRules: rules.length
     },
+    procurementCatalogReview: catalogReviewCounts,
     marketing: {
       studioAiRequestModelPresent: marketingModels.has("x_openbeatz_ai_request"),
       studioAiRequestRequiredFieldCount: REQUIRED_AI_REQUEST_FIELDS.filter((fieldName) =>

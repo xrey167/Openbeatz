@@ -80,7 +80,9 @@ The audit deliberately reports unallocated budget amounts, an empty supplier
 catalogue, a missing procurement catalog, and missing marketing source
 prerequisites as incomplete; it never invents budget values or writes records to
 Odoo. It flags any product containing “Hackschnitzel” in its name if configured
-as a service. Budget positions are not automatically treated as products: only
+as a service. It also flags known reserve, payroll, bank-charge and interest
+positions if they are imported as procurement products. Budget positions are
+not automatically treated as products: only
 orderable goods and services belong in the procurement catalog. The current
 Odoo export contains standard Odoo product templates and Weekend Ticket, not a
 verified GET/TicketPAY catalog, so the audit does not enforce an invented product
