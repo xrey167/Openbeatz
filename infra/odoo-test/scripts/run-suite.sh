@@ -82,8 +82,18 @@ run_upgrade() {
   fi
   legacy_addon_path="${legacy_addon_path},${legacy_workspace}/odoo_addons"
 
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${BASE_ADDON_NAMES}" --stop-after-init
-  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${BASE_ADDON_NAMES}" -i openbeatz_marketing_workspace,openbeatz_marketing_inventory,openbeatz_ai_oauth,openbeatz_analytics --test-enable --stop-after-init --log-level=test
+  legacy_addons="${BASE_ADDON_NAMES}"
+  current_upgrade_addons="${BASE_ADDON_NAMES}"
+  current_install_addons="openbeatz_marketing_workspace,openbeatz_ai_oauth,openbeatz_analytics"
+  if [[ -d "${legacy_workspace}/odoo_addons/openbeatz_marketing_inventory" ]]; then
+    legacy_addons="${legacy_addons},openbeatz_marketing_inventory"
+    current_upgrade_addons="${current_upgrade_addons},openbeatz_marketing_inventory"
+  else
+    current_install_addons="${current_install_addons},openbeatz_marketing_inventory"
+  fi
+
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${legacy_addon_path}" -i "${legacy_addons}" --stop-after-init
+  "${ODOO_BIN}" "${odoo_args[@]}" --addons-path "${addon_path}" -u "${current_upgrade_addons}" -i "${current_install_addons}" --test-enable --stop-after-init --log-level=test
 }
 
 wait_for_postgres

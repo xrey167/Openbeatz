@@ -144,6 +144,9 @@
                         Resolve every cutover blocker below before approving a JUNE shutdown.
                     </div>
                     <group col="4">
+                        <button name="action_seed_june_inventory" type="object" class="oe_stat_button" icon="fa-list">
+                            <span class="o_stat_text">Create missing starter items</span>
+                        </button>
                         <button name="action_open_cutover_blockers" type="object" class="oe_stat_button" icon="fa-exclamation-triangle">
                             <field name="cutover_blocker_count" widget="statinfo" string="Cutover blockers"/>
                         </button>

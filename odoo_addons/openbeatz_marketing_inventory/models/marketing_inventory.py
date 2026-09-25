@@ -58,6 +58,12 @@ class OpenBeatzMarketingInventoryItem(models.Model):
         index=True,
     )
     source_asset_type = fields.Char(string="Asset type", required=True)
+    inventory_key = fields.Char(
+        copy=False,
+        readonly=True,
+        index=True,
+        help="Stable key for an OpenBeatz-provided inventory checkpoint. Manual assets do not need one.",
+    )
     source_reference = fields.Char(
         string="Source reference",
         help="Stable export name, URL, or configuration reference. Do not paste credentials or raw customer data.",
@@ -90,6 +96,14 @@ class OpenBeatzMarketingInventoryItem(models.Model):
     transition_count = fields.Integer(compute="_compute_transition_count")
     decision_ready = fields.Boolean(compute="_compute_readiness", search="_search_decision_ready")
     cutover_blocker = fields.Boolean(compute="_compute_readiness", search="_search_cutover_blocker")
+
+    _sql_constraints = [
+        (
+            "openbeatz_marketing_inventory_source_key_unique",
+            "unique(source_system, inventory_key)",
+            "An inventory checkpoint may only exist once for a source system.",
+        )
+    ]
 
     @api.model_create_multi
     def create(self, vals_list):

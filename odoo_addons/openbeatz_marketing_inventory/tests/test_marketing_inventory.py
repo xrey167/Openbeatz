@@ -182,3 +182,18 @@ class TestOpenBeatzMarketingInventory(SavepointCase):
             dashboard.action_open_critical_blockers()["domain"],
             [("cutover_blocker", "=", True), ("business_critical", "=", True)],
         )
+
+    def test_starter_checklist_is_complete_and_idempotent(self):
+        dashboard = self.env["openbeatz.marketing.inventory.dashboard"].create({})
+        action = dashboard.action_seed_june_inventory()
+        checkpoints = self.Inventory.search([("source_system", "=", "june"), ("inventory_key", "!=", False)])
+        self.assertEqual(len(checkpoints), 10)
+        self.assertEqual(action["domain"][0], ("source_system", "=", "june"))
+        self.assertTrue(all(item.classification == "pending" for item in checkpoints))
+        self.assertTrue(all(item.cutover_blocker for item in checkpoints))
+
+        dashboard.action_seed_june_inventory()
+        self.assertEqual(
+            self.Inventory.search_count([("source_system", "=", "june"), ("inventory_key", "!=", False)]),
+            10,
+        )
