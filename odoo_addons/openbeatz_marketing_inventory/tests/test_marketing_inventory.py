@@ -77,6 +77,28 @@ class TestOpenBeatzMarketingInventory(SavepointCase):
         self.assertEqual(item.transition_ids[0].action, "material_change_invalidated_decision")
         self.assertNotEqual(item.transition_ids[0].configuration_hash, original_hash)
 
+    def test_rejected_material_change_keeps_the_completed_decision_intact(self):
+        item = self._item(
+            source_reference="JUNE segment export",
+            classification="standard",
+            target_component="Odoo Email Marketing",
+            decision_rationale="Standard campaign segment.",
+            acceptance_evidence="Campaign acceptance evidence",
+        )
+        item.action_mark_evidenced()
+        item.action_record_decision()
+        item.action_mark_migration_ready()
+        item.action_accept_migration()
+        transition_count = item.transition_count
+
+        with self.assertRaises(ValidationError):
+            item.write({"classification": "pending"})
+
+        item.invalidate_recordset()
+        self.assertEqual(item.status, "migrated")
+        self.assertEqual(item.classification, "standard")
+        self.assertEqual(item.transition_count, transition_count)
+
     def test_not_adopted_asset_requires_a_recorded_retirement(self):
         item = self._item(
             area="whatsapp",

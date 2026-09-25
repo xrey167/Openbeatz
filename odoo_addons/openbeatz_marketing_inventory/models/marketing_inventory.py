@@ -114,15 +114,20 @@ class OpenBeatzMarketingInventoryItem(models.Model):
             )
         )
         previous_status = {item.id: item.status for item in affected}
-        if affected:
-            super(OpenBeatzMarketingInventoryItem, affected).write({"status": "evidenced"})
+        if not affected:
+            return super().write(vals)
 
-        result = super().write(vals)
-        for item in affected:
-            item._record_transition(
-                previous_status[item.id], "evidenced", "material_change_invalidated_decision"
-            )
-        return result
+        # The status downgrade, material edit, and audit entry are one
+        # decision change.  A failed validation must not leave a completed
+        # inventory item silently downgraded without the requested edit.
+        with self.env.cr.savepoint():
+            super(OpenBeatzMarketingInventoryItem, affected).write({"status": "evidenced"})
+            result = super().write(vals)
+            for item in affected:
+                item._record_transition(
+                    previous_status[item.id], "evidenced", "material_change_invalidated_decision"
+                )
+            return result
 
     def unlink(self):
         if any(item.transition_ids for item in self):
