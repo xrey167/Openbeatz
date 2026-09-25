@@ -1,11 +1,9 @@
 import { pathToFileURL } from "node:url";
 
 const REQUIRED_COUNTS = Object.freeze({
-  costAreas: 28,
-  positions: 182,
-  budgetLines: 182,
-  products: 152,
-  productRules: 152
+  costAreas: 16,
+  positions: 213,
+  budgetLines: 213
 });
 
 const requests = Object.freeze([
@@ -133,11 +131,12 @@ export const auditOb26Data = (data, environment = {}) => {
   const issues = [];
   const pending = [];
   const accountsById = new Map(data.accounts.map((record) => [record.id, record]));
-  const plansByName = new Map(data.plans.map((record) => [record.name, record]));
-  const projectPlan = plansByName.get("Project Plan");
-  const areaPlan = plansByName.get("Kostenbereiche OB26 2026");
-  const positionPlan = plansByName.get("Kostenpositionen OB26 2026");
   const projectAccount = data.accounts.find((record) => record.code === "OB26-FESTIVAL");
+  const projectPlan = data.plans.find(
+    (record) => record.id === asRelationId(projectAccount?.plan_id)
+  );
+  const areaPlan = data.plans.find((record) => record.name === "Kostenbereiche OB26 2026");
+  const positionPlan = data.plans.find((record) => record.name === "Kostenpositionen OB26 2026");
   const areas = data.accounts.filter(
     (record) =>
       typeof record.code === "string" &&
@@ -150,7 +149,7 @@ export const auditOb26Data = (data, environment = {}) => {
       /^OB26-26-\d{2}-\d{3}$/.test(record.code) &&
       asRelationId(record.root_plan_id) === positionPlan?.id
   );
-  const budget = data.budgets.find((record) => record.name === "Festivalbudget OB26 2026");
+  const budget = data.budgets.find((record) => record.name === "OB26 2026 – Festivalbudget");
   const supplierPartners = data.suppliers.length;
   const budgetLines = data.budgetLines.filter(
     (record) => asRelationId(record.budget_analytic_id) === budget?.id
@@ -181,6 +180,11 @@ export const auditOb26Data = (data, environment = {}) => {
   issue(issues, Boolean(projectPlan && areaPlan && positionPlan), "analytic_plan_missing");
   issue(
     issues,
+    Boolean(areaPlan && positionPlan && areaPlan.id !== positionPlan.id),
+    "cost_area_and_position_plans_must_be_distinct_roots"
+  );
+  issue(
+    issues,
     Boolean(
       projectAccount && projectPlan && asRelationId(projectAccount.plan_id) === projectPlan.id
     ),
@@ -209,7 +213,6 @@ export const auditOb26Data = (data, environment = {}) => {
   issue(issues, invalidBudgetLines.length === 0, "budget_line_analytic_mapping_invalid");
 
   const productCodes = new Set(ob26Products.map((record) => record.default_code));
-  issue(issues, ob26Products.length === REQUIRED_COUNTS.products, "product_count_mismatch");
   issue(issues, productCodes.size === ob26Products.length, "duplicate_product_reference");
   issue(
     issues,
@@ -223,12 +226,11 @@ export const auditOb26Data = (data, environment = {}) => {
   );
   issue(
     issues,
-    ob26Products.every(
+    data.products.every(
       (record) => !/hackschnitzel/i.test(record.name ?? "") || record.type !== "service"
     ),
     "hackschnitzel_product_marked_as_service"
   );
-
   const invalidRules = [];
   for (const product of ob26Products) {
     const variant = data.variants.find(
@@ -260,13 +262,13 @@ export const auditOb26Data = (data, environment = {}) => {
       invalidRules.push("analytic_distribution_mismatch");
     }
   }
-  issue(issues, rules.length === REQUIRED_COUNTS.productRules, "product_rule_count_mismatch");
   issue(issues, invalidRules.length === 0, "product_rule_mapping_invalid");
 
   const budgetAmountsEntered = budgetLines.filter(
     (record) => typeof record.budget_amount === "number" && record.budget_amount !== 0
   ).length;
   if (budgetAmountsEntered !== budgetLines.length) pending.push("budget_amounts_not_fully_entered");
+  if (ob26Products.length === 0) pending.push("procurement_catalog_not_configured");
   if (supplierPartners === 0) pending.push("supplier_catalog_empty");
   if (!marketingModels.has("x_openbeatz_ai_request"))
     pending.push("studio_ai_request_model_missing");

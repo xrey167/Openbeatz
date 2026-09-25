@@ -11,7 +11,7 @@ const relation = (id, name) => [id, name];
 
 const fixture = () => {
   const plans = [
-    { id: 1, name: "Project Plan", root_id: relation(1, "Project Plan") },
+    { id: 1, name: "Projektplan", root_id: relation(1, "Projektplan") },
     { id: 41, name: "Kostenbereiche OB26 2026", root_id: relation(41, "Kostenbereiche OB26 2026") },
     {
       id: 42,
@@ -24,14 +24,15 @@ const fixture = () => {
       id: 100,
       code: "OB26-FESTIVAL",
       name: "Openbeatz Festival 2026",
-      plan_id: relation(1, "Project Plan"),
-      root_plan_id: relation(1, "Project Plan"),
+      plan_id: relation(1, "Projektplan"),
+      root_plan_id: relation(1, "Projektplan"),
       company_id: relation(1, "Openbeatz")
     }
   ];
   const areas = [];
   const positions = [];
-  for (let index = 1; index <= 28; index += 1) {
+  const areaCounts = [13, 8, 12, 22, 17, 16, 3, 12, 17, 4, 10, 15, 3, 15, 31, 15];
+  for (let index = 1; index <= areaCounts.length; index += 1) {
     const code = `OB26-AREA-${String(index).padStart(2, "0")}`;
     const account = {
       id: 200 + index,
@@ -44,14 +45,20 @@ const fixture = () => {
     areas.push(account);
     accounts.push(account);
   }
-  for (let index = 1; index <= 182; index += 1) {
-    const areaNumber = Math.ceil(index / 7);
-    const itemNumber = index - (areaNumber - 1) * 7;
+  const sourcePositionAreas = areaCounts.flatMap((count, index) =>
+    Array.from({ length: count }, () => index + 1)
+  );
+  const positionCounts = new Map();
+  for (let index = 0; index < sourcePositionAreas.length; index += 1) {
+    const areaNumber = sourcePositionAreas[index];
+    const itemNumber = (positionCounts.get(areaNumber) ?? 0) + 1;
+    positionCounts.set(areaNumber, itemNumber);
     const code = `OB26-26-${String(areaNumber).padStart(2, "0")}-${String(itemNumber).padStart(3, "0")}`;
     const account = {
       id: 300 + index,
       code,
       name: `Area ${areaNumber} - item ${itemNumber}`,
+      areaNumber,
       plan_id: relation(42, "Kostenpositionen OB26 2026"),
       root_plan_id: relation(42, "Kostenpositionen OB26 2026"),
       company_id: relation(1, "Openbeatz")
@@ -60,12 +67,12 @@ const fixture = () => {
     accounts.push(account);
   }
 
-  const budget = { id: 50, name: "Festivalbudget OB26 2026", state: "draft" };
+  const budget = { id: 50, name: "OB26 2026 – Festivalbudget", state: "draft" };
   const budgetLines = positions.map((position, index) => ({
     id: 1000 + index,
     budget_analytic_id: relation(budget.id, budget.name),
     account_id: relation(100, "Openbeatz Festival 2026"),
-    x_plan41_id: relation(areas[Math.floor(index / 7)].id, areas[Math.floor(index / 7)].name),
+    x_plan41_id: relation(areas[position.areaNumber - 1].id, areas[position.areaNumber - 1].name),
     x_plan42_id: relation(position.id, position.name),
     budget_amount: 0
   }));
@@ -73,14 +80,14 @@ const fixture = () => {
   const products = [];
   const variants = [];
   const distributionRules = [];
-  for (let index = 0; index < 152; index += 1) {
-    const position = positions[index];
+  for (let index = 0; index < 12; index += 1) {
+    const position = index === 0 ? positions[17] : positions[index - 1];
     const productCode = `OB26-${position.code.slice(8)}`;
     const product = {
       id: 500 + index,
       default_code: productCode,
       name: productCode === "OB26-02-005" ? "Hackschnitzel" : position.name,
-      type: index < 20 ? "consu" : "service",
+      type: index === 0 ? "consu" : "service",
       purchase_ok: true,
       sale_ok: false
     };
@@ -89,7 +96,7 @@ const fixture = () => {
       default_code: productCode,
       product_tmpl_id: relation(product.id, product.name)
     };
-    const area = areas[Math.floor(index / 7)];
+    const area = areas[position.areaNumber - 1];
     distributionRules.push({
       id: 900 + index,
       product_id: relation(variant.id, product.name),
@@ -201,29 +208,29 @@ describe("OB26 Odoo audit", () => {
       expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan41_id");
       expect(requestedModels[budgetLineRead]?.fields).toContain("x_plan42_id");
       expect(requestedModels[budgetLineRead]?.fields).not.toContain("x_plan7_id");
-      expect(result.counts.budgetLinesWithAllAnalyticDimensions).toBe(182);
+      expect(result.counts.budgetLinesWithAllAnalyticDimensions).toBe(213);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("reports incomplete external prerequisites without rejecting correct analytic coding", () => {
+  it("reports incomplete prerequisites without rejecting analytic coding", () => {
     const result = auditOb26Data(fixture());
 
     expect(result.overall).toBe("incomplete");
     expect(result.issues).toEqual([]);
     expect(result.counts).toMatchObject({
       analyticPlans: 3,
-      costAreas: 28,
-      costPositions: 182,
-      budgetLines: 182,
-      budgetLinesWithAllAnalyticDimensions: 182,
+      costAreas: 16,
+      costPositions: 213,
+      budgetLines: 213,
+      budgetLinesWithAllAnalyticDimensions: 213,
       budgetAmountsEntered: 0,
       supplierPartners: 0,
-      procurementProducts: 152,
-      procurementProductTypes: { consu: 20, service: 132 },
-      productsWithValidBudgetDistribution: 152,
-      productDistributionRules: 152
+      procurementProducts: 12,
+      procurementProductTypes: { consu: 1, service: 11 },
+      productsWithValidBudgetDistribution: 12,
+      productDistributionRules: 12
     });
     expect(result.pending).toContain("budget_amounts_not_fully_entered");
     expect(result.pending).toContain("supplier_catalog_empty");
@@ -242,16 +249,46 @@ describe("OB26 Odoo audit", () => {
     const result = auditOb26Data(data);
 
     expect(result.issues).toContain("product_rule_mapping_invalid");
-    expect(result.counts.productsWithValidBudgetDistribution).toBe(151);
+    expect(result.counts.productsWithValidBudgetDistribution).toBe(11);
   });
 
   it("flags Hackschnitzel when the product is configured as a service", () => {
     const data = fixture();
-    data.products.find((record) => record.default_code === "OB26-02-005").type = "service";
+    const hackschnitzel = data.products.find((record) => record.default_code === "OB26-02-005");
+    hackschnitzel.default_code = "";
+    hackschnitzel.type = "service";
 
     const result = auditOb26Data(data);
 
     expect(result.issues).toContain("hackschnitzel_product_marked_as_service");
+  });
+
+  it("finds the festival analytic plan through its account instead of translated plan text", () => {
+    const data = fixture();
+    data.plans[0].name = "Projektplan OpenBeatz";
+    data.plans[0].root_id = relation(1, "Projektplan OpenBeatz");
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toEqual([]);
+    expect(result.counts.analyticPlans).toBe(3);
+  });
+
+  it("reports an unconfigured catalog without forcing fabricated products", () => {
+    const data = fixture();
+    data.products = [];
+    data.variants = [];
+    data.distributionRules = [];
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toEqual([]);
+    expect(result.pending).toContain("procurement_catalog_not_configured");
+    expect(result.counts).toMatchObject({
+      procurementProducts: 0,
+      productsWithValidBudgetDistribution: 0,
+      productDistributionRules: 0
+    });
   });
 
   it("validates secure JSON-2 configuration without exposing the API key", () => {

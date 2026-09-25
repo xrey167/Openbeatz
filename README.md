@@ -77,14 +77,18 @@ single database by host; provide `ODOO_DATABASE` only when the deployment
 requires explicit routing.
 
 The audit deliberately reports unallocated budget amounts, an empty supplier
-catalogue, and missing marketing source prerequisites as incomplete; it never
-invents budget values or writes records to Odoo. It also flags Hackschnitzel if
-its product type is set to service. It only counts supplier-role contacts and
-does not retrieve or print their names. It exits with code `2` when the audit
-completed but setup is incomplete, and code `1` for connection/configuration or
-response errors. The RPC user needs read access to the analytic
-plans/accounts, budgets, products, suppliers, distribution models, and model
-metadata used by this audit.
+catalogue, a missing procurement catalog, and missing marketing source
+prerequisites as incomplete; it never invents budget values or writes records to
+Odoo. It flags any product containing “Hackschnitzel” in its name if configured
+as a service. Budget positions are not automatically treated as products: only
+orderable goods and services belong in the procurement catalog. The current
+Odoo export contains standard Odoo product templates and Weekend Ticket, not a
+verified GET/TicketPAY catalog, so the audit does not enforce an invented product
+count. It only counts supplier-role contacts and does not retrieve or print
+their names. It exits with code `2` when the audit completed but setup is
+incomplete, and code `1` for connection/configuration or response errors. The
+RPC user needs read access to the analytic plans/accounts, budgets, products,
+suppliers, distribution models, and model metadata used by this audit.
 
 Use a dedicated least-privilege demo user and a fresh API key. Do not add the
 key to `.env`, commit it, or paste it into tickets or chat. The key must permit
