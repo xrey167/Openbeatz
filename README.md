@@ -45,6 +45,14 @@ pnpm build
 
 Create a release note with `pnpm changeset`; version packages with `pnpm version-packages`.
 
+## Odoo OB26 data
+
+The source-backed distinction between analytic positions, procurement products,
+GET/TicketPAY ticket products, and the missing 2026 budget allocations is
+documented in [the OB26 product catalog guide](docs/odoo-ob26-product-catalog.md).
+It records the real item/supplier leads and the evidence still required before
+creating product or budget import files.
+
 ## Local Odoo demo check
 
 The repository can verify an Odoo 19 JSON-2 API key from the local shell without
