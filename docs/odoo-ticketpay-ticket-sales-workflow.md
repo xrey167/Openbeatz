@@ -72,8 +72,9 @@ freigegebener Verkaufspreis bzw. Odoo-Steuer übernommen.
   (119 korrigierte Variantenreferenzen live gegengeprüft) hinterlegt. Alle
   bleiben `sale_ok = false`, `purchase_ok = false` und Preis 0, bis Artikel,
   Preis, Steuer, Erlöskonto und Veröffentlichung freigegeben sind.
-- `Festivalbudget OB26 2026` hat 213 Positionen, alle Planbeträge aktuell 0 €,
-  Status Entwurf. Die Erlöspositionen sind vorhanden, aber nicht budgetiert.
+- `Festivalbudget OB26 2026` hat 213 Positionen und bleibt im Status Entwurf.
+  167 Kostenpositionen enthalten vorläufige, nicht freigegebene Schätzwerte
+  (Summe 1,1 Mio. €); 46 Erlöspositionen sind weiterhin 0 €.
 - Die drei analytischen Pläne erzwingen für Ticketkatalog-Produkte jetzt
   zusätzlich die analytischen Dimensionen `Project Plan`, `Kostenbereiche` und
   `Kostenpositionen` auf `sale_order` und `invoice`. Die Regeln sind auf die

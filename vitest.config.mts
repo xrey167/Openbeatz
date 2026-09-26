@@ -9,6 +9,21 @@ export default defineConfig({
       ),
       "@openbeatz/analytics-core": fileURLToPath(
         new URL("./packages/analytics-core/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/ticketpay-client": fileURLToPath(
+        new URL("./packages/ticketpay-client/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/analytics-store": fileURLToPath(
+        new URL("./packages/analytics-store/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/ticketpay-to-analytics": fileURLToPath(
+        new URL("./packages/ticketpay-to-analytics/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/analytics-sync-service": fileURLToPath(
+        new URL("./packages/analytics-sync-service/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/analytics-admin-api": fileURLToPath(
+        new URL("./packages/analytics-admin-api/src/index.ts", import.meta.url)
       )
     }
   },

@@ -1,3 +1,4 @@
+from odoo import fields
 from odoo.exceptions import AccessError
 try:
     from odoo.tests.common import SavepointCase
@@ -96,6 +97,56 @@ class TestOpenBeatzMarketingWorkspace(SavepointCase):
         workbench = self.env["openbeatz.marketing.workbench"].browse(action["res_id"])
         self.assertEqual(workbench.open_dedupe_review_count, 1)
         self.assertEqual(workbench.action_open_dedupe_reviews()["domain"], [("state", "=", "pending")])
+
+    def test_workbench_surfaces_delivery_reply_and_suppression_queues(self):
+        delivery = self.env["openbeatz.marketing.delivery.event"].create(
+            {
+                "source": "test-provider",
+                "provider_event_id": "workspace-reply-event",
+                "partner_id": self.partner.id,
+                "channel": "email",
+                "event_type": "reply",
+                "message_reference": "provider-message-1",
+                "payload_reference": "vault://workspace-reply-event",
+                "occurred_at": fields.Datetime.now(),
+                "version_or_hash": "workspace-reply-v1",
+            }
+        )
+        self.env["openbeatz.marketing.delivery.reply"].create_from_delivery(delivery)
+        self.env["openbeatz.marketing.suppression"].create(
+            {
+                "partner_id": self.partner.id,
+                "channel": "email",
+                "reason": "hard_bounce",
+                "source": "test-provider",
+                "proof_reference": "workspace-suppression-1",
+            }
+        )
+
+        action = self.env["openbeatz.marketing.workbench"].action_open_workbench()
+        workbench = self.env["openbeatz.marketing.workbench"].browse(action["res_id"])
+        self.assertEqual(workbench.open_delivery_reply_count, 1)
+        self.assertEqual(workbench.active_suppression_count, 1)
+        self.assertEqual(
+            workbench.action_open_delivery_replies()["domain"], [("state", "!=", "resolved")]
+        )
+        self.assertEqual(
+            workbench.action_open_active_suppressions()["domain"], [("active", "=", True)]
+        )
+
+    def test_only_operations_can_invoke_the_expired_claim_reclaimer(self):
+        manager_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_manager")
+        base_group = self.env.ref("base.group_user")
+        manager = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Workbench Manager",
+                "login": "workbench-manager@example.test",
+                user_group_field(self.env): [(6, 0, [base_group.id, manager_group.id])],
+            }
+        )
+        workbench = self.env["openbeatz.marketing.workbench"].create({})
+        with self.assertRaises(AccessError):
+            workbench.with_user(manager).action_reclaim_expired_claims()
 
     def test_campaign_context_is_admin_only_and_uses_aggregate_audience_data(self):
         segment = self.env["openbeatz.marketing.segment"].create(

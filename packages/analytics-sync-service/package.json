@@ -1,0 +1,42 @@
+{
+  "name": "@openbeatz/analytics-sync-service",
+  "version": "0.1.0",
+  "description": "PostgreSQL-owned, resumable TicketPAY analytics synchronisation.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-analytics-sync": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "daemon": "node dist/cli.cjs daemon",
+    "doctor": "node dist/cli.cjs doctor",
+    "sync:once": "node dist/cli.cjs sync --once",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/analytics-store": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^",
+    "@openbeatz/ticketpay-to-analytics": "workspace:^",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

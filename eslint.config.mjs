@@ -11,6 +11,7 @@ export default tseslint.config(
       ".tmp-odoo-*/**",
       "outputs/**",
       "odoo_addons/**/static/**/*.js",
+      "infra/analytics/validate-migration-layout.mjs",
       "**/*.test.mjs",
       "scripts/**/*.mjs",
       "eslint.config.mjs",

@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createTicketpayAnalyticsMapper,
+  deriveTicketpayAnalyticsHmac,
+  isTicketpayAnalyticsProjection,
+  parseTicketpayAnalyticsEnabledResource,
+  parseTicketpayAnalyticsProjection
+} from "./index.js";
+
+describe("TicketPAY analytics projections", () => {
+  it("pseudonymises order identities consistently without retaining PII", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const projection = mapper.projectOrder({
+      id: "order-42",
+      event_id: "event-2026",
+      shop_id: "shop-1",
+      email: "buyer@example.test",
+      status: "paid",
+      paid: true,
+      amount_cents: 12900,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+
+    expect(projection).toMatchObject({
+      resource: "order",
+      eventSourceId: "event-2026",
+      shopSourceId: "shop-1",
+      status: "paid",
+      paid: true,
+      amountCents: 12900
+    });
+    expect(projection).not.toHaveProperty("email");
+    expect(JSON.stringify(projection)).not.toContain("buyer@example.test");
+    expect(isTicketpayAnalyticsProjection(projection)).toBe(true);
+    expect(parseTicketpayAnalyticsProjection(projection)).toEqual(projection);
+    expect(() =>
+      parseTicketpayAnalyticsProjection({ ...projection, email: "buyer@example.test" })
+    ).toThrow("TicketPAY analytics projection failed validation");
+  });
+
+  it("uses tenant-scoped HMAC namespaces and shares an order join key with transactions", () => {
+    const hmac = deriveTicketpayAnalyticsHmac({
+      tenantKey: "tenant-a",
+      resource: "order",
+      sourceId: "order-42",
+      secret: "test-only-secret"
+    });
+    expect(hmac).toMatch(/^[a-f0-9]{64}$/);
+    expect(hmac).not.toBe(
+      deriveTicketpayAnalyticsHmac({
+        tenantKey: "tenant-b",
+        resource: "order",
+        sourceId: "order-42",
+        secret: "test-only-secret"
+      })
+    );
+
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "tenant-a",
+      hmacSecret: "test-only-secret"
+    });
+    const order = mapper.projectOrder({ id: "order-42" });
+    const transaction = mapper.projectTransaction({
+      id: "transaction-7",
+      shop_order_id: "order-42"
+    });
+    expect(transaction.orderHmac).toBe(order.sourceHmac);
+  });
+
+  it("removes URL credentials, query parameters, and fragments from display metadata", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const event = mapper.projectEvent({
+      id: "event-2026",
+      homepage: "https://user:password@example.test/path?email=buyer@example.test#section",
+      logo_url: "http://example.test/logo.png?token=unsafe"
+    });
+
+    expect(event.homepage).toBe("https://example.test/path");
+    expect(event.logoUrl).toBeUndefined();
+  });
+
+  it("does not retain ticket credentials or personal fields in a ticket projection", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const ticket = mapper.projectTicket({
+      id: "ticket-7",
+      event_id: "event-2026",
+      shop_order_id: "order-42",
+      barcode: "very-sensitive-barcode",
+      qr_code: "very-sensitive-qr",
+      email: "buyer@example.test",
+      first_name: "Ada",
+      last_name: "Lovelace",
+      checked_in: true
+    });
+
+    expect(ticket).toMatchObject({ resource: "ticket", checkedIn: true });
+    expect(ticket.orderHmac).toBe(
+      deriveTicketpayAnalyticsHmac({
+        tenantKey: "openbeatz",
+        resource: "order",
+        sourceId: "order-42",
+        secret: "test-only-secret"
+      })
+    );
+    expect(JSON.stringify(ticket)).not.toContain("very-sensitive");
+    expect(JSON.stringify(ticket)).not.toContain("buyer@example.test");
+    expect(JSON.stringify(ticket)).not.toContain("Lovelace");
+  });
+
+  it("gives a voucher snapshot a live-resolvable opaque HMAC without persisting its voucher code", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const voucher = mapper.projectVoucherSnapshot({
+      id: "voucher-provider-11",
+      event_id: "event-2026",
+      voucher_code: "very-sensitive-voucher-code",
+      balance_cents: 500
+    });
+
+    expect(voucher.sourceHmac).toBe(
+      deriveTicketpayAnalyticsHmac({
+        tenantKey: "openbeatz",
+        resource: "voucher",
+        sourceId: "voucher-provider-11",
+        secret: "test-only-secret"
+      })
+    );
+    expect(JSON.stringify(voucher)).not.toContain("very-sensitive-voucher-code");
+  });
+
+  it("keeps provider timestamps separate from the per-cycle observation timestamp", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret",
+      observedAt: "2026-09-25T12:00:00.000Z"
+    });
+
+    const order = mapper.projectOrder({
+      id: "order-42",
+      created_iso: "2026-08-01T09:00:00.000Z",
+      updated_iso: "2026-08-02T09:00:00.000Z"
+    });
+
+    expect(order).toMatchObject({
+      sourceCreatedAt: "2026-08-01T09:00:00.000Z",
+      sourceUpdatedAt: "2026-08-02T09:00:00.000Z",
+      observedAt: "2026-09-25T12:00:00.000Z"
+    });
+  });
+
+  it("rejects resources that have no verified source contract", () => {
+    expect(() => parseTicketpayAnalyticsEnabledResource("sold_articles")).toThrow(
+      "TicketPAY analytics resource is disabled or unknown"
+    );
+    expect(() => parseTicketpayAnalyticsEnabledResource("employees")).toThrow(
+      "TicketPAY analytics resource is disabled or unknown"
+    );
+  });
+});

@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790365665289,
+      "tag": "0000_openbeatz_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790365720000,
+      "tag": "0001_openbeatz_store_operational_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790365780000,
+      "tag": "0002_openbeatz_store_reader_view_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790366266887,
+      "tag": "0003_source_relationships",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790366681871,
+      "tag": "0004_null_distinct_keys",
+      "breakpoints": true
+    }
+  ]
+}

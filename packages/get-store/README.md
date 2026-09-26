@@ -1,0 +1,96 @@
+# GET Store
+
+`@openbeatz/get-store` is an independently deployable PostgreSQL 16 data
+model for GET. It has no foreign keys, migrations, or checkpoint ownership in
+common with Odoo, TicketPAY, `@openbeatz/analytics-store`, or the legacy
+source-sync service.
+
+## Layers
+
+| PostgreSQL schema | Responsibility                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `get`             | Current typed mirror of every contract-backed GET response and its normalized child collections. |
+| `get_history`     | Provider identity plus immutable, allowlisted revision history.                                  |
+| `get_ledger`      | Append-only Navision-style operational and financial-observation movements.                      |
+| `get_analytics`   | Independently refreshable daily metrics and protected reader views.                              |
+| `get_sync`        | Restricted project scope, run state, resource capability, and cursors.                           |
+
+## Physical GET mirror
+
+The `get` schema contains 25 physical current-mirror tables:
+
+- Core: `get_project`, `get_site`, `get_area`, `get_company`, `get_unit`, and `get_field`
+- Catalogue: `get_product_list`, `get_product`, `get_product_variant`, `get_accounting_category`, and `get_tax_rate`
+- Transactions and access: `get_ticket`, `get_transaction`, `get_tag_assignment`, `get_tag_blacklist`, `get_tag_change`, `get_tag_change_item`, `get_ticket_change`, `get_ticket_change_item`, `get_ticket_change_apply`, `get_ticket_validation`, `get_tag_state`, and `get_tag_overview`
+- Workforce: `get_work_time_stamp` and `get_work_time`
+
+Every table has a technical UUID, tenant key, source record/revision relation,
+provider source ID, source update timestamp, observation timestamp, and
+mapping version. A direct relationship is an actual tenant-safe foreign key
+only when it is carried by the validated GET contract or by the endpoint's
+project-scoped request path. Missing parents remain unresolved; neither names,
+e-mail addresses, dates, nor a product label may create a guessed join.
+
+`get_tag_state` and `get_tag_overview` are physical tables because their
+response contracts exist, but their capability is disabled by default: GET
+does not provide a safe account-wide directory for them. An importer may only
+enable them when it has a documented, authorized tag/session selector. The
+database additionally requires a non-empty
+`get_sync.get_resource_capability.selector_policy_reference` before either
+resource can be imported; raw tag selectors do not go into the store.
+
+## Privacy and movements
+
+The mirror deliberately excludes contact e-mail addresses, postal addresses,
+names of ticket/tag holders, raw barcodes, raw tag/session numbers, request
+payloads, error text, free-form tag data, invoice URLs, and arbitrary GET JSON.
+Where a stable operational match is needed, it stores a domain-separated HMAC.
+The source history keeps a revision hash and changed field names, never a raw
+provider response.
+
+`get_ledger.get_posting_line` is append-only and gets its `entry_no` from
+PostgreSQL. It can represent opening balances, ticket observations and
+cancellations, transactions, tag accreditation and revocation, access
+validation/reversal, tag/ticket changes, and work-time movements. First
+imports must use `opening_balance`; they must not manufacture historical issue,
+payment, or tag-change dates from a snapshot.
+
+GET's current transaction contract has no transaction-line-to-product relation.
+Therefore this model does **not** invent product revenue or sales-posting
+links. Product analytics reports defined variants only until an explicit GET
+line-item contract is available.
+
+Financial fields are always observations, classified as `source_observed`,
+`awaiting_reconciliation`, `reconciled`, or `variance`. They are not booking
+entries for a general ledger. The manually evidenced reconciliation table is
+`get_analytics.get_finance_reconciliation`.
+
+## Scope, analytics, and access
+
+GET collection must use a pre-restricted project allowlist. A broad GET project
+list followed by in-process filtering is prohibited by the sync-scope contract
+and database check. The sync writer must record the request policy in
+`get_sync.get_sync_scope.restricted_fetch_verified`.
+
+Reader roles receive only these local views:
+
+- `v_get_project_overview`
+- `v_get_finance_daily`
+- `v_get_ticket_lifecycle_day`
+- `v_get_workforce_day`
+- `v_get_sync_health`
+
+All physical tables have forced RLS. The application must set
+`SET LOCAL app.tenant_key = '<authorized tenant>'` inside every transaction;
+without it, no rows are visible. `bootstrap-roles.sql` creates independent
+`get_store_writer` and `get_store_reader` roles; browser users never receive
+database credentials.
+
+Run migrations on PostgreSQL 16 or newer:
+
+```powershell
+$env:GET_STORE_MIGRATIONS_DATABASE_URL = "postgresql://..."
+pnpm --filter @openbeatz/get-store migrate
+```
+
+Then execute `bootstrap-roles.sql` once with a PostgreSQL administrator.

@@ -1,0 +1,1 @@
+ALTER TABLE "ticketpay_analytics"."tp_finance_reconciliation" ALTER COLUMN "event_row_id" SET NOT NULL;

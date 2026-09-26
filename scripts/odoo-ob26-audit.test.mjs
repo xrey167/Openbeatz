@@ -5,7 +5,8 @@ import {
   catalogReviewCategoryForReference,
   createOdooJson2Reader,
   parseOb26AuditConfig,
-  runOb26Audit
+  runOb26Audit,
+  runOb26AuditWithNativeMcp
 } from "./odoo-ob26-audit.mjs";
 
 const relation = (id, name) => [id, name];
@@ -77,6 +78,15 @@ const fixture = () => {
       company_id: relation(1, "Openbeatz")
     }))
   );
+  applicabilities.push(
+    ...plans.map((plan) => ({
+      analytic_plan_id: relation(plan.id, plan.name),
+      business_domain: "general",
+      applicability: "mandatory",
+      company_id: relation(1, "Openbeatz"),
+      product_categ_id: relation(2, "Expenses")
+    }))
+  );
   const budgetLines = positions.map((position, index) => ({
     id: 1000 + index,
     budget_analytic_id: relation(budget.id, budget.name),
@@ -125,6 +135,18 @@ const fixture = () => {
     products,
     variants,
     distributionRules,
+    productCategories: [
+      "Personal",
+      "Anschaffungen / Abschreibungen",
+      "Unterjährig Kosten",
+      "Weiterberechnungen Ausgaben",
+      "Bühnen",
+      "Infrastruktur"
+    ].map((name, index) => ({
+      id: 20 + index,
+      complete_name: `OpenBeatz / Festival 2026 / Beschaffung / ${name}`,
+      property_account_expense_categ_id: relation(908, "Wareneingang 19 % Vorsteuer")
+    })),
     models: [{ id: 10, model: "x_openbeatz_ai_request", name: "OpenBeatz AI Request" }],
     suppliers: [],
     aiRequestFields: [
@@ -229,12 +251,68 @@ describe("OB26 Odoo audit", () => {
   it("accepts a plan that is mandatory by default when it has no domain override", () => {
     const data = fixture();
     data.plans[0].default_applicability = "mandatory";
-    data.applicabilities = data.applicabilities.filter((rule) => rule.analytic_plan_id[0] !== 1);
+    data.applicabilities = data.applicabilities.filter(
+      (rule) =>
+        rule.analytic_plan_id[0] !== 1 ||
+        (rule.business_domain !== "purchase_order" && rule.business_domain !== "bill")
+    );
 
     const result = auditOb26Data(data);
 
     expect(result.issues).toEqual([]);
     expect(result.counts.mandatoryPurchaseAndBillPlanRules).toBe(6);
+  });
+
+  it("requires expense-category analytics on all three festival plans", () => {
+    const data = fixture();
+    data.applicabilities = data.applicabilities.filter(
+      (rule) =>
+        !(
+          rule.analytic_plan_id[0] === 42 &&
+          rule.business_domain === "general" &&
+          rule.product_categ_id?.[0] === 2
+        )
+    );
+
+    const result = auditOb26Data(data);
+
+    expect(result.issues).toContain("expense_analytic_enforcement_missing");
+    expect(result.counts.mandatoryExpensePlanRules).toBe(2);
+  });
+
+  it("reports distribution defaults that still point to archived product variants", () => {
+    const data = fixture();
+    data.products[0].active = false;
+    data.variants[0].active = false;
+    data.archivedVariants = [{ id: data.variants[0].id, active: false }];
+
+    const result = auditOb26Data(data);
+
+    expect(result.pending).toContain("archived_product_distribution_rules");
+    expect(result.counts.archivedProductDistributionRules).toBe(1);
+  });
+
+  it("flags mixed-nature OB26 categories whose expense-account defaults need review", () => {
+    const result = auditOb26Data(fixture());
+
+    expect(result.pending).toContain("cost_category_account_review");
+    expect(result.counts.costCategoriesNeedingAccountReview).toBe(6);
+    expect(result.costCategoryAccountReview[0]).toEqual({
+      name: "OpenBeatz / Festival 2026 / Beschaffung / Personal",
+      currentExpenseAccount: "Wareneingang 19 % Vorsteuer"
+    });
+  });
+
+  it("clears the merchandise-default warning after the category account changes", () => {
+    const data = fixture();
+    data.productCategories.forEach((category) => {
+      category.property_account_expense_categ_id = relation(879, "Fremdleistungen");
+    });
+
+    const result = auditOb26Data(data);
+
+    expect(result.pending).not.toContain("cost_category_account_review");
+    expect(result.counts.costCategoriesNeedingAccountReview).toBe(0);
   });
 
   it("does not require a nonzero plan amount on every position", () => {
@@ -287,6 +365,7 @@ describe("OB26 Odoo audit", () => {
       else if (model === "product.product") result = data.variants;
       else if (model === "account.analytic.distribution.model") result = data.distributionRules;
       else if (model === "ir.model") result = data.models;
+      else if (model === "product.category") result = data.productCategories;
       else if (model === "ir.model.fields") {
         result = request.domain.some((term) => term.includes("budget.line"))
           ? [{ name: "x_plan41_id" }, { name: "x_plan42_id" }]
@@ -454,7 +533,92 @@ describe("OB26 Odoo audit", () => {
         ODOO_API_KEY_RPC: "key"
       })
     ).toThrow(/credentials/);
-    expect(() => parseOb26AuditConfig({})).toThrow("ODOO_API_KEY_RPC is required");
+    expect(() => parseOb26AuditConfig({})).toThrow(
+      "ODOO_API_KEY_MCP or ODOO_API_KEY_RPC is required"
+    );
+  });
+
+  it("accepts the existing Odoo bot key name from the local env file", () => {
+    const config = parseOb26AuditConfig({ OpenBeatz_AI_Bot_API_KEY_RPC: " bot-key " });
+
+    expect(config.apiKey).toBe("bot-key");
+  });
+
+  it("accepts a native MCP credential without requiring JSON-2 access", () => {
+    const config = parseOb26AuditConfig({ OpenBeatz_AI_Bot_API_KEY_MCP: " mcp-key " });
+
+    expect(config.apiKey).toBeUndefined();
+    expect(config.mcpToken).toBe("mcp-key");
+  });
+
+  it("builds the audit dataset through read-only native MCP tools", async () => {
+    const data = fixture();
+    const fieldText = [
+      "field_name|display_name|type|sortable|groupable|readonly|dependencies",
+      "x_plan41_id|Area|many2one|false|false|false|()",
+      "x_plan42_id|Position|many2one|false|false|false|()"
+    ].join("\n");
+    const modelText = [
+      "# Available Models (ir.model)",
+      "id|model|description",
+      "1|x_openbeatz_ai_request|AI request"
+    ].join("\n");
+    const resultText = (value) => ({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify(value) }]
+    });
+    const client = {
+      initialize: vi.fn().mockResolvedValue({ protocolVersion: "2025-11-25", capabilities: {} }),
+      callTool: vi.fn(async (name, args) => {
+        if (name === "ai_tool_mcp_retrieve_initial_context") return resultText("context");
+        if (name === "ai_tool_get_models") return resultText(modelText);
+        if (name === "ai_tool_get_fields") return resultText(fieldText);
+        if (name !== "ai_tool_search") throw new Error(`Unexpected MCP tool ${name}`);
+        if (args.model_name === "product.product" && args.domain.includes("False"))
+          return resultText([]);
+        const rows = {
+          "account.analytic.plan": data.plans,
+          "account.analytic.account": data.accounts,
+          "account.analytic.applicability": data.applicabilities,
+          "budget.line": data.budgetLines,
+          "product.template": data.products,
+          "res.partner": data.suppliers,
+          "product.product": data.variants,
+          "account.analytic.distribution.model": data.distributionRules,
+          "product.category": data.productCategories
+        }[args.model_name];
+        return resultText(rows ?? []);
+      })
+    };
+    const config = {
+      url: new URL("https://openbeatz.odoo.com/"),
+      mcpToken: "test-mcp-token",
+      timeoutMs: 1000
+    };
+
+    const report = await runOb26AuditWithNativeMcp(config, {}, () => client);
+
+    expect(client.initialize).toHaveBeenCalledTimes(1);
+    expect(
+      client.callTool.mock.calls.filter(([name]) => name === "ai_tool_mcp_retrieve_initial_context")
+    ).toHaveLength(1);
+    expect(
+      client.callTool.mock.calls.every(([name]) =>
+        [
+          "ai_tool_mcp_retrieve_initial_context",
+          "ai_tool_get_models",
+          "ai_tool_get_fields",
+          "ai_tool_search"
+        ].includes(name)
+      )
+    ).toBe(true);
+    expect(report.counts).toMatchObject({
+      analyticPlans: 3,
+      costAreas: 16,
+      costPositions: 213,
+      budgetLines: 213,
+      mandatoryExpensePlanRules: 3
+    });
   });
 
   it("uses bounded read-only JSON-2 calls and never includes response bodies in errors", async () => {

@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16.10-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openbeatz_analytics}
+      POSTGRES_USER: ${POSTGRES_USER:-analytics_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infra/analytics/.env}
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB && psql -X --username $$POSTGRES_USER --dbname $$POSTGRES_DB --set=ON_ERROR_STOP=1 --tuples-only --no-align --command "SELECT 1 FROM drizzle.analytics_bootstrap_state WHERE bootstrap_name = ''analytics_store''" | grep -qx 1'
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - analytics-postgres-data:/var/lib/postgresql/data
+      - ./init-analytics-store.sh:/docker-entrypoint-initdb.d/00-init-analytics-store.sh:ro
+      - ./bootstrap-roles.sql:/opt/openbeatz/bootstrap/bootstrap-roles.sql:ro
+      - ../../packages/analytics-store/migrations:/opt/openbeatz/migrations:ro
+
+volumes:
+  analytics-postgres-data:

@@ -20,14 +20,15 @@ Odoo is authoritative for campaign approval, recipient eligibility, consent, sup
 
 The menus below are the operational home. They avoid routine dependence on raw sync data or external transport logs.
 
-| Menu                                         | Operator decision                                                                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **OpenBeatz Marketing → Delivery Providers** | Is the selected provider active and configured with conservative limits?                                                                                           |
-| **Webhook Receipts**                         | Did Odoo accept, reject, de-duplicate, or rate-limit an inbound callback?                                                                                          |
-| **Delivery Events**                          | What canonical accepted/delivered/bounce/reply/timeout fact is tied to which contact?                                                                              |
-| **Reply Queue**                              | Who owns a provider reply, and is it new, assigned, or resolved?                                                                                                   |
-| **Delivery Alerts**                          | Is a provider timeout or rate-limit incident open and acknowledged? Each new alert creates an Odoo To-do for Operations, with a Manager fallback during bootstrap. |
-| **Consent Ledger / Suppression**             | Why may a contact no longer receive a message?                                                                                                                     |
+| Menu                                          | Operator decision                                                                                                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **OpenBeatz Marketing → Delivery Providers**  | Is the selected provider active and configured with conservative limits?                                                                                           |
+| **Webhook Receipts**                          | Did Odoo accept, reject, de-duplicate, or rate-limit an inbound callback?                                                                                          |
+| **Delivery Events**                           | What canonical accepted/delivered/bounce/reply/timeout fact is tied to which contact?                                                                              |
+| **Reply Queue**                               | Who owns a provider reply, and is it new, assigned, or resolved?                                                                                                   |
+| **Delivery Alerts**                           | Is a provider timeout or rate-limit incident open and acknowledged? Each new alert creates an Odoo To-do for Operations, with a Manager fallback during bootstrap. |
+| **Consent Ledger / Suppression**              | Why may a contact no longer receive a message?                                                                                                                     |
+| **Marketing Workbench → Delivery operations** | Which external claims have expired, which sends failed at the provider, which replies remain unresolved, and which contacts are actively suppressed?               |
 
 Reply Queue exposes the protected payload reference but never a message body. An operator takes a reply, records a short operational resolution, then resolves or reopens it. Each state transition is immutable audit evidence. The actual reply content remains in the approved mailbox/vault under its separate access controls.
 
@@ -38,7 +39,8 @@ Reply Queue exposes the protected payload reference but never a message body. An
 3. **Install the secret out of band.** A system administrator sets `openbeatz_marketing.delivery_webhook_secret.<provider-code>`. The secret is not a business-record field, export column, campaign attachment, or Git value. Rotate it with the provider inactive and repeat the signed callback test afterwards.
 4. **Configure domain authentication and reply routing.** Complete the provider's SPF, DKIM, DMARC, custom return-path/bounce-domain and reply mailbox configuration for every actual sending domain. Capture resolver and provider validation evidence. The provider must emit normalized `reply` events and retain the referenced raw message under access-controlled retention rules.
 5. **Configure sender policy fail-closed.** For every channel and purpose, activate exactly one approved delivery policy. `odoo_mailing` is only for an approved broadcast campaign and canonical `res.partner` recipients; `external_outbox` is only for the claim/result worker. Missing, disabled, or mismatched policies block sending.
-6. **Activate only after the staging proof succeeds.** Do not compensate for missing configuration with direct Outbox updates, generic mailing lists, or an unapproved mailing.
+6. **Verify automatic lease recovery.** The scheduled **OpenBeatz: reclaim expired delivery claims** job must be active under a system account and run every minute. It returns only expired leases to `queued`; every replacement claim still repeats policy, audience-revision, and consent checks.
+7. **Activate only after the staging proof succeeds.** Do not compensate for missing configuration with direct Outbox updates, generic mailing lists, or an unapproved mailing.
 
 ## Staging acceptance
 
@@ -47,6 +49,7 @@ Use anonymised recipients and an isolated sender/domain where possible. Keep pro
 | Test                        | Exercise                                                                                                                                                                                 | Required Odoo evidence                                                                                                                                                             |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Outbound claim              | Approve a test campaign with a current audience and granted consent. Have the worker call `POST /openbeatz/marketing/delivery/claim`, then `/result` with the same worker and claim IDs. | One claimed then dispatched/failed item; no direct Outbox-state write; a late or foreign result is rejected.                                                                       |
+| Expired lease recovery      | Claim a delivery, stop the worker until its lease expires, then wait for the scheduled reclaimer or invoke the guarded Operations action.                                                | The entry returns once to `queued` with reason `claim_expired`; its old claim/result is rejected and a replacement worker must pass the final consent and revision gates again.    |
 | Final consent gate          | Revoke consent or add a suppression after queueing but before claiming.                                                                                                                  | Claim is denied and the worker sends nothing.                                                                                                                                      |
 | Standard mailing gate       | Attempt an unlinked mailing, a mailing-list recipient, and a mismatched policy.                                                                                                          | Odoo rejects all three; a permitted broadcast is limited to the current approved audience revision.                                                                                |
 | Signed callback             | Send an accepted event and then the identical signed request to `POST /openbeatz/marketing/delivery/webhook/<provider-code>`.                                                            | First request is accepted, second is an idempotent replay, and one receipt/run exists.                                                                                             |
@@ -61,7 +64,7 @@ Use anonymised recipients and an isolated sender/domain where possible. Keep pro
 
 1. **Stop scope expansion.** Disable the affected delivery policy or provider. Do not bulk-edit contacts or consent to make a campaign sendable.
 2. **Triage in Odoo.** Inspect the open alert, receipt, and delivery event by provider/message reference. Use the protected external reference rather than copying raw payloads into a profile.
-3. **Contain delivery.** A hard bounce already creates suppression. Operations may retry a provider failure only through the controlled retry action after the campaign revision, policy, and current consent pass again. An expired claim is never evidence of a successful send.
+3. **Contain delivery.** A hard bounce already creates suppression. Operations may retry a provider failure only through the controlled retry action after the campaign revision, policy, and current consent pass again. The scheduled reclaimer returns an expired claim to the queue; an expired claim is never evidence of a successful send.
 4. **Handle replies.** Operations owns the Reply Queue item, works in the approved mailbox through its protected reference, records a concise outcome, and resolves it. Reopen if follow-up is needed.
 5. **Recover and document.** Record provider incident reference, affected campaign/purpose, suppression impact, retry decision, and recipient notification decision in the release-gate evidence or incident system. Acknowledging an alert alone never accepts the gate.
 
@@ -73,6 +76,7 @@ The `Delivery operations accepted` gate needs dated references to:
 - SPF/DKIM/DMARC and return-path verification for every production sender;
 - provider record/code and proof that the protected secret is configured without exposing it;
 - outbound claim/result and standard-mailing tests, including a consent change after queueing;
+- expired-lease recovery proof, including rejection of the old worker's late result;
 - signed webhook, replay, malformed signature, rate limit, soft/hard bounce, reply queue, timeout alert, acknowledgement, and recovery;
 - monitoring/alert destination, this runbook's incident owner, and the named, dated formal approver.
 

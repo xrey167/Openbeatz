@@ -51,7 +51,7 @@ The dashboard is deliberately fail-closed: it cannot show a JUNE cutover as read
 
 3. **Data model flexibility versus control.** JUNE makes arbitrary databases approachable to marketers. OpenBeatz intentionally favours an explicit schema and auditable source projection. The Inventory must identify where that control creates a genuine operating burden before adding a generic-data UI.
 
-4. **Delivery operations.** A polished campaign editor does not substitute for an operations view covering provider health, bounces, replies, suppression, rate limits, and incidents. The current data model is a base; the production delivery runbook and monitoring are P0 gates.
+4. **Delivery operations.** A polished campaign editor does not substitute for an operations view covering provider health, bounces, replies, suppression, rate limits, and incidents. The Marketing Workbench now exposes delivery alerts, expired claims, provider failures, unresolved replies, and active suppressions; the production delivery runbook, provider integration, and monitoring remain P0 gates.
 
 5. **Migration transparency.** Native Odoo has no JUNE replacement checklist. The OpenBeatz Inventory and Readiness dashboard fill this gap by keeping unknown scope, pending decisions, and cutover blockers visible to Marketing, Operations, and Data Steward roles.
 

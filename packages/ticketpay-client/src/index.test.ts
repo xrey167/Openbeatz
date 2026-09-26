@@ -4,7 +4,16 @@ import {
   TicketpayClient,
   TicketpayResponseValidationError,
   isTicketpayArticleMetadata,
+  isTicketpayCampaign,
+  isTicketpayLiveDetailRequest,
+  isTicketpayTicket,
   parseTicketpayArticleMetadata,
+  parseTicketpayDisabledResourceContract,
+  parseTicketpayLiveDetailRequest,
+  parseTicketpayProduct,
+  parseTicketpayShop,
+  ticketpayEmployeesDisabledContract,
+  ticketpaySoldArticlesDisabledContract,
   type TicketpayFetch
 } from "./index.js";
 
@@ -110,6 +119,49 @@ describe("TicketpayClient", () => {
     expect(page.nextPage).toBeUndefined();
   });
 
+  it("fetches a live detail only through its fixed resource export and exact provider tuple", async () => {
+    const fetch: TicketpayFetch = (url) => {
+      const parsed = new URL(url);
+      expect(parsed.pathname).toBe("/exports/tickets");
+      expect(Object.fromEntries(parsed.searchParams)).toEqual({
+        id: "ticket-7",
+        event_id: "event-1",
+        per_page: "2",
+        page: "1"
+      });
+      return Promise.resolve(
+        successResponse({
+          total: 2,
+          page: 1,
+          size: 2,
+          data: [
+            { id: "ticket-7", event_id: "event-1", barcode: "provider-raw-barcode" },
+            { id: "other-ticket", event_id: "event-1" }
+          ]
+        })
+      );
+    };
+    const client = new TicketpayClient({ apiKey: "key", baseUrl: "https://example.test", fetch });
+
+    await expect(
+      client.getLiveDetail({ resource: "tickets", sourceId: "ticket-7", eventId: "event-1" })
+    ).resolves.toMatchObject({ id: "ticket-7", event_id: "event-1" });
+    expect(
+      isTicketpayLiveDetailRequest({
+        resource: "employees",
+        sourceId: "employee-1",
+        eventId: "event-1"
+      })
+    ).toBe(false);
+    expect(() =>
+      parseTicketpayLiveDetailRequest({
+        resource: "employees",
+        sourceId: "employee-1",
+        eventId: "event-1"
+      })
+    ).toThrow();
+  });
+
   it("accepts nullable names and structured article metadata from live product exports", async () => {
     const client = new TicketpayClient({
       apiKey: "key",
@@ -166,6 +218,47 @@ describe("TicketpayClient", () => {
     expect(isTicketpayArticleMetadata({})).toBe(true);
     expect(isTicketpayArticleMetadata({ id: [] })).toBe(false);
     expect(() => parseTicketpayArticleMetadata({ id: [] })).toThrow();
+  });
+
+  it("exports concrete, passthrough-safe source contracts for active analytics resources", () => {
+    const shop = {
+      id: "shop-42",
+      city: "Beeskow",
+      contact_email: "not-an-analytics-field@example.test"
+    };
+    expect(parseTicketpayShop(shop)).toMatchObject({ id: "shop-42", city: "Beeskow" });
+    expect(
+      isTicketpayCampaign({ id: 7, event_id: "event-1", clicks: 12, new_provider_field: true })
+    ).toBe(true);
+    expect(
+      isTicketpayTicket({ id: "ticket-1", event_id: "event-1", paid: true, checked_in: false })
+    ).toBe(true);
+    expect(isTicketpayTicket({ id: "ticket-1", paid: "true" })).toBe(false);
+    expect(() => parseTicketpayShop({ id: [] })).toThrow();
+  });
+
+  it("supports JSON article metadata values without loosening malformed metadata", () => {
+    const parsed = parseTicketpayProduct({
+      id: "product-42",
+      article_group: '{"id":313939,"name_de":"FREE TICKETS"}'
+    });
+    expect(parsed.article_group).toBe('{"id":313939,"name_de":"FREE TICKETS"}');
+    expect(
+      isTicketpayArticleMetadata({ id: 313939, name_de: "FREE TICKETS", unrecognised: true })
+    ).toBe(true);
+    expect(() => parseTicketpayProduct({ id: "product-42", article_group: { id: [] } })).toThrow();
+  });
+
+  it("marks sold articles and employees as disabled source contracts", () => {
+    expect(parseTicketpayDisabledResourceContract(ticketpaySoldArticlesDisabledContract)).toEqual(
+      ticketpaySoldArticlesDisabledContract
+    );
+    expect(parseTicketpayDisabledResourceContract(ticketpayEmployeesDisabledContract)).toEqual(
+      ticketpayEmployeesDisabledContract
+    );
+    expect(() =>
+      parseTicketpayDisabledResourceContract({ resource: "employees", enabled: true })
+    ).toThrow();
   });
 
   it("iterates all TicketPAY pages without losing a filter", async () => {

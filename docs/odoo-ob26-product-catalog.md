@@ -36,13 +36,27 @@ The analytic reference links this review to the cost structure; it is not a
 product code. Confirm all supplier names against `res.partner` before linking
 products to suppliers.
 
-Live Odoo JSON-2 verification on 25 September 2026 found one active
+Live Odoo verification on 25 September 2026 found one active
 festival-specific purchasing product, `Hackschnitzel` (goods, no internal
 reference), and its product-specific analytic distribution model. That rule
 assigns 100% each to `OB26-FESTIVAL`, `OB26-AREA-02`, and `OB26-26-02-005`.
 It preselects the correct OB26 project, area, and position for this product;
 the purchaser must still check the distribution on each document line. Do not
 reuse this year-specific rule for OB27 without reviewing the event mapping.
+
+A fresh native-MCP read on 25 September 2026 found 152 OB26 product-specific
+distribution rules. Of these, 151 refer to archived product variants, leaving
+only the `Hackschnitzel` rule on an active purchasing product. The archived
+rules do not make the old position-as-product catalog usable for purchasing.
+Keep those records untouched until an owner decides whether to retain them for
+history or clean them up; build future defaults on active, real procurement
+products instead.
+
+The source workbook names `Heinl` beside the Hackschnitzel position, but a
+current Odoo partner search found no matching supplier and the product has no
+supplier-information row. Treat `Heinl` as an unverified source label, not a
+complete vendor record. Obtain the legal supplier identity and a quote/invoice
+before adding supplier terms, purchase prices, or tax assumptions.
 
 ## Separate procurement and ticket sales
 
@@ -71,22 +85,41 @@ references were saved and re-read from Odoo, with no missing or mismatched
 records. This is a structural staging catalog, not an enabled TicketPAY sales
 integration.
 
-The live TicketPAY product export was read on 25 September 2026 using the
-existing integration credential. A separate one-record schema/volume probe
-confirmed the order and ticket resources include personal fields; no full
-customer/order dataset was downloaded or stored. It identifies
-Open Beatz Festival 2026 as event `118605` (206 products, all expired or
-stopped) and Open Beatz Festival 2027 as event `125447` (330 products, 165
-marked active). Of the 165 active OB27 products, 14 already had an elapsed
-`sales_end`; provider status alone is therefore not a saleability check.
-These are provider product/price-stage records, not 536 Odoo articles to
-create. The prepared [TicketPAY OB27 article reconciliation workbook](../outputs/01a0cf81-f89f-7ce1-8a49-908cee44b096/TicketPAY_OB27_Artikelabgleich.xlsx)
-contains all 330 OB27 product rows, candidate catalog mappings and confidence
-labels (291 high, 29 medium, 10 review). It contains no customer/order PII and
-does not write TicketPAY IDs into Odoo. Currency and GET cross-references,
-exact tax treatment, and all medium/review mappings must be confirmed before
-prices or sales are enabled. TicketPAY cent amounts remain source values, not
-Odoo prices or recognized revenue.
+The live TicketPAY event/product exports were read on 26 September 2026 using
+the existing integration credential. The bounded event list contains eight
+events and identifies Open Beatz Festival 2026 as event `118605` and Festival
+2027 as event `125447`. The 2026 event has 206 products and the 2027 event has 330. Every product in those exports has a source amount and VAT percentage,
+but the product response has no currency field; do not assume or write an Odoo
+currency, tax, or sale price from these values alone. The 2027 export contains
+259 rows at 7% VAT, 57 at 19%, and 14 at 0%; the 2026 export contains 139 at
+7%, 53 at 19%, and 14 at 0%. Zero-rate rows need their own tax treatment
+review.
+
+A read-only name comparison against `OpenBeatz_Ticketartikel_Stamm_und_Mapping.xlsx`
+found 194 unique exact product-name matches out of 205 2026 offer rows. For
+2027, it found 168 unique exact matches out of 208 source offer rows, 18 source
+rows whose names match multiple TicketPAY products, and 22 with no exact
+match. The source workbook has no TicketPAY product IDs for 2026 or 2027; its
+22 populated provider IDs are from 2024. Thus the prepared [TicketPAY OB27
+article reconciliation workbook](../outputs/01a0cf81-f89f-7ce1-8a49-908cee44b096/TicketPAY_OB27_Artikelabgleich.xlsx)
+is a candidate mapping to the staged article structure, not proof of an exact
+historical-offer join. It contains all 330 OB27 product rows, candidate
+catalog mappings and confidence labels (291 high, 29 medium, 10 review). The
+18 ambiguous names, 22 missing names, and medium/review candidates need
+source-aware resolution before sales are enabled.
+
+A separate one-record schema/volume probe confirmed the order and ticket
+resources include personal fields; no full customer/order dataset was
+downloaded or stored. The status check showed 165 of the 330 OB27 products as
+active, but 14 of those already had an elapsed `sales_end`; provider status
+alone is therefore not a saleability check. These are provider product/price-
+stage records, not 536 Odoo articles to create. The reconciliation workbook
+contains no customer/order PII and does not write TicketPAY IDs into Odoo. The
+Odoo sales categories have an
+`Erlöse 19 % USt` income-account default; confirm that account policy and
+configure each actual sale tax separately. Do not enable sales from the 19%
+label or TicketPAY's numeric VAT field alone. TicketPAY cent amounts remain
+source values, not Odoo prices or recognized revenue.
 
 ## Budget evidence and import gate
 
@@ -108,9 +141,12 @@ Before preparing an article or budget import, obtain:
    decision on whether the 2025 `Unterjährig Kosten` amount is still relevant.
 4. The actual supplier and customer records that should be matched in Odoo.
 
-The 213 zero-valued 2026 budget lines already present in Odoo provide the
-position structure, not an approved financial plan. Do not reimport them or
-replace their zeroes with invented figures. Do not import the older 152-product
-workbook or prices inferred from budget labels. Enter 2026 plan values only
-after budget approval; follow the [OB26 budget operating workflow](odoo-ob26-budget-operation.md)
-for later purchase orders, bills, and the live analysis report.
+The 213 detailed 2026 budget lines in Odoo provide the position structure, not
+an approved financial plan. A provisional EUR 1.1 million estimate was later
+imported to 167 cost lines for demonstration; the 46 revenue lines remain
+unbudgeted and the budget remains in Draft. Do not treat the estimates as
+historical actuals or an approved forecast. Do not import the older 152-product
+workbook or prices inferred from budget labels. Replace the estimate only after
+the budget owner confirms line values; follow the
+[OB26 budget operating workflow](odoo-ob26-budget-operation.md) for later
+purchase orders, bills, and the live analysis report.

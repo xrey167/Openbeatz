@@ -13,8 +13,9 @@ already flowing into Odoo.
    `[DEMO-OB26-AREA-MATERIAL] DEMO – nicht echt – Material` and choose
    `Kostenpositionen`. The `[DEMO-OB26-POS-HACKSCHNITZEL]` row shows EUR 250
    in the planned columns, EUR 0 `Gebunden`, and EUR 0 `Erreicht`. The
-   unrelated real `Festivalbudget OB26 2026` remains in Draft with its 213
-   zero-valued structural lines.
+   unrelated real `Festivalbudget OB26 2026` remains in Draft. Its 167 cost
+   lines now contain provisional estimates totaling EUR 1.1 million, while
+   46 revenue lines remain at zero. These values are not approved.
 2. Open the [fictitious budget](https://openbeatz.odoo.com/odoo/analytic-budgets/11).
    Show its single line: project `DEMO-OB26-FESTIVAL`, area
    `DEMO-OB26-AREA-MATERIAL`, position `DEMO-OB26-POS-HACKSCHNITZEL`. These

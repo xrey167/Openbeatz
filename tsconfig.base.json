@@ -17,6 +17,10 @@
       "@openbeatz/dropbox-to-odoo": ["packages/dropbox-to-odoo/src/index.ts"],
       "@openbeatz/analytics-core": ["packages/analytics-core/src/index.ts"],
       "@openbeatz/analytics-gateway": ["packages/analytics-gateway/src/index.ts"],
+      "@openbeatz/analytics-store": ["packages/analytics-store/src/index.ts"],
+      "@openbeatz/ticketpay-to-analytics": ["packages/ticketpay-to-analytics/src/index.ts"],
+      "@openbeatz/analytics-sync-service": ["packages/analytics-sync-service/src/index.ts"],
+      "@openbeatz/analytics-admin-api": ["packages/analytics-admin-api/src/index.ts"],
       "@openbeatz/get-mcp": ["packages/get-mcp/src/index.ts"],
       "@openbeatz/ticketpay-mcp": ["packages/ticketpay-mcp/src/index.ts"]
     },

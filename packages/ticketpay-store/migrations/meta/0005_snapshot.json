@@ -1,0 +1,5109 @@
+{
+  "id": "a3e24985-a8a7-4836-b0fc-1dc0b8c9722a",
+  "prevId": "6e865136-205e-47d3-9aea-dfa582679878",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "ticketpay_analytics.tp_campaign_daily_metric": {
+      "name": "tp_campaign_daily_metric",
+      "schema": "ticketpay_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_row_id": {
+          "name": "campaign_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clicks": {
+          "name": "clicks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "sales": {
+          "name": "sales",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "conversion_rate": {
+          "name": "conversion_rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revenue_cents": {
+          "name": "revenue_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calculated_from_run_row_id": {
+          "name": "calculated_from_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_campaign_daily_metric_event_tenant_fk": {
+          "name": "tp_campaign_daily_metric_event_tenant_fk",
+          "tableFrom": "tp_campaign_daily_metric",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_campaign_daily_metric_campaign_tenant_fk": {
+          "name": "tp_campaign_daily_metric_campaign_tenant_fk",
+          "tableFrom": "tp_campaign_daily_metric",
+          "columnsFrom": ["tenant_key", "campaign_row_id"],
+          "tableTo": "tp_campaign",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_campaign_daily_metric_run_tenant_fk": {
+          "name": "tp_campaign_daily_metric_run_tenant_fk",
+          "tableFrom": "tp_campaign_daily_metric",
+          "columnsFrom": ["tenant_key", "calculated_from_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_campaign_daily_metric_tenant_row_unique": {
+          "name": "tp_campaign_daily_metric_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_campaign_daily_metric_tenant_date_campaign_unique": {
+          "name": "tp_campaign_daily_metric_tenant_date_campaign_unique",
+          "columns": ["tenant_key", "metric_date", "campaign_row_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_analytics.tp_event_daily_metric": {
+      "name": "tp_event_daily_metric",
+      "schema": "ticketpay_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_count": {
+          "name": "order_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ticket_issued_count": {
+          "name": "ticket_issued_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ticket_cancelled_count": {
+          "name": "ticket_cancelled_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "check_in_count": {
+          "name": "check_in_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "visitor_count": {
+          "name": "visitor_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gross_amount_cents": {
+          "name": "gross_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "fee_amount_cents": {
+          "name": "fee_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "donation_amount_cents": {
+          "name": "donation_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "calculated_from_run_row_id": {
+          "name": "calculated_from_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {
+        "tp_event_daily_metric_tenant_event_date_idx": {
+          "name": "tp_event_daily_metric_tenant_event_date_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "metric_date",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_event_daily_metric_event_tenant_fk": {
+          "name": "tp_event_daily_metric_event_tenant_fk",
+          "tableFrom": "tp_event_daily_metric",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_event_daily_metric_run_tenant_fk": {
+          "name": "tp_event_daily_metric_run_tenant_fk",
+          "tableFrom": "tp_event_daily_metric",
+          "columnsFrom": ["tenant_key", "calculated_from_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_event_daily_metric_tenant_row_unique": {
+          "name": "tp_event_daily_metric_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_event_daily_metric_tenant_date_event_currency_unique": {
+          "name": "tp_event_daily_metric_tenant_date_event_currency_unique",
+          "columns": ["tenant_key", "metric_date", "event_row_id", "currency_code"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_analytics.tp_finance_daily_metric": {
+      "name": "tp_finance_daily_metric",
+      "schema": "ticketpay_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_gross_amount_cents": {
+          "name": "source_gross_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "source_fee_amount_cents": {
+          "name": "source_fee_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "source_donation_amount_cents": {
+          "name": "source_donation_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "reconciled_amount_cents": {
+          "name": "reconciled_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variance_amount_cents": {
+          "name": "variance_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_observed'"
+        },
+        "calculated_from_run_row_id": {
+          "name": "calculated_from_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_finance_daily_metric_event_tenant_fk": {
+          "name": "tp_finance_daily_metric_event_tenant_fk",
+          "tableFrom": "tp_finance_daily_metric",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_finance_daily_metric_run_tenant_fk": {
+          "name": "tp_finance_daily_metric_run_tenant_fk",
+          "tableFrom": "tp_finance_daily_metric",
+          "columnsFrom": ["tenant_key", "calculated_from_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_finance_daily_metric_tenant_row_unique": {
+          "name": "tp_finance_daily_metric_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_finance_daily_metric_tenant_date_event_currency_unique": {
+          "name": "tp_finance_daily_metric_tenant_date_event_currency_unique",
+          "columns": ["tenant_key", "metric_date", "event_row_id", "currency_code"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_analytics.tp_product_daily_metric": {
+      "name": "tp_product_daily_metric",
+      "schema": "ticketpay_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_row_id": {
+          "name": "product_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sold_count": {
+          "name": "sold_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "cancelled_count": {
+          "name": "cancelled_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "checked_in_count": {
+          "name": "checked_in_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "gross_amount_cents": {
+          "name": "gross_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "calculated_from_run_row_id": {
+          "name": "calculated_from_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_product_daily_metric_event_tenant_fk": {
+          "name": "tp_product_daily_metric_event_tenant_fk",
+          "tableFrom": "tp_product_daily_metric",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_product_daily_metric_product_tenant_fk": {
+          "name": "tp_product_daily_metric_product_tenant_fk",
+          "tableFrom": "tp_product_daily_metric",
+          "columnsFrom": ["tenant_key", "product_row_id"],
+          "tableTo": "tp_product",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_product_daily_metric_run_tenant_fk": {
+          "name": "tp_product_daily_metric_run_tenant_fk",
+          "tableFrom": "tp_product_daily_metric",
+          "columnsFrom": ["tenant_key", "calculated_from_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_product_daily_metric_tenant_row_unique": {
+          "name": "tp_product_daily_metric_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_product_daily_metric_tenant_date_product_currency_unique": {
+          "name": "tp_product_daily_metric_tenant_date_product_currency_unique",
+          "columns": ["tenant_key", "metric_date", "product_row_id", "currency_code"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_analytics.tp_finance_reconciliation": {
+      "name": "tp_finance_reconciliation",
+      "schema": "ticketpay_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_amount_cents": {
+          "name": "source_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconciled_amount_cents": {
+          "name": "reconciled_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variance_amount_cents": {
+          "name": "variance_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'awaiting_reconciliation'"
+        },
+        "approval_status": {
+          "name": "approval_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'draft'"
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {
+        "tp_finance_reconciliation_tenant_recorded_idx": {
+          "name": "tp_finance_reconciliation_tenant_recorded_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_finance_reconciliation_event_tenant_fk": {
+          "name": "tp_finance_reconciliation_event_tenant_fk",
+          "tableFrom": "tp_finance_reconciliation",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_finance_reconciliation_tenant_row_unique": {
+          "name": "tp_finance_reconciliation_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_finance_reconciliation_tenant_period_revision_unique": {
+          "name": "tp_finance_reconciliation_tenant_period_revision_unique",
+          "columns": [
+            "tenant_key",
+            "event_row_id",
+            "currency_code",
+            "period_start",
+            "period_end",
+            "revision"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_ledger.tp_posting_group": {
+      "name": "tp_posting_group",
+      "schema": "ticketpay_ledger",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision_row_id": {
+          "name": "source_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operation_kind": {
+          "name": "operation_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_opening_balance": {
+          "name": "is_opening_balance",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "effective_at": {
+          "name": "effective_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_posting_group_tenant_effective_idx": {
+          "name": "tp_posting_group_tenant_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_posting_group_record_tenant_fk": {
+          "name": "tp_posting_group_record_tenant_fk",
+          "tableFrom": "tp_posting_group",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_group_revision_tenant_fk": {
+          "name": "tp_posting_group_revision_tenant_fk",
+          "tableFrom": "tp_posting_group",
+          "columnsFrom": ["tenant_key", "source_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_group_event_tenant_fk": {
+          "name": "tp_posting_group_event_tenant_fk",
+          "tableFrom": "tp_posting_group",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_posting_group_tenant_row_unique": {
+          "name": "tp_posting_group_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_posting_group_tenant_revision_operation_unique": {
+          "name": "tp_posting_group_tenant_revision_operation_unique",
+          "columns": ["tenant_key", "source_revision_row_id", "operation_kind"],
+          "nullsNotDistinct": false
+        },
+        "tp_posting_group_tenant_row_origin_unique": {
+          "name": "tp_posting_group_tenant_row_origin_unique",
+          "columns": ["tenant_key", "row_id", "source_record_row_id", "source_revision_row_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_ledger.tp_posting_line": {
+      "name": "tp_posting_line",
+      "schema": "ticketpay_ledger",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entry_no": {
+          "name": "entry_no",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "nextval('ticketpay_ledger.tp_posting_line_entry_no_seq'::regclass)"
+        },
+        "posting_group_row_id": {
+          "name": "posting_group_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision_row_id": {
+          "name": "source_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transaction_row_id": {
+          "name": "transaction_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ticket_row_id": {
+          "name": "ticket_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_row_id": {
+          "name": "product_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancellation_row_id": {
+          "name": "cancellation_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "voucher_row_id": {
+          "name": "voucher_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donation_row_id": {
+          "name": "donation_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee_row_id": {
+          "name": "fee_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posting_kind": {
+          "name": "posting_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posting_leg": {
+          "name": "posting_leg",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "ticket_delta": {
+          "name": "ticket_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "holder_delta": {
+          "name": "holder_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "check_in_delta": {
+          "name": "check_in_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "gross_amount_cents": {
+          "name": "gross_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee_amount_cents": {
+          "name": "fee_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donation_amount_cents": {
+          "name": "donation_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_observed'"
+        },
+        "reversal_of_row_id": {
+          "name": "reversal_of_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transfer_group_id": {
+          "name": "transfer_group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_at": {
+          "name": "effective_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_posting_line_tenant_effective_idx": {
+          "name": "tp_posting_line_tenant_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "tp_posting_line_tenant_ticket_effective_idx": {
+          "name": "tp_posting_line_tenant_ticket_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ticket_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_posting_line_group_tenant_fk": {
+          "name": "tp_posting_line_group_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "posting_group_row_id"],
+          "tableTo": "tp_posting_group",
+          "schemaTo": "ticketpay_ledger",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_group_origin_tenant_fk": {
+          "name": "tp_posting_line_group_origin_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": [
+            "tenant_key",
+            "posting_group_row_id",
+            "source_record_row_id",
+            "source_revision_row_id"
+          ],
+          "tableTo": "tp_posting_group",
+          "schemaTo": "ticketpay_ledger",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id", "source_revision_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_record_tenant_fk": {
+          "name": "tp_posting_line_record_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_revision_tenant_fk": {
+          "name": "tp_posting_line_revision_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "source_revision_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_event_tenant_fk": {
+          "name": "tp_posting_line_event_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_shop_tenant_fk": {
+          "name": "tp_posting_line_shop_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_order_tenant_fk": {
+          "name": "tp_posting_line_order_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_transaction_tenant_fk": {
+          "name": "tp_posting_line_transaction_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "transaction_row_id"],
+          "tableTo": "tp_transaction",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_ticket_tenant_fk": {
+          "name": "tp_posting_line_ticket_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "ticket_row_id"],
+          "tableTo": "tp_ticket",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_product_tenant_fk": {
+          "name": "tp_posting_line_product_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "product_row_id"],
+          "tableTo": "tp_product",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_cancellation_tenant_fk": {
+          "name": "tp_posting_line_cancellation_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "cancellation_row_id"],
+          "tableTo": "tp_cancellation",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_voucher_tenant_fk": {
+          "name": "tp_posting_line_voucher_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "voucher_row_id"],
+          "tableTo": "tp_voucher",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_donation_tenant_fk": {
+          "name": "tp_posting_line_donation_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "donation_row_id"],
+          "tableTo": "tp_donation",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_fee_tenant_fk": {
+          "name": "tp_posting_line_fee_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "fee_row_id"],
+          "tableTo": "tp_fee",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_posting_line_reversal_tenant_fk": {
+          "name": "tp_posting_line_reversal_tenant_fk",
+          "tableFrom": "tp_posting_line",
+          "columnsFrom": ["tenant_key", "reversal_of_row_id"],
+          "tableTo": "tp_posting_line",
+          "schemaTo": "ticketpay_ledger",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_posting_line_tenant_row_unique": {
+          "name": "tp_posting_line_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_posting_line_tenant_entry_unique": {
+          "name": "tp_posting_line_tenant_entry_unique",
+          "columns": ["tenant_key", "entry_no"],
+          "nullsNotDistinct": false
+        },
+        "tp_posting_line_tenant_revision_kind_leg_unique": {
+          "name": "tp_posting_line_tenant_revision_kind_leg_unique",
+          "columns": ["tenant_key", "source_revision_row_id", "posting_kind", "posting_leg"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_history.tp_source_record": {
+      "name": "tp_source_record",
+      "schema": "ticketpay_history",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource": {
+          "name": "resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_hmac": {
+          "name": "source_hmac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_observed_at": {
+          "name": "first_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_observed_at": {
+          "name": "last_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_source_updated_at": {
+          "name": "last_source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_sync_run_row_id": {
+          "name": "last_sync_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_source_missing": {
+          "name": "is_source_missing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "missing_observed_at": {
+          "name": "missing_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_source_record_tenant_resource_seen_idx": {
+          "name": "tp_source_record_tenant_resource_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "resource",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_source_record_sync_run_tenant_fk": {
+          "name": "tp_source_record_sync_run_tenant_fk",
+          "tableFrom": "tp_source_record",
+          "columnsFrom": ["tenant_key", "last_sync_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_source_record_tenant_row_unique": {
+          "name": "tp_source_record_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_source_record_tenant_resource_source_unique": {
+          "name": "tp_source_record_tenant_resource_source_unique",
+          "columns": ["tenant_key", "resource", "source_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_source_record_tenant_resource_hmac_unique": {
+          "name": "tp_source_record_tenant_resource_hmac_unique",
+          "columns": ["tenant_key", "resource", "source_hmac"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_history.tp_source_revision": {
+      "name": "tp_source_revision",
+      "schema": "ticketpay_history",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sync_run_row_id": {
+          "name": "sync_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "projection_hash": {
+          "name": "projection_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_fields": {
+          "name": "changed_fields",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "ARRAY[]::text[]"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_source_revision_tenant_record_observed_idx": {
+          "name": "tp_source_revision_tenant_record_observed_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_record_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_source_revision_record_tenant_fk": {
+          "name": "tp_source_revision_record_tenant_fk",
+          "tableFrom": "tp_source_revision",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_source_revision_sync_run_tenant_fk": {
+          "name": "tp_source_revision_sync_run_tenant_fk",
+          "tableFrom": "tp_source_revision",
+          "columnsFrom": ["tenant_key", "sync_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_source_revision_tenant_row_unique": {
+          "name": "tp_source_revision_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_source_revision_tenant_row_record_unique": {
+          "name": "tp_source_revision_tenant_row_record_unique",
+          "columns": ["tenant_key", "row_id", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_source_revision_tenant_record_hash_unique": {
+          "name": "tp_source_revision_tenant_record_hash_unique",
+          "columns": ["tenant_key", "source_record_row_id", "projection_hash"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_sync.tp_sync_run": {
+      "name": "tp_sync_run",
+      "schema": "ticketpay_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope_row_id": {
+          "name": "scope_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fence": {
+          "name": "fence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_sync_run_tenant_status_started_idx": {
+          "name": "tp_sync_run_tenant_status_started_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_sync_run_scope_tenant_fk": {
+          "name": "tp_sync_run_scope_tenant_fk",
+          "tableFrom": "tp_sync_run",
+          "columnsFrom": ["tenant_key", "scope_row_id"],
+          "tableTo": "tp_sync_scope",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_sync_run_tenant_row_unique": {
+          "name": "tp_sync_run_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_sync_run_tenant_scope_fence_unique": {
+          "name": "tp_sync_run_tenant_scope_fence_unique",
+          "columns": ["tenant_key", "scope_row_id", "fence"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_sync.tp_resource_capability": {
+      "name": "tp_resource_capability",
+      "schema": "ticketpay_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource": {
+          "name": "resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_enabled": {
+          "name": "import_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "contract_state": {
+          "name": "contract_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unverified'"
+        },
+        "last_validated_at": {
+          "name": "last_validated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_resource_capability_tenant_row_unique": {
+          "name": "tp_resource_capability_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_resource_capability_tenant_resource_unique": {
+          "name": "tp_resource_capability_tenant_resource_unique",
+          "columns": ["tenant_key", "resource"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_sync.tp_sync_cursor": {
+      "name": "tp_sync_cursor",
+      "schema": "ticketpay_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource": {
+          "name": "resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cursor_value": {
+          "name": "cursor_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_source_updated_at": {
+          "name": "last_source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_sync_run_row_id": {
+          "name": "last_sync_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_sync_cursor_run_tenant_fk": {
+          "name": "tp_sync_cursor_run_tenant_fk",
+          "tableFrom": "tp_sync_cursor",
+          "columnsFrom": ["tenant_key", "last_sync_run_row_id"],
+          "tableTo": "tp_sync_run",
+          "schemaTo": "ticketpay_sync",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_sync_cursor_tenant_row_unique": {
+          "name": "tp_sync_cursor_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_sync_cursor_tenant_resource_event_unique": {
+          "name": "tp_sync_cursor_tenant_resource_event_unique",
+          "columns": ["tenant_key", "resource", "event_source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay_sync.tp_sync_scope": {
+      "name": "tp_sync_scope",
+      "schema": "ticketpay_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "discovery_mode": {
+          "name": "discovery_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'all_account_events'"
+        },
+        "scope_hash": {
+          "name": "scope_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active_resources": {
+          "name": "active_resources",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "discovered_at": {
+          "name": "discovered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "tp_sync_scope_tenant_observed_idx": {
+          "name": "tp_sync_scope_tenant_observed_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_sync_scope_tenant_row_unique": {
+          "name": "tp_sync_scope_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_sync_scope_tenant_hash_unique": {
+          "name": "tp_sync_scope_tenant_hash_unique",
+          "columns": ["tenant_key", "scope_hash"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_campaign": {
+      "name": "tp_campaign",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_de": {
+          "name": "name_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_en": {
+          "name": "name_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_link": {
+          "name": "campaign_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clicks": {
+          "name": "clicks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sales": {
+          "name": "sales",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversion_rate": {
+          "name": "conversion_rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "average_cart": {
+          "name": "average_cart",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "average_cart_cents": {
+          "name": "average_cart_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revenue": {
+          "name": "revenue",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revenue_cents": {
+          "name": "revenue_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_campaign_tenant_event_idx": {
+          "name": "tp_campaign_tenant_event_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_campaign_source_record_tenant_fk": {
+          "name": "tp_campaign_source_record_tenant_fk",
+          "tableFrom": "tp_campaign",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_campaign_source_revision_tenant_fk": {
+          "name": "tp_campaign_source_revision_tenant_fk",
+          "tableFrom": "tp_campaign",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_campaign_event_tenant_fk": {
+          "name": "tp_campaign_event_tenant_fk",
+          "tableFrom": "tp_campaign",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_campaign_tenant_row_unique": {
+          "name": "tp_campaign_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_campaign_tenant_source_record_unique": {
+          "name": "tp_campaign_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_campaign_tenant_source_id_unique": {
+          "name": "tp_campaign_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_cancellation": {
+      "name": "tp_cancellation",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancellation_type": {
+          "name": "cancellation_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "related_source_id": {
+          "name": "related_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "related_resource": {
+          "name": "related_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "related_record_row_id": {
+          "name": "related_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_cancellation_tenant_event_cancelled_idx": {
+          "name": "tp_cancellation_tenant_event_cancelled_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cancelled_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_cancellation_source_record_tenant_fk": {
+          "name": "tp_cancellation_source_record_tenant_fk",
+          "tableFrom": "tp_cancellation",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_cancellation_source_revision_tenant_fk": {
+          "name": "tp_cancellation_source_revision_tenant_fk",
+          "tableFrom": "tp_cancellation",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_cancellation_event_tenant_fk": {
+          "name": "tp_cancellation_event_tenant_fk",
+          "tableFrom": "tp_cancellation",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_cancellation_tenant_row_unique": {
+          "name": "tp_cancellation_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_cancellation_tenant_source_record_unique": {
+          "name": "tp_cancellation_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_cancellation_tenant_source_id_unique": {
+          "name": "tp_cancellation_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_donation": {
+      "name": "tp_donation",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_source_id": {
+          "name": "order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_donation_source_record_tenant_fk": {
+          "name": "tp_donation_source_record_tenant_fk",
+          "tableFrom": "tp_donation",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_donation_source_revision_tenant_fk": {
+          "name": "tp_donation_source_revision_tenant_fk",
+          "tableFrom": "tp_donation",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_donation_event_tenant_fk": {
+          "name": "tp_donation_event_tenant_fk",
+          "tableFrom": "tp_donation",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_donation_shop_tenant_fk": {
+          "name": "tp_donation_shop_tenant_fk",
+          "tableFrom": "tp_donation",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_donation_order_tenant_fk": {
+          "name": "tp_donation_order_tenant_fk",
+          "tableFrom": "tp_donation",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_donation_tenant_row_unique": {
+          "name": "tp_donation_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_donation_tenant_source_record_unique": {
+          "name": "tp_donation_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_donation_tenant_source_id_unique": {
+          "name": "tp_donation_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_employee": {
+      "name": "tp_employee",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_employee_source_record_tenant_fk": {
+          "name": "tp_employee_source_record_tenant_fk",
+          "tableFrom": "tp_employee",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_employee_source_revision_tenant_fk": {
+          "name": "tp_employee_source_revision_tenant_fk",
+          "tableFrom": "tp_employee",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_employee_shop_tenant_fk": {
+          "name": "tp_employee_shop_tenant_fk",
+          "tableFrom": "tp_employee",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_employee_tenant_row_unique": {
+          "name": "tp_employee_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_employee_tenant_source_record_unique": {
+          "name": "tp_employee_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_employee_tenant_source_id_unique": {
+          "name": "tp_employee_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_event": {
+      "name": "tp_event",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_de": {
+          "name": "name_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_en": {
+          "name": "name_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location_name": {
+          "name": "location_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location_address": {
+          "name": "location_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "homepage": {
+          "name": "homepage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logo_url": {
+          "name": "logo_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_event_tenant_start_idx": {
+          "name": "tp_event_tenant_start_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "starts_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_event_source_record_tenant_fk": {
+          "name": "tp_event_source_record_tenant_fk",
+          "tableFrom": "tp_event",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_event_source_revision_tenant_fk": {
+          "name": "tp_event_source_revision_tenant_fk",
+          "tableFrom": "tp_event",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_event_shop_tenant_fk": {
+          "name": "tp_event_shop_tenant_fk",
+          "tableFrom": "tp_event",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_event_tenant_row_unique": {
+          "name": "tp_event_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_event_tenant_source_record_unique": {
+          "name": "tp_event_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_event_tenant_source_id_unique": {
+          "name": "tp_event_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_fee": {
+      "name": "tp_fee",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_source_id": {
+          "name": "order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee_name": {
+          "name": "fee_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee_type": {
+          "name": "fee_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rate": {
+          "name": "rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "volume_amount": {
+          "name": "volume_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "volume_amount_cents": {
+          "name": "volume_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout": {
+          "name": "payout",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout_completed": {
+          "name": "payout_completed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_fee_source_record_tenant_fk": {
+          "name": "tp_fee_source_record_tenant_fk",
+          "tableFrom": "tp_fee",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_fee_source_revision_tenant_fk": {
+          "name": "tp_fee_source_revision_tenant_fk",
+          "tableFrom": "tp_fee",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_fee_event_tenant_fk": {
+          "name": "tp_fee_event_tenant_fk",
+          "tableFrom": "tp_fee",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_fee_shop_tenant_fk": {
+          "name": "tp_fee_shop_tenant_fk",
+          "tableFrom": "tp_fee",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_fee_order_tenant_fk": {
+          "name": "tp_fee_order_tenant_fk",
+          "tableFrom": "tp_fee",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_fee_tenant_row_unique": {
+          "name": "tp_fee_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_fee_tenant_source_record_unique": {
+          "name": "tp_fee_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_fee_tenant_source_id_unique": {
+          "name": "tp_fee_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_product": {
+      "name": "tp_product",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_type": {
+          "name": "product_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_de": {
+          "name": "name_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_en": {
+          "name": "name_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_amount": {
+          "name": "pos_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_amount_cents": {
+          "name": "pos_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_fees_cents": {
+          "name": "customer_fees_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "webmaster_fees_cents": {
+          "name": "webmaster_fees_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vat_percentage": {
+          "name": "vat_percentage",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "article_group": {
+          "name": "article_group",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "article_variant": {
+          "name": "article_variant",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sales_start": {
+          "name": "sales_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sales_end": {
+          "name": "sales_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_product_tenant_event_idx": {
+          "name": "tp_product_tenant_event_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_product_source_record_tenant_fk": {
+          "name": "tp_product_source_record_tenant_fk",
+          "tableFrom": "tp_product",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_product_source_revision_tenant_fk": {
+          "name": "tp_product_source_revision_tenant_fk",
+          "tableFrom": "tp_product",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_product_event_tenant_fk": {
+          "name": "tp_product_event_tenant_fk",
+          "tableFrom": "tp_product",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_product_shop_tenant_fk": {
+          "name": "tp_product_shop_tenant_fk",
+          "tableFrom": "tp_product",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_product_tenant_row_unique": {
+          "name": "tp_product_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_product_tenant_source_record_unique": {
+          "name": "tp_product_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_product_tenant_source_id_unique": {
+          "name": "tp_product_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_shop": {
+      "name": "tp_shop",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_de": {
+          "name": "name_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_en": {
+          "name": "name_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "city": {
+          "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country_code": {
+          "name": "country_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "postal_code": {
+          "name": "postal_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_shop_tenant_name_idx": {
+          "name": "tp_shop_tenant_name_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_shop_source_record_tenant_fk": {
+          "name": "tp_shop_source_record_tenant_fk",
+          "tableFrom": "tp_shop",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_shop_source_revision_tenant_fk": {
+          "name": "tp_shop_source_revision_tenant_fk",
+          "tableFrom": "tp_shop",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_shop_tenant_row_unique": {
+          "name": "tp_shop_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_shop_tenant_source_record_unique": {
+          "name": "tp_shop_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_shop_tenant_source_id_unique": {
+          "name": "tp_shop_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_shop_order": {
+      "name": "tp_shop_order",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parent_order_source_id": {
+          "name": "parent_order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parent_order_row_id": {
+          "name": "parent_order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid": {
+          "name": "paid",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bill_number": {
+          "name": "bill_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_shop_order_tenant_event_created_idx": {
+          "name": "tp_shop_order_tenant_event_created_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_shop_order_source_record_tenant_fk": {
+          "name": "tp_shop_order_source_record_tenant_fk",
+          "tableFrom": "tp_shop_order",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_shop_order_source_revision_tenant_fk": {
+          "name": "tp_shop_order_source_revision_tenant_fk",
+          "tableFrom": "tp_shop_order",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_shop_order_event_tenant_fk": {
+          "name": "tp_shop_order_event_tenant_fk",
+          "tableFrom": "tp_shop_order",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_shop_order_shop_tenant_fk": {
+          "name": "tp_shop_order_shop_tenant_fk",
+          "tableFrom": "tp_shop_order",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_shop_order_parent_tenant_fk": {
+          "name": "tp_shop_order_parent_tenant_fk",
+          "tableFrom": "tp_shop_order",
+          "columnsFrom": ["tenant_key", "parent_order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_shop_order_tenant_row_unique": {
+          "name": "tp_shop_order_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_shop_order_tenant_source_record_unique": {
+          "name": "tp_shop_order_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_shop_order_tenant_source_id_unique": {
+          "name": "tp_shop_order_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_sold_article": {
+      "name": "tp_sold_article",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_source_id": {
+          "name": "order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_source_id": {
+          "name": "product_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_row_id": {
+          "name": "product_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_sold_article_source_record_tenant_fk": {
+          "name": "tp_sold_article_source_record_tenant_fk",
+          "tableFrom": "tp_sold_article",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_sold_article_source_revision_tenant_fk": {
+          "name": "tp_sold_article_source_revision_tenant_fk",
+          "tableFrom": "tp_sold_article",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_sold_article_event_tenant_fk": {
+          "name": "tp_sold_article_event_tenant_fk",
+          "tableFrom": "tp_sold_article",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_sold_article_order_tenant_fk": {
+          "name": "tp_sold_article_order_tenant_fk",
+          "tableFrom": "tp_sold_article",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_sold_article_product_tenant_fk": {
+          "name": "tp_sold_article_product_tenant_fk",
+          "tableFrom": "tp_sold_article",
+          "columnsFrom": ["tenant_key", "product_row_id"],
+          "tableTo": "tp_product",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_sold_article_tenant_row_unique": {
+          "name": "tp_sold_article_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_sold_article_tenant_source_record_unique": {
+          "name": "tp_sold_article_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_sold_article_tenant_source_id_unique": {
+          "name": "tp_sold_article_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_ticket": {
+      "name": "tp_ticket",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_source_id": {
+          "name": "order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_source_id": {
+          "name": "product_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_row_id": {
+          "name": "product_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid": {
+          "name": "paid",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_in": {
+          "name": "checked_in",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_out": {
+          "name": "checked_out",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_in_at": {
+          "name": "checked_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_out_at": {
+          "name": "checked_out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ticket_type": {
+          "name": "ticket_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_item_type": {
+          "name": "source_item_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "price": {
+          "name": "price",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "price_cents": {
+          "name": "price_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_ticket_tenant_event_checkin_idx": {
+          "name": "tp_ticket_tenant_event_checkin_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "checked_in_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_ticket_source_record_tenant_fk": {
+          "name": "tp_ticket_source_record_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_ticket_source_revision_tenant_fk": {
+          "name": "tp_ticket_source_revision_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_ticket_event_tenant_fk": {
+          "name": "tp_ticket_event_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_ticket_shop_tenant_fk": {
+          "name": "tp_ticket_shop_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_ticket_order_tenant_fk": {
+          "name": "tp_ticket_order_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_ticket_product_tenant_fk": {
+          "name": "tp_ticket_product_tenant_fk",
+          "tableFrom": "tp_ticket",
+          "columnsFrom": ["tenant_key", "product_row_id"],
+          "tableTo": "tp_product",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_ticket_tenant_row_unique": {
+          "name": "tp_ticket_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_ticket_tenant_source_record_unique": {
+          "name": "tp_ticket_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_ticket_tenant_source_id_unique": {
+          "name": "tp_ticket_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_transaction": {
+      "name": "tp_transaction",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_source_id": {
+          "name": "order_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_row_id": {
+          "name": "order_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payment_handle_type": {
+          "name": "payment_handle_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transaction_type": {
+          "name": "transaction_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout": {
+          "name": "payout",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payout_completed": {
+          "name": "payout_completed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_transaction_tenant_order_created_idx": {
+          "name": "tp_transaction_tenant_order_created_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_transaction_source_record_tenant_fk": {
+          "name": "tp_transaction_source_record_tenant_fk",
+          "tableFrom": "tp_transaction",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_transaction_source_revision_tenant_fk": {
+          "name": "tp_transaction_source_revision_tenant_fk",
+          "tableFrom": "tp_transaction",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_transaction_event_tenant_fk": {
+          "name": "tp_transaction_event_tenant_fk",
+          "tableFrom": "tp_transaction",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_transaction_shop_tenant_fk": {
+          "name": "tp_transaction_shop_tenant_fk",
+          "tableFrom": "tp_transaction",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_transaction_order_tenant_fk": {
+          "name": "tp_transaction_order_tenant_fk",
+          "tableFrom": "tp_transaction",
+          "columnsFrom": ["tenant_key", "order_row_id"],
+          "tableTo": "tp_shop_order",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_transaction_tenant_row_unique": {
+          "name": "tp_transaction_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_transaction_tenant_source_record_unique": {
+          "name": "tp_transaction_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_transaction_tenant_source_id_unique": {
+          "name": "tp_transaction_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_visitor_snapshot": {
+      "name": "tp_visitor_snapshot",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "today": {
+          "name": "today",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "yesterday": {
+          "name": "yesterday",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_7_days": {
+          "name": "last_7_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_30_days": {
+          "name": "last_30_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_90_days": {
+          "name": "last_90_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total": {
+          "name": "total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tp_visitor_snapshot_tenant_event_observed_idx": {
+          "name": "tp_visitor_snapshot_tenant_event_observed_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "tp_visitor_snapshot_source_record_tenant_fk": {
+          "name": "tp_visitor_snapshot_source_record_tenant_fk",
+          "tableFrom": "tp_visitor_snapshot",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_visitor_snapshot_source_revision_tenant_fk": {
+          "name": "tp_visitor_snapshot_source_revision_tenant_fk",
+          "tableFrom": "tp_visitor_snapshot",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_visitor_snapshot_event_tenant_fk": {
+          "name": "tp_visitor_snapshot_event_tenant_fk",
+          "tableFrom": "tp_visitor_snapshot",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_visitor_snapshot_shop_tenant_fk": {
+          "name": "tp_visitor_snapshot_shop_tenant_fk",
+          "tableFrom": "tp_visitor_snapshot",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_visitor_snapshot_tenant_row_unique": {
+          "name": "tp_visitor_snapshot_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_visitor_snapshot_tenant_source_record_unique": {
+          "name": "tp_visitor_snapshot_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_visitor_snapshot_tenant_source_id_unique": {
+          "name": "tp_visitor_snapshot_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ticketpay.tp_voucher": {
+      "name": "tp_voucher",
+      "schema": "ticketpay",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_revision_row_id": {
+          "name": "last_revision_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_created_at": {
+          "name": "source_created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "event_source_id": {
+          "name": "event_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_source_id": {
+          "name": "shop_source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shop_row_id": {
+          "name": "shop_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "balance": {
+          "name": "balance",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "balance_cents": {
+          "name": "balance_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_amount": {
+          "name": "refund_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_amount_cents": {
+          "name": "refund_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tp_voucher_source_record_tenant_fk": {
+          "name": "tp_voucher_source_record_tenant_fk",
+          "tableFrom": "tp_voucher",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "tableTo": "tp_source_record",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_voucher_source_revision_tenant_fk": {
+          "name": "tp_voucher_source_revision_tenant_fk",
+          "tableFrom": "tp_voucher",
+          "columnsFrom": ["tenant_key", "last_revision_row_id", "source_record_row_id"],
+          "tableTo": "tp_source_revision",
+          "schemaTo": "ticketpay_history",
+          "columnsTo": ["tenant_key", "row_id", "source_record_row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_voucher_event_tenant_fk": {
+          "name": "tp_voucher_event_tenant_fk",
+          "tableFrom": "tp_voucher",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "tableTo": "tp_event",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tp_voucher_shop_tenant_fk": {
+          "name": "tp_voucher_shop_tenant_fk",
+          "tableFrom": "tp_voucher",
+          "columnsFrom": ["tenant_key", "shop_row_id"],
+          "tableTo": "tp_shop",
+          "schemaTo": "ticketpay",
+          "columnsTo": ["tenant_key", "row_id"],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tp_voucher_tenant_row_unique": {
+          "name": "tp_voucher_tenant_row_unique",
+          "columns": ["tenant_key", "row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_voucher_tenant_source_record_unique": {
+          "name": "tp_voucher_tenant_source_record_unique",
+          "columns": ["tenant_key", "source_record_row_id"],
+          "nullsNotDistinct": false
+        },
+        "tp_voucher_tenant_source_id_unique": {
+          "name": "tp_voucher_tenant_source_id_unique",
+          "columns": ["tenant_key", "source_id"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "ticketpay_analytics": "ticketpay_analytics",
+    "ticketpay_history": "ticketpay_history",
+    "ticketpay_ledger": "ticketpay_ledger",
+    "ticketpay": "ticketpay",
+    "ticketpay_sync": "ticketpay_sync"
+  },
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -11,18 +11,42 @@ configuration changes.
 - `Kostenbereiche` contains the 16 OB26 areas (`OB26-AREA-01` through `-16`).
 - `Kostenpositionen` contains 213 detailed positions (`OB26-26-xx-yyy`).
 - `Festivalbudget OB26 2026` contains 213 budget lines, each intended to combine
-  the festival project, one area, and one position. The currently viewed budget
-  is in **Entwurf** and its lines are zero. This does not represent an approved
-  plan. The read-only `pnpm audit:odoo-ob26` checks the mapping and coverage.
+  the festival project, one area, and one position. On 25 September 2026,
+  167 cost lines were updated with provisional estimates totaling EUR 1,100,000.
+  The 46 revenue lines remain at EUR 0. The budget is still in **Entwurf**; none
+  of these estimates is an approved plan. Odoo still shows 213 lines, so the
+  update did not create duplicates. The read-only `pnpm audit:odoo-ob26` checks
+  the mapping and coverage.
+- A fresh read-only account check found potentially unsafe expense-account
+  defaults on six broad categories: `Personal`, `Anschaffungen / Abschreibungen`,
+  `Unterjährig Kosten`, `Weiterberechnungen Ausgaben`, `Bühnen`, and
+  `Infrastruktur` all inherit `3400 Wareneingang 19 % Vorsteuer`. The account
+  audit now lists these exact categories as `cost_category_account_review`.
+  Do not post payroll, fixed assets, bank charges, reimbursements, rentals, or
+  mixed lines through those defaults without reviewing each line's actual
+  accounting nature. See the [cost-account mapping guide](odoo-ob26-cost-account-mapping.md).
 - All three plans currently have **Erforderlich** applicability rows for
   **Bestellung** and **Lieferantenrechnung**, with an otherwise optional default.
   These rules apply broadly to those document types; review the effect on
   non-festival purchasing before daily adoption.
+- All three plans now also have a **Sonstiges + Ausgaben** rule set to
+  **Erforderlich** for company Openbeatz. The live rule records were reread
+  after saving (IDs 14–16; plans 1, 7, and 8; product category `Expenses`;
+  business domain `general`). This is a category-scoped analytic applicability
+  rule, not proof of an active employee-expense workflow: the native Odoo MCP
+  reports that `hr.expense` and `hr.expense.sheet` do not exist in this
+  database. Do not present expense submission/reimbursement as configured until
+  the Expenses app and its categories are enabled and tested.
 
-Do not open the zero-valued budget merely to make the report appear complete.
-First obtain approved 2026 amounts and verify the budget period. Draft values
-or a 2025 total are not a substitute. The budget owner can then set the plan
-amounts on the existing lines and open the budget after approval.
+The imported figures are only a working estimate for a demonstration. The old
+workbook shows EUR 1.1 million as an `Unterjährig Kosten` budget/rest-budget
+anchor, but no populated position-level plan. `OB26.csv` contains 1,035 dated
+rows but no transaction amount column, so its category counts cannot establish
+euro actuals. Shares were assigned to areas and divided among their positions.
+That is not historical OB26 actuals or a defensible approved forecast. Keep the
+budget in **Entwurf** until the budget owner reviews the individual values and
+confirms the period. Do not present the estimate as approved. See the
+[historical source and account mapping notes](odoo-ob26-cost-account-mapping.md).
 
 ## Booking a real cost
 
@@ -50,8 +74,49 @@ amounts on the existing lines and open the budget after approval.
 
 The three required-plan rules prevent completely unallocated purchase/bill
 lines, but they do not prove that the **chosen** area and position match. The
-budget owner must review that semantic match on each document. Existing
-product-specific distribution models can prefill it, not replace review.
+budget owner must review that semantic match on each document. A live read
+found 152 OB26 product-specific distribution rules, but 151 point to archived
+product variants; only the active `Hackschnitzel` rule currently provides a
+usable product-specific default. It correctly assigns the festival project,
+`Material & Anschaffungen`, and `Hackschnitzel` position. Do not assume the
+archived position-products will fill dimensions on future orders. New defaults
+should be added only to active, real procurement products after their business
+nature and supplier item are verified.
+
+## Employee expenses (not yet enabled)
+
+The live native MCP currently reports that Odoo models `hr.expense` and
+`hr.expense.sheet` do not exist, so the Expenses app is not available for a
+live end-to-end test. The `Sonstiges + Ausgaben` applicability rows above are
+scoped to product category `Expenses`; they do **not** by themselves create an
+employee claim form, approver flow, reimbursement, or accounting journal entry.
+Keep employee-paid purchases on the documented vendor-bill or purchase-order
+route until Expenses has been deliberately enabled and configured.
+
+If employee reimbursement is required for the demonstration, first enable
+Odoo Expenses, then configure a small set of expense categories with appropriate
+G/L accounts and purchase taxes—for example, goods/materials versus genuine
+services—and test that every expense line receives the project, area, and
+position before approval. Odoo expense categories are product records; their
+expense account and taxes affect accounting and must be checked with the
+accounting owner. Approvers must inspect the receipt and analytic match before
+approval; accounting posts approved journal entries and reconciles the actual
+reimbursement/payroll route. Never create a second vendor bill for the same
+receipt. A posted expense should then appear in the same budget analysis.
+
+The G/L expense account is a separate decision from the analytic budget
+position. Keep the 213 OB26 positions in the analytic plans rather than
+creating 213 expense accounts. See the
+[cost-account mapping guide](odoo-ob26-cost-account-mapping.md) for the current
+account defaults and for cost types that must be split or reviewed before
+posting.
+
+Bank fees are a separate cost path from supplier bills: reconcile the bank
+statement to account 4970 and apply the Festival project, `Unterjährig Kosten`
+area, and `Bankgebühren` position on the counterpart line. Use a manual
+reconciliation model after the bank journal is configured; do not automate on
+an unverified statement label. The current Odoo dashboard does not yet show a
+configured bank journal or imported statement.
 
 ## Live presentation fixture (25 September 2026)
 
@@ -60,9 +125,9 @@ The Odoo Online trial contains a deliberately separate, visibly fictitious
 It is **Open**, has one line for `DEMO-OB26-FESTIVAL` /
 `DEMO-OB26-AREA-MATERIAL` / `DEMO-OB26-POS-HACKSCHNITZEL`, and has an
 illustrative **EUR 250** plan amount. These three analytic accounts are
-separate from the real OB26 accounts. This is not an approved OB26 value;
-the 213 real festival budget lines remain unchanged and their budget remains
-in Draft.
+separate from the real OB26 accounts. This is not an approved OB26 value; the
+213-line real festival budget remains in Draft with provisional cost estimates,
+not approved values.
 
 The matching [purchase request P00002](https://openbeatz.odoo.com/odoo/purchase/2)
 and [vendor bill draft](https://openbeatz.odoo.com/odoo/vendor-bills/1) use an
@@ -110,13 +175,14 @@ into a position to inspect its underlying entries. A report export or Odoo
 spreadsheet is a view of these values, not a write-back editor for plan amounts.
 
 For a less technical planner, keep the 213 existing budget lines as the
-single place to edit planned amounts. Edit the `Budgetbetrag` on the line and
-reopen the report to verify the change. In the tested Odoo Online tenant, an
-Open budget first had to be reset to Draft, edited and saved, then opened again;
-do this only within an agreed plan-approval process. If bulk editing is needed, first test
-an export/reimport on a few existing lines using stable Odoo record identifiers
-and the tenant's actual import field mapping; never import a fresh 213-row file
-that would create duplicate budget lines. Maintain an approval record for plan
+single place to edit planned amounts. The plan field is displayed as
+**Bindung** in this tenant. Edit it on the line and reopen the report to verify
+the change. In the tested Odoo Online tenant, an Open budget first had to be
+reset to Draft, edited and saved, then opened again; do this only within an
+agreed plan-approval process. The 25 September import test confirmed that
+`budget_amount` maps to **Bindung** and `id` to **Externe ID**. A repeat planning
+round must first export current values and update only those existing IDs; do
+not reuse a stale estimate workbook. Maintain an approval record for plan
 revisions rather than altering posted actuals.
 
 Odoo's **Committed** figure includes achieved values plus confirmed purchase

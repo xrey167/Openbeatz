@@ -1,6 +1,8 @@
 import importlib.util
+from datetime import timedelta
 from pathlib import Path
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 try:
     from odoo.tests.common import SavepointCase
@@ -501,6 +503,51 @@ class TestOpenBeatzMarketingCampaign(SavepointCase):
         self.assertEqual(outbox.state, "queued")
         with self.assertRaises(UserError):
             outbox.with_user(operations).action_retry_failed_delivery()
+
+    def test_expired_claim_reclaimer_is_idempotent_and_revokes_the_old_worker(self):
+        campaign = self.env["openbeatz.marketing.campaign"].create(
+            {
+                "name": "Expired claim", "code": "expired-claim-2026",
+                "segment_id": self.env["openbeatz.marketing.segment"].create(
+                    {"name": "Expired claim purchasers", "engagement_type": "purchase"}
+                ).id,
+                "channel": "email", "purpose": "newsletter",
+                "utm_source": "openbeatz", "utm_medium": "email", "utm_campaign": "expired-claim-2026",
+            }
+        )
+        campaign.action_prepare_audience()
+        campaign.action_request_approval()
+        campaign.action_approve()
+        outbox = self.env["openbeatz.marketing.campaign.outbox"].search(
+            [("campaign_id", "=", campaign.id)], limit=1
+        )
+        integrator_group = self.env.ref("openbeatz_marketing_core.group_openbeatz_marketing_integrator")
+        user_group = self.env.ref("base.group_user")
+        integrator = self.env["res.users"].with_context(no_reset_password=True).create(
+            {
+                "name": "Expired Claim Integrator",
+                "login": "expired-claim-integrator@example.test",
+                user_group_field(self.env): [(6, 0, [user_group.id, integrator_group.id])],
+            }
+        )
+        claim = outbox.with_user(integrator).claim_delivery(outbox.id, "worker-expired")
+        outbox.sudo()._write_delivery_state(
+            {"claim_expires_at": fields.Datetime.now() - timedelta(seconds=1)}
+        )
+
+        self.assertEqual(outbox._cron_reclaim_expired_claims(), 1)
+        outbox.invalidate_recordset()
+        self.assertEqual(outbox.state, "queued")
+        self.assertEqual(outbox.state_reason, "claim_expired")
+        self.assertFalse(outbox.claim_id)
+        self.assertFalse(outbox.claim_expires_at)
+        self.assertEqual(outbox._cron_reclaim_expired_claims(), 0)
+        with self.assertRaises(ValidationError):
+            outbox.with_user(integrator).report_delivery_result(
+                claim["claimId"], "worker-expired", "dispatched", "provider-expired"
+            )
+        replacement = outbox.with_user(integrator).claim_delivery(outbox.id, "worker-replacement")
+        self.assertNotEqual(replacement["claimId"], claim["claimId"])
 
     def test_current_version_migration_invalidates_pending_deliveries(self):
         campaign = self.env["openbeatz.marketing.campaign"].create(

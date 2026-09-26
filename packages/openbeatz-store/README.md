@@ -1,0 +1,109 @@
+# OpenBeatz Store
+
+`@openbeatz/openbeatz-store` is the independent canonical PostgreSQL 16
+database for OpenBeatz. It brings together redacted, validated projections
+from the separate GET Store and TicketPAY Store without sharing migrations,
+foreign keys, database credentials, or checkpoint ownership with either one.
+
+```text
+GET Store                         TicketPAY Store
+  current mirror + history          current mirror + history
+          │                                  │
+          └── strict projection adapters ───┘
+                           │
+                 ob_source_record
+                 ob_source_observation
+                 ob_source_relation
+                           │
+     verified source link / reviewed manual link
+                           │
+         ob_customer · ob_item · ob_event
+                           │
+                  ob_posting_line
+                           │
+      customer/item/event/finance analytics views
+```
+
+## Database layers
+
+| PostgreSQL schema     | Responsibility                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `openbeatz`           | Canonical `ob_customer`, `ob_item`, and `ob_event` master data.                                 |
+| `openbeatz_link`      | Stable pseudonymous source records, revision observations, and reviewed source links.           |
+| `openbeatz_ledger`    | One append-only, Navision-style movement ledger across both providers.                          |
+| `openbeatz_analytics` | Independently refreshable combined and source-specific daily metrics plus reader views.         |
+| `openbeatz_sync`      | Import runs, capability gates, and source cursors for GET, TicketPAY, and combined calculation. |
+
+The model has no `get_*` or `ticketpay_*` foreign key. A source adapter copies
+only a strict projection, including its source-record HMAC, source-revision
+hash, source resource, timestamps, and mapping version. This makes the store
+self-hostable and lets a source store be restored or upgraded independently.
+
+## Master data and dependencies
+
+`ob_customer`, `ob_item`, and `ob_event` each receive their own OpenBeatz
+number. An external primary key never becomes a canonical master key.
+
+| Canonical master | Source records eligible for `source_verified` link           | Important rule                                                                                                                             |
+| ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Customer         | `get:companies`                                              | Current TicketPAY mirror has no validated customer resource; TicketPAY facts remain unresolved unless a reviewed manual link has evidence. |
+| Item             | `get:products`, `get:product_variants`, `ticketpay:products` | A GET transaction has no validated product-line relation, so an item/revenue link must not be inferred.                                    |
+| Event            | `get:projects`, `ticketpay:events`                           | A GET project and TicketPAY event may belong to one canonical event only via an explicit link.                                             |
+
+Source links have only `source_verified` and `manual_verified` methods.
+Manual links require an evidence reference. There is no fuzzy matching by
+name, e-mail, product label, date, or amount. Active links are unique per
+source record and tenant, so one live source record cannot silently point to
+two canonical masters.
+
+`ob_source_relation` is the explicit dependency layer inside a single provider:
+for example, a TicketPAY ticket may have a source-verified relation to a
+TicketPAY product, and a GET transaction to its GET project. It may never span
+GET and TicketPAY directly. A posting may use a canonical customer, item, or
+event only if its source record has either a direct active master link or an
+active source relation to a record with that link. This is enforced again by a
+database trigger, not merely by the importing code.
+
+## Movements, postings, and analytics
+
+`openbeatz_ledger.ob_posting_line` is append-only and receives its `entry_no`
+from PostgreSQL. Each line records its GET/TicketPAY resource, observation,
+relationship resolution, optional canonical master links, quantity/ticket/
+validation/credit deltas, source amount, and only a verified normalized cent
+amount. First imports use `opening_balance`; they must not recreate past sales,
+ticket transfers, or check-ins from a snapshot.
+
+Available posting kinds cover GET project/company/product/ticket/transaction,
+tag/validation/work-time movements and TicketPAY order, ticket, transfer,
+check-in, sold article, donation, fee, and voucher movements. A source fact
+can be posted before it has a customer, item, or event link. This preserves
+auditability without creating false joins.
+
+Financial fields use `source_observed`, `awaiting_reconciliation`,
+`reconciled`, and `variance`. They are reporting values, not accounting
+postings or a general-ledger integration. GET currency values remain
+source-only unless a verified currency normalization is present; they are not
+silently combined with TicketPAY cent values.
+
+Reader roles query only controlled local SQL views:
+
+- `v_openbeatz_customer_overview`
+- `v_openbeatz_item_activity`
+- `v_openbeatz_event_overview`
+- `v_openbeatz_finance_report`
+- `v_openbeatz_movement_day`
+- `v_openbeatz_sync_health`
+
+All physical tables use forced PostgreSQL RLS. The server must set
+`SET LOCAL app.tenant_key = '<authorized tenant>'` inside each transaction.
+With no tenant context, no data is visible. `bootstrap-roles.sql` installs the
+independent writer and reader roles; a browser must never receive either role.
+
+Run migrations on PostgreSQL 16 or newer:
+
+```powershell
+$env:OPENBEATZ_STORE_MIGRATIONS_DATABASE_URL = "postgresql://..."
+pnpm --filter @openbeatz/openbeatz-store migrate
+```
+
+Then run `bootstrap-roles.sql` once with a PostgreSQL administrator.

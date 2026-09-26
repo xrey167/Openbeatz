@@ -1,0 +1,4 @@
+ALTER TABLE "get_analytics"."get_project_daily_metric" DROP CONSTRAINT "get_project_daily_metric_tenant_date_project_currency_unique";--> statement-breakpoint
+ALTER TABLE "get_sync"."get_sync_cursor" DROP CONSTRAINT "get_sync_cursor_tenant_resource_project_unique";--> statement-breakpoint
+ALTER TABLE "get_analytics"."get_project_daily_metric" ADD CONSTRAINT "get_project_daily_metric_tenant_date_project_currency_unique" UNIQUE NULLS NOT DISTINCT("tenant_key","metric_date","project_row_id","currency_symbol");--> statement-breakpoint
+ALTER TABLE "get_sync"."get_sync_cursor" ADD CONSTRAINT "get_sync_cursor_tenant_resource_project_unique" UNIQUE NULLS NOT DISTINCT("tenant_key","resource","project_source_id");

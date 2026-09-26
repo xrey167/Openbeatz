@@ -566,6 +566,73 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
     def _write_delivery_state(self, vals):
         return super(OpenBeatzMarketingCampaignOutbox, self).write(vals)
 
+    def _release_expired_claim(self):
+        """Return an expired lease to the queue without trusting its worker.
+
+        A worker whose lease elapsed no longer has authority to report a
+        delivery result.  Clearing the claim metadata makes that boundary
+        explicit in the current outbox projection; ``state_reason`` keeps the
+        operational reason visible until a new worker claims the entry.
+        """
+        self.ensure_one()
+        return self._write_delivery_state(
+            {
+                "state": "queued",
+                "state_reason": "claim_expired",
+                "claim_id": False,
+                "claimed_by": False,
+                "claimed_by_user_id": False,
+                "claimed_at": False,
+                "claim_expires_at": False,
+            }
+        )
+
+    @api.model
+    def _cron_reclaim_expired_claims(self, limit=100):
+        """Release only stale claims, atomically and in bounded batches.
+
+        The scheduled action runs as the Odoo superuser.  Operations may use
+        the guarded workbench action, which enters this same service with
+        sudo; a plain outbox RPC call cannot turn an arbitrary claimed record
+        back into a sendable delivery.
+        """
+        if not self.env.is_superuser():
+            raise AccessError(_("Expired delivery claims are reclaimed by a controlled service only."))
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError) as error:
+            raise ValidationError(_("The expired-claim batch limit must be an integer.")) from error
+        if limit < 1 or limit > 1000:
+            raise ValidationError(_("The expired-claim batch limit must be between 1 and 1000."))
+
+        # Flush first so a claim made earlier in this transaction cannot evade
+        # the stale-lease scan.  SKIP LOCKED lets a concurrent worker retain
+        # its row lock while this bounded maintenance run continues.
+        self.env.flush_all()
+        now = fields.Datetime.now()
+        self.env.cr.execute(
+            """
+            SELECT id
+              FROM openbeatz_marketing_campaign_outbox
+             WHERE state = 'claimed'
+               AND claim_expires_at IS NOT NULL
+               AND claim_expires_at <= %s
+             ORDER BY claim_expires_at, id
+             FOR UPDATE SKIP LOCKED
+             LIMIT %s
+            """,
+            [now, limit],
+        )
+        item_ids = [row[0] for row in self.env.cr.fetchall()]
+        reclaimed = self.sudo().browse(item_ids).exists()
+        reclaimed.invalidate_recordset()
+        for item in reclaimed:
+            # The lock prevents a worker from changing this row underneath
+            # us; retain the explicit guard as a defensive idempotence check.
+            if item.state == "claimed" and item.claim_expires_at and item.claim_expires_at <= now:
+                item._release_expired_claim()
+        return len(reclaimed)
+
     def assert_dispatchable(self):
         """Final gate called by the external delivery worker before hand-off."""
         for item in self:
@@ -637,7 +704,7 @@ class OpenBeatzMarketingCampaignOutbox(models.Model):
         item.invalidate_recordset()
         now = fields.Datetime.now()
         if item.state == "claimed" and item.claim_expires_at and item.claim_expires_at <= now:
-            item._write_delivery_state({"state": "queued", "state_reason": "claim_expired"})
+            item._release_expired_claim()
         if item.state != "queued":
             raise UserError(_("This delivery is not available for claim."))
         item.assert_dispatchable()

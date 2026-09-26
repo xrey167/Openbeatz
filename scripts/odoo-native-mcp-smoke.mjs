@@ -1,9 +1,3 @@
-const required = (name) => {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-};
-
 const requestTimeoutMs = () => {
   const raw = process.env.ODOO_REQUEST_TIMEOUT_MS?.trim();
   if (!raw) return 10_000;
@@ -99,8 +93,15 @@ const resultFor = (payload, operation) => {
 };
 
 const run = async () => {
-  const endpoint = endpointFor(required("ODOO_URL"));
-  const apiKey = required("ODOO_API_KEY_MCP");
+  try {
+    process.loadEnvFile(".env");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  const endpoint = endpointFor(process.env.ODOO_URL?.trim() || "https://openbeatz.odoo.com");
+  const apiKey =
+    process.env.ODOO_API_KEY_MCP?.trim() || process.env.OpenBeatz_AI_Bot_API_KEY_MCP?.trim();
+  if (!apiKey) throw new Error("ODOO_API_KEY_MCP is required");
   const database = process.env.ODOO_DATABASE?.trim();
   const initializeRequest = await post(endpoint, apiKey, database, {
     jsonrpc: "2.0",

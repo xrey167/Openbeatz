@@ -1,0 +1,73 @@
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const migrationPath = (name: string) => resolve(packageRoot, "migrations", name);
+
+describe("independent GET Store migrations", () => {
+  it("creates source, history, ledger, analytics, and sync layers without Odoo or TicketPAY schemas", async () => {
+    const foundation = await readFile(migrationPath("0000_get_store.sql"), "utf8");
+
+    for (const table of [
+      "get_project",
+      "get_company",
+      "get_product",
+      "get_ticket",
+      "get_transaction",
+      "get_tag_assignment",
+      "get_ticket_validation",
+      "get_tag_state",
+      "get_tag_overview"
+    ])
+      expect(foundation).toContain(`"get"."${table}"`);
+
+    expect(foundation).toContain('CREATE SCHEMA "get_history"');
+    expect(foundation).toContain('CREATE SCHEMA "get_ledger"');
+    expect(foundation).toContain('CREATE SEQUENCE "get_ledger"."get_posting_line_entry_no_seq"');
+    expect(foundation).not.toContain('CREATE SCHEMA "ticketpay"');
+    expect(foundation).not.toContain('CREATE SCHEMA "analytics"');
+  });
+
+  it("installs restricted-scope checks, RLS, append-only postings, and controlled views", async () => {
+    const guards = await readFile(migrationPath("0001_get_store_operational_guards.sql"), "utf8");
+
+    expect(guards).toContain("get_posting_line_entry_no_seq");
+    expect(guards).toContain("restricted_fetch_verified");
+    expect(guards).toContain("get_resource_capability_import_valid");
+    const selectorPolicy = await readFile(
+      migrationPath("0003_sensitive_selector_policy.sql"),
+      "utf8"
+    );
+    expect(selectorPolicy).toContain("get_resource_capability_sensitive_selector_valid");
+    expect(guards).toContain("ENABLE ROW LEVEL SECURITY");
+    expect(guards).toContain("get_ledger.reject_posting_mutation");
+    expect(guards).toContain("v_get_project_overview");
+    expect(guards).toContain("v_get_finance_daily");
+    expect(guards).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
+  it("makes nullable scope and currency keys idempotent", async () => {
+    const idempotency = await readFile(migrationPath("0004_null_distinct_keys.sql"), "utf8");
+
+    expect(idempotency).toContain("UNIQUE NULLS NOT DISTINCT");
+    expect(idempotency).toContain("get_sync_cursor_tenant_resource_project_unique");
+    expect(idempotency).toContain("get_project_daily_metric_tenant_date_project_currency_unique");
+  });
+
+  it("ships independent reader and writer roles without a direct base-table reader grant", async () => {
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+    const readerViews = await readFile(
+      migrationPath("0002_get_store_reader_view_permissions.sql"),
+      "utf8"
+    );
+
+    expect(roles).toContain("get_store_writer");
+    expect(roles).toContain("get_store_reader");
+    expect(roles).toContain("v_get_project_overview");
+    expect(roles).not.toContain("GRANT SELECT ON ALL TABLES IN SCHEMA get TO get_store_reader");
+    expect(readerViews).toContain("security_invoker = false");
+  });
+});

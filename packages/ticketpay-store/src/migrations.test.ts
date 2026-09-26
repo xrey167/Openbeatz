@@ -1,0 +1,109 @@
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const migrationPath = (name: string) => resolve(packageRoot, "migrations", name);
+
+describe("independent TicketPAY Store migrations", () => {
+  it("creates source, history, ledger, analytics, and sync layers without the legacy analytics schema", async () => {
+    const foundation = await readFile(migrationPath("0000_ticketpay_store.sql"), "utf8");
+
+    for (const table of [
+      "tp_shop",
+      "tp_event",
+      "tp_product",
+      "tp_campaign",
+      "tp_shop_order",
+      "tp_transaction",
+      "tp_ticket",
+      "tp_sold_article",
+      "tp_cancellation",
+      "tp_visitor_snapshot",
+      "tp_employee",
+      "tp_voucher",
+      "tp_donation",
+      "tp_fee"
+    ])
+      expect(foundation).toContain(`"ticketpay"."${table}"`);
+
+    expect(foundation).toContain('CREATE SCHEMA "ticketpay_ledger"');
+    expect(foundation).toContain('CREATE SCHEMA "ticketpay_analytics"');
+    expect(foundation).not.toContain('CREATE SCHEMA "analytics"');
+  });
+
+  it("installs tenant isolation, immutable entries, generated entry numbers, and controlled analytics views", async () => {
+    const guards = await readFile(
+      migrationPath("0001_ticketpay_store_operational_guards.sql"),
+      "utf8"
+    );
+
+    expect(guards).toContain("tp_posting_line_entry_no_seq");
+    expect(guards).toContain("ENABLE ROW LEVEL SECURITY");
+    expect(guards).toContain("ticketpay_ledger.reject_posting_mutation");
+    expect(guards).toContain("v_ticketpay_event_overview");
+    expect(guards).toContain("v_ticketpay_finance_daily");
+    expect(guards).toContain("v_ticketpay_ticket_lifecycle_day");
+    expect(guards).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
+  it("adds finance reconciliation as a revisioned reporting layer", async () => {
+    const reconciliation = await readFile(
+      migrationPath("0002_ticketpay_store_finance_reconciliation.sql"),
+      "utf8"
+    );
+
+    expect(reconciliation).toContain('"tp_finance_reconciliation"');
+    expect(reconciliation).toContain("ENABLE ROW LEVEL SECURITY");
+    expect(reconciliation).toContain("reject_reconciliation_mutation");
+    expect(reconciliation).toContain("v_ticketpay_finance_report");
+  });
+
+  it("removes unsafe raw fields and adds parent-child origin consistency in dependency order", async () => {
+    const guards = await readFile(
+      migrationPath("0004_ticketpay_store_ledger_origin_and_privacy_guards.sql"),
+      "utf8"
+    );
+    const sourceRevisionUnique = guards.indexOf("tp_source_revision_tenant_row_record_unique");
+    const postingGroupUnique = guards.indexOf("tp_posting_group_tenant_row_origin_unique");
+    const postingGroupOriginForeignKey = guards.indexOf(
+      'ADD CONSTRAINT "tp_posting_group_revision_tenant_fk"'
+    );
+    const postingLineOriginForeignKey = guards.indexOf(
+      'ADD CONSTRAINT "tp_posting_line_group_origin_tenant_fk"'
+    );
+
+    expect(guards).toContain('DROP COLUMN "projection"');
+    expect(guards).toContain('DROP COLUMN "payment_handle"');
+    expect(guards).toContain(
+      "Cannot remove tp_source_revision.projection while non-empty data exists"
+    );
+    expect(guards).toContain("Cannot remove tp_transaction.payment_handle while data exists");
+    expect(sourceRevisionUnique).toBeGreaterThan(-1);
+    expect(postingGroupUnique).toBeGreaterThan(-1);
+    expect(postingGroupOriginForeignKey).toBeGreaterThan(sourceRevisionUnique);
+    expect(postingLineOriginForeignKey).toBeGreaterThan(postingGroupUnique);
+  });
+
+  it("ships independent reader and writer role grants without relying on legacy analytics roles", async () => {
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    expect(roles).toContain("ticketpay_store_writer");
+    expect(roles).toContain("ticketpay_store_reader");
+    expect(roles).toContain("v_ticketpay_event_overview");
+    expect(roles).not.toContain("analytics_writer");
+  });
+
+  it("lets the reader role use protected views without direct base-table grants", async () => {
+    const readerViews = await readFile(
+      migrationPath("0005_ticketpay_store_reader_view_permissions.sql"),
+      "utf8"
+    );
+
+    expect(readerViews).toContain("security_invoker = false");
+    expect(readerViews).toContain("v_ticketpay_event_overview");
+    expect(readerViews).toContain("v_ticketpay_finance_report");
+  });
+});

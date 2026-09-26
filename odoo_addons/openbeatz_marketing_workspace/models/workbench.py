@@ -11,6 +11,10 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
     open_dead_letter_count = fields.Integer(readonly=True)
     open_delivery_alert_count = fields.Integer(readonly=True)
     claimed_outbox_count = fields.Integer(readonly=True)
+    expired_claim_count = fields.Integer(readonly=True)
+    failed_outbox_count = fields.Integer(readonly=True)
+    open_delivery_reply_count = fields.Integer(readonly=True)
+    active_suppression_count = fields.Integer(readonly=True)
 
     @api.model
     def _assert_workbench_access(self):
@@ -110,6 +114,13 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
             "open_dead_letter_count": ("openbeatz.marketing.dead.letter", [("state", "=", "open")]),
             "open_delivery_alert_count": ("openbeatz.marketing.delivery.alert", [("state", "=", "open")]),
             "claimed_outbox_count": ("openbeatz.marketing.campaign.outbox", [("state", "=", "claimed")]),
+            "expired_claim_count": (
+                "openbeatz.marketing.campaign.outbox",
+                [("state", "=", "claimed"), ("claim_expires_at", "<=", fields.Datetime.now())],
+            ),
+            "failed_outbox_count": ("openbeatz.marketing.campaign.outbox", [("state", "=", "failed")]),
+            "open_delivery_reply_count": ("openbeatz.marketing.delivery.reply", [("state", "!=", "resolved")]),
+            "active_suppression_count": ("openbeatz.marketing.suppression", [("active", "=", True)]),
         }
         for field_name in field_list:
             model_name, domain = models_by_field.get(field_name, (False, False))
@@ -126,6 +137,10 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
             "open_dead_letter_count",
             "open_delivery_alert_count",
             "claimed_outbox_count",
+            "expired_claim_count",
+            "failed_outbox_count",
+            "open_delivery_reply_count",
+            "active_suppression_count",
         ]
         workbench = self.create(self.default_get(count_fields))
         return {
@@ -163,3 +178,50 @@ class OpenBeatzMarketingWorkbench(models.TransientModel):
 
     def action_open_claimed_outbox(self):
         return self._queue_action(_("Claimed Deliveries"), "openbeatz.marketing.campaign.outbox", [("state", "=", "claimed")])
+
+    def action_open_expired_claims(self):
+        return self._queue_action(
+            _("Expired Delivery Claims"),
+            "openbeatz.marketing.campaign.outbox",
+            [("state", "=", "claimed"), ("claim_expires_at", "<=", fields.Datetime.now())],
+        )
+
+    def action_open_failed_outbox(self):
+        return self._queue_action(
+            _("Provider-Failed Deliveries"),
+            "openbeatz.marketing.campaign.outbox",
+            [("state", "=", "failed")],
+        )
+
+    def action_open_delivery_replies(self):
+        return self._queue_action(
+            _("Unresolved Delivery Replies"),
+            "openbeatz.marketing.delivery.reply",
+            [("state", "!=", "resolved")],
+        )
+
+    def action_open_active_suppressions(self):
+        return self._queue_action(
+            _("Active Delivery Suppressions"),
+            "openbeatz.marketing.suppression",
+            [("active", "=", True)],
+        )
+
+    def action_reclaim_expired_claims(self):
+        self.ensure_one()
+        self._assert_workbench_access()
+        if not self.env.is_superuser() and not self.env.user.has_group(
+            "openbeatz_marketing_core.group_openbeatz_marketing_operations"
+        ):
+            raise AccessError(_("Only Marketing Operations may requeue expired delivery claims."))
+        reclaimed = self.env["openbeatz.marketing.campaign.outbox"].sudo()._cron_reclaim_expired_claims()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Expired delivery claims requeued"),
+                "message": _("%s expired delivery claim(s) were returned to the queue.") % reclaimed,
+                "type": "success",
+                "sticky": False,
+            },
+        }

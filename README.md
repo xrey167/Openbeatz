@@ -91,26 +91,34 @@ try {
 For the live OpenBeatz Festival 2026 configuration, this runs the read-only
 OB26 audit after the analytic plans, budgets, products, and distribution rules
 are set up. It reports structural counts and incomplete prerequisites without
-printing product/customer records or credentials. Odoo Online normally routes a
-single database by host; provide `ODOO_DATABASE` only when the deployment
-requires explicit routing.
+printing product/customer records or credentials. The audit prefers native
+Odoo MCP when `ODOO_API_KEY_MCP` or the existing
+`OpenBeatz_AI_Bot_API_KEY_MCP` is available, and falls back to JSON-2 when only
+an RPC key is configured. It loads `.env` for this audit command; the separate
+JSON-2 smoke check above uses the temporary environment variable. Odoo Online
+normally routes a single database by host; provide `ODOO_DATABASE` only when
+the deployment requires explicit routing.
 
-The audit deliberately reports unallocated budget amounts, unopened budgets,
-missing supplier terms, and missing marketing source prerequisites as incomplete;
-it never invents budget values or writes records to Odoo. It checks the 213
-position-to-area budget mappings and whether project, cost area, and cost position
-are mandatory on purchase orders and vendor bills. It excludes archived
-placeholder products and recognizes active festival procurement products even
-without an invented article number. The current live catalog includes the
-SKU-free goods product `Hackschnitzel`, but it has no confirmed supplier terms.
-Budget positions are not automatically products: only orderable goods and
-services belong in the procurement catalog. A verified GET/TicketPAY catalog is
-still needed before creating ticket products or customer orders. The audit only
-counts supplier-role contacts and does not retrieve or print their names. It
-exits with code `2` when the audit completed but setup is incomplete, and code
-`1` for connection/configuration or response errors. The RPC user needs read
-access to the analytic plans/accounts and applicability rules, budgets, products,
-suppliers, distribution models, and model metadata used by this audit. See the
+The audit deliberately reports a draft budget, missing supplier terms, archived
+product distribution rules, and missing source prerequisites as incomplete; it
+never invents budget values or writes records to Odoo. It checks the 213
+position-to-area budget mappings and whether project, cost area, and cost
+position are mandatory on purchase orders and vendor bills. It excludes archived
+placeholder products from the active catalog, but separately counts
+distribution rules still pointing to archived variants. It also checks the
+known merchandise-account mismatch on mixed-nature cost categories, including
+payroll, fixed assets, and under-year costs. A cleared warning is not accounting
+approval. The current live
+catalog includes the SKU-free goods product `Hackschnitzel`, but it has no
+confirmed supplier terms. Budget positions are not automatically products: only
+orderable goods and services belong in the procurement catalog. A verified
+GET/TicketPAY catalog is still needed before creating ticket products or
+customer orders. The audit only counts supplier-role contacts and does not
+retrieve or print their names. It exits with code `2` when the audit completed
+but setup is incomplete, and code `1` for connection/configuration or response
+errors. The MCP account needs read access to the analytic plans/accounts and
+applicability rules, budget lines, products, suppliers, distribution models, and
+model metadata used by this audit. See the
 [OB26 budget operating workflow](docs/odoo-ob26-budget-operation.md) before
 booking real documents.
 

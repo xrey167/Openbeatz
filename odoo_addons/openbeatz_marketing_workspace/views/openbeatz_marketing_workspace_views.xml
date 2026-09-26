@@ -27,6 +27,23 @@
                             <field name="claimed_outbox_count" widget="statinfo" string="Claimed deliveries"/>
                         </button>
                     </group>
+                    <group string="Delivery operations" col="4">
+                        <button name="action_open_expired_claims" type="object" class="oe_stat_button" icon="fa-hourglass-end">
+                            <field name="expired_claim_count" widget="statinfo" string="Expired claims"/>
+                        </button>
+                        <button name="action_open_failed_outbox" type="object" class="oe_stat_button" icon="fa-exclamation-circle">
+                            <field name="failed_outbox_count" widget="statinfo" string="Provider failures"/>
+                        </button>
+                        <button name="action_open_delivery_replies" type="object" class="oe_stat_button" icon="fa-reply">
+                            <field name="open_delivery_reply_count" widget="statinfo" string="Unresolved replies"/>
+                        </button>
+                        <button name="action_open_active_suppressions" type="object" class="oe_stat_button" icon="fa-ban">
+                            <field name="active_suppression_count" widget="statinfo" string="Active suppressions"/>
+                        </button>
+                    </group>
+                    <group>
+                        <button name="action_reclaim_expired_claims" type="object" string="Requeue expired claims" class="btn-secondary" groups="openbeatz_marketing_core.group_openbeatz_marketing_operations"/>
+                    </group>
                 </sheet>
             </form>
         </field>

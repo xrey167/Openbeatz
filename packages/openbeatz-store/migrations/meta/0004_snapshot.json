@@ -1,0 +1,2594 @@
+{
+  "id": "f6ae6e7f-6913-4382-8e07-91304603d1f4",
+  "prevId": "5a7da01e-9a8d-4831-8865-2c11f382824c",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "openbeatz_analytics.ob_customer_daily_metric": {
+      "name": "ob_customer_daily_metric",
+      "schema": "openbeatz_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_row_id": {
+          "name": "customer_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "movement_count": {
+          "name": "movement_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "item_quantity_delta": {
+          "name": "item_quantity_delta",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "ticket_delta": {
+          "name": "ticket_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "normalized_amount_cents": {
+          "name": "normalized_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calculated_from_import_run_row_id": {
+          "name": "calculated_from_import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_customer_daily_metric_customer_tenant_fk": {
+          "name": "ob_customer_daily_metric_customer_tenant_fk",
+          "tableFrom": "ob_customer_daily_metric",
+          "tableTo": "ob_customer",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "customer_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_customer_daily_metric_import_run_tenant_fk": {
+          "name": "ob_customer_daily_metric_import_run_tenant_fk",
+          "tableFrom": "ob_customer_daily_metric",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "calculated_from_import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_customer_daily_metric_tenant_row_unique": {
+          "name": "ob_customer_daily_metric_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_customer_daily_metric_tenant_date_customer_system_currency_unique": {
+          "name": "ob_customer_daily_metric_tenant_date_customer_system_currency_unique",
+          "nullsNotDistinct": true,
+          "columns": [
+            "tenant_key",
+            "metric_date",
+            "customer_row_id",
+            "source_system",
+            "currency_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_analytics.ob_event_daily_metric": {
+      "name": "ob_event_daily_metric",
+      "schema": "openbeatz_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "movement_count": {
+          "name": "movement_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ticket_delta": {
+          "name": "ticket_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "validation_delta": {
+          "name": "validation_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "item_quantity_delta": {
+          "name": "item_quantity_delta",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "normalized_amount_cents": {
+          "name": "normalized_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calculated_from_import_run_row_id": {
+          "name": "calculated_from_import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_event_daily_metric_event_tenant_fk": {
+          "name": "ob_event_daily_metric_event_tenant_fk",
+          "tableFrom": "ob_event_daily_metric",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_event_daily_metric_import_run_tenant_fk": {
+          "name": "ob_event_daily_metric_import_run_tenant_fk",
+          "tableFrom": "ob_event_daily_metric",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "calculated_from_import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_event_daily_metric_tenant_row_unique": {
+          "name": "ob_event_daily_metric_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_event_daily_metric_tenant_date_event_system_currency_unique": {
+          "name": "ob_event_daily_metric_tenant_date_event_system_currency_unique",
+          "nullsNotDistinct": true,
+          "columns": ["tenant_key", "metric_date", "event_row_id", "source_system", "currency_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_analytics.ob_finance_daily_metric": {
+      "name": "ob_finance_daily_metric",
+      "schema": "openbeatz_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "normalized_amount_cents": {
+          "name": "normalized_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconciled_amount": {
+          "name": "reconciled_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variance_amount": {
+          "name": "variance_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_observed'"
+        },
+        "calculated_from_import_run_row_id": {
+          "name": "calculated_from_import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_finance_daily_metric_event_tenant_fk": {
+          "name": "ob_finance_daily_metric_event_tenant_fk",
+          "tableFrom": "ob_finance_daily_metric",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_finance_daily_metric_import_run_tenant_fk": {
+          "name": "ob_finance_daily_metric_import_run_tenant_fk",
+          "tableFrom": "ob_finance_daily_metric",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "calculated_from_import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_finance_daily_metric_tenant_row_unique": {
+          "name": "ob_finance_daily_metric_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_finance_daily_metric_tenant_date_event_system_currency_unique": {
+          "name": "ob_finance_daily_metric_tenant_date_event_system_currency_unique",
+          "nullsNotDistinct": true,
+          "columns": ["tenant_key", "metric_date", "event_row_id", "source_system", "currency_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_analytics.ob_item_daily_metric": {
+      "name": "ob_item_daily_metric",
+      "schema": "openbeatz_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_date": {
+          "name": "metric_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_row_id": {
+          "name": "item_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "movement_count": {
+          "name": "movement_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "item_quantity_delta": {
+          "name": "item_quantity_delta",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "ticket_delta": {
+          "name": "ticket_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "normalized_amount_cents": {
+          "name": "normalized_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calculated_from_import_run_row_id": {
+          "name": "calculated_from_import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calculated_at": {
+          "name": "calculated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_item_daily_metric_item_tenant_fk": {
+          "name": "ob_item_daily_metric_item_tenant_fk",
+          "tableFrom": "ob_item_daily_metric",
+          "tableTo": "ob_item",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "item_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_item_daily_metric_event_tenant_fk": {
+          "name": "ob_item_daily_metric_event_tenant_fk",
+          "tableFrom": "ob_item_daily_metric",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_item_daily_metric_import_run_tenant_fk": {
+          "name": "ob_item_daily_metric_import_run_tenant_fk",
+          "tableFrom": "ob_item_daily_metric",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "calculated_from_import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_item_daily_metric_tenant_row_unique": {
+          "name": "ob_item_daily_metric_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_item_daily_metric_tenant_date_item_event_system_currency_unique": {
+          "name": "ob_item_daily_metric_tenant_date_item_event_system_currency_unique",
+          "nullsNotDistinct": true,
+          "columns": [
+            "tenant_key",
+            "metric_date",
+            "item_row_id",
+            "event_row_id",
+            "source_system",
+            "currency_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz.ob_customer": {
+      "name": "ob_customer",
+      "schema": "openbeatz",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_no": {
+          "name": "customer_no",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "nextval('openbeatz.ob_customer_no_seq'::regclass)"
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_kind": {
+          "name": "customer_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "country_code": {
+          "name": "country_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_of_truth": {
+          "name": "source_of_truth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_customer_tenant_display_name_idx": {
+          "name": "ob_customer_tenant_display_name_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "display_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_customer_tenant_row_unique": {
+          "name": "ob_customer_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_customer_tenant_no_unique": {
+          "name": "ob_customer_tenant_no_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "customer_no"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_customer_source_link": {
+      "name": "ob_customer_source_link",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_row_id": {
+          "name": "customer_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_method": {
+          "name": "link_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_status": {
+          "name": "link_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_by": {
+          "name": "linked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_at": {
+          "name": "linked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_customer_source_link_source_record_tenant_fk": {
+          "name": "ob_customer_source_link_source_record_tenant_fk",
+          "tableFrom": "ob_customer_source_link",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_customer_source_link_customer_tenant_fk": {
+          "name": "ob_customer_source_link_customer_tenant_fk",
+          "tableFrom": "ob_customer_source_link",
+          "tableTo": "ob_customer",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "customer_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_customer_source_link_tenant_row_unique": {
+          "name": "ob_customer_source_link_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_customer_source_link_tenant_customer_source_unique": {
+          "name": "ob_customer_source_link_tenant_customer_source_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "customer_row_id", "source_record_row_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz.ob_event": {
+      "name": "ob_event",
+      "schema": "openbeatz",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_no": {
+          "name": "event_no",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "nextval('openbeatz.ob_event_no_seq'::regclass)"
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_of_truth": {
+          "name": "source_of_truth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_event_tenant_starts_idx": {
+          "name": "ob_event_tenant_starts_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "starts_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_event_tenant_row_unique": {
+          "name": "ob_event_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_event_tenant_no_unique": {
+          "name": "ob_event_tenant_no_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "event_no"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_event_source_link": {
+      "name": "ob_event_source_link",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_method": {
+          "name": "link_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_status": {
+          "name": "link_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_by": {
+          "name": "linked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_at": {
+          "name": "linked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_event_source_link_source_record_tenant_fk": {
+          "name": "ob_event_source_link_source_record_tenant_fk",
+          "tableFrom": "ob_event_source_link",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_event_source_link_event_tenant_fk": {
+          "name": "ob_event_source_link_event_tenant_fk",
+          "tableFrom": "ob_event_source_link",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_event_source_link_tenant_row_unique": {
+          "name": "ob_event_source_link_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_event_source_link_tenant_event_source_unique": {
+          "name": "ob_event_source_link_tenant_event_source_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "event_row_id", "source_record_row_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_analytics.ob_finance_reconciliation": {
+      "name": "ob_finance_reconciliation",
+      "schema": "openbeatz_analytics",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconciled_amount": {
+          "name": "reconciled_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variance_amount": {
+          "name": "variance_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_status": {
+          "name": "approval_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_finance_reconciliation_event_tenant_fk": {
+          "name": "ob_finance_reconciliation_event_tenant_fk",
+          "tableFrom": "ob_finance_reconciliation",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_finance_reconciliation_tenant_row_unique": {
+          "name": "ob_finance_reconciliation_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_finance_reconciliation_tenant_event_system_period_revision_unique": {
+          "name": "ob_finance_reconciliation_tenant_event_system_period_revision_unique",
+          "nullsNotDistinct": true,
+          "columns": [
+            "tenant_key",
+            "event_row_id",
+            "source_system",
+            "currency_key",
+            "period_start",
+            "period_end",
+            "revision"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_sync.ob_import_run": {
+      "name": "ob_import_run",
+      "schema": "openbeatz_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_scope_hash": {
+          "name": "source_scope_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fence": {
+          "name": "fence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_import_run_tenant_system_started_idx": {
+          "name": "ob_import_run_tenant_system_started_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_system",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_import_run_tenant_row_unique": {
+          "name": "ob_import_run_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_import_run_tenant_system_scope_fence_unique": {
+          "name": "ob_import_run_tenant_system_scope_fence_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_system", "source_scope_hash", "fence"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz.ob_item": {
+      "name": "ob_item",
+      "schema": "openbeatz",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_no": {
+          "name": "item_no",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "nextval('openbeatz.ob_item_no_seq'::regclass)"
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_kind": {
+          "name": "item_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "base_unit": {
+          "name": "base_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_of_truth": {
+          "name": "source_of_truth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_item_tenant_display_name_idx": {
+          "name": "ob_item_tenant_display_name_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "display_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_item_tenant_row_unique": {
+          "name": "ob_item_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_item_tenant_no_unique": {
+          "name": "ob_item_tenant_no_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "item_no"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_item_source_link": {
+      "name": "ob_item_source_link",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_row_id": {
+          "name": "item_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_method": {
+          "name": "link_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "link_status": {
+          "name": "link_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_by": {
+          "name": "linked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_at": {
+          "name": "linked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_item_source_link_source_record_tenant_fk": {
+          "name": "ob_item_source_link_source_record_tenant_fk",
+          "tableFrom": "ob_item_source_link",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_item_source_link_item_tenant_fk": {
+          "name": "ob_item_source_link_item_tenant_fk",
+          "tableFrom": "ob_item_source_link",
+          "tableTo": "ob_item",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "item_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_item_source_link_tenant_row_unique": {
+          "name": "ob_item_source_link_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_item_source_link_tenant_item_source_unique": {
+          "name": "ob_item_source_link_tenant_item_source_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "item_row_id", "source_record_row_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_ledger.ob_posting_group": {
+      "name": "ob_posting_group",
+      "schema": "openbeatz_ledger",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_observation_row_id": {
+          "name": "source_observation_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operation_kind": {
+          "name": "operation_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_opening_balance": {
+          "name": "is_opening_balance",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "effective_at": {
+          "name": "effective_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_posting_group_tenant_effective_idx": {
+          "name": "ob_posting_group_tenant_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ob_posting_group_observation_tenant_fk": {
+          "name": "ob_posting_group_observation_tenant_fk",
+          "tableFrom": "ob_posting_group",
+          "tableTo": "ob_source_observation",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_observation_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_group_event_tenant_fk": {
+          "name": "ob_posting_group_event_tenant_fk",
+          "tableFrom": "ob_posting_group",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_posting_group_tenant_row_unique": {
+          "name": "ob_posting_group_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_posting_group_tenant_observation_operation_unique": {
+          "name": "ob_posting_group_tenant_observation_operation_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_observation_row_id", "operation_kind"]
+        },
+        "ob_posting_group_tenant_row_origin_unique": {
+          "name": "ob_posting_group_tenant_row_origin_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id", "source_observation_row_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_ledger.ob_posting_line": {
+      "name": "ob_posting_line",
+      "schema": "openbeatz_ledger",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entry_no": {
+          "name": "entry_no",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "nextval('openbeatz_ledger.ob_posting_line_entry_no_seq'::regclass)"
+        },
+        "posting_group_row_id": {
+          "name": "posting_group_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_observation_row_id": {
+          "name": "source_observation_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_row_id": {
+          "name": "customer_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "item_row_id": {
+          "name": "item_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_row_id": {
+          "name": "event_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "relation_resolution": {
+          "name": "relation_resolution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unresolved'"
+        },
+        "posting_kind": {
+          "name": "posting_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posting_leg": {
+          "name": "posting_leg",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "customer_delta": {
+          "name": "customer_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "item_quantity_delta": {
+          "name": "item_quantity_delta",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "ticket_delta": {
+          "name": "ticket_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "validation_delta": {
+          "name": "validation_delta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "credit_delta": {
+          "name": "credit_delta",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "source_amount": {
+          "name": "source_amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_key": {
+          "name": "currency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "normalized_amount_cents": {
+          "name": "normalized_amount_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "normalization_state": {
+          "name": "normalization_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_only'"
+        },
+        "financial_status": {
+          "name": "financial_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_observed'"
+        },
+        "reversal_of_row_id": {
+          "name": "reversal_of_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_at": {
+          "name": "effective_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_posting_line_tenant_effective_idx": {
+          "name": "ob_posting_line_tenant_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ob_posting_line_tenant_customer_effective_idx": {
+          "name": "ob_posting_line_tenant_customer_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "customer_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ob_posting_line_tenant_item_effective_idx": {
+          "name": "ob_posting_line_tenant_item_effective_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ob_posting_line_group_tenant_fk": {
+          "name": "ob_posting_line_group_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_posting_group",
+          "schemaTo": "openbeatz_ledger",
+          "columnsFrom": ["tenant_key", "posting_group_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_group_origin_tenant_fk": {
+          "name": "ob_posting_line_group_origin_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_posting_group",
+          "schemaTo": "openbeatz_ledger",
+          "columnsFrom": ["tenant_key", "posting_group_row_id", "source_observation_row_id"],
+          "columnsTo": ["tenant_key", "row_id", "source_observation_row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_observation_tenant_fk": {
+          "name": "ob_posting_line_observation_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_source_observation",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_observation_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_customer_tenant_fk": {
+          "name": "ob_posting_line_customer_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_customer",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "customer_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_item_tenant_fk": {
+          "name": "ob_posting_line_item_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_item",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "item_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_event_tenant_fk": {
+          "name": "ob_posting_line_event_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_event",
+          "schemaTo": "openbeatz",
+          "columnsFrom": ["tenant_key", "event_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_posting_line_reversal_tenant_fk": {
+          "name": "ob_posting_line_reversal_tenant_fk",
+          "tableFrom": "ob_posting_line",
+          "tableTo": "ob_posting_line",
+          "schemaTo": "openbeatz_ledger",
+          "columnsFrom": ["tenant_key", "reversal_of_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_posting_line_tenant_row_unique": {
+          "name": "ob_posting_line_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_posting_line_tenant_entry_unique": {
+          "name": "ob_posting_line_tenant_entry_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "entry_no"]
+        },
+        "ob_posting_line_tenant_observation_kind_leg_unique": {
+          "name": "ob_posting_line_tenant_observation_kind_leg_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_observation_row_id", "posting_kind", "posting_leg"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_sync.ob_source_capability": {
+      "name": "ob_source_capability",
+      "schema": "openbeatz_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_enabled": {
+          "name": "import_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "contract_state": {
+          "name": "contract_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unverified'"
+        },
+        "last_validated_at": {
+          "name": "last_validated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_source_capability_tenant_row_unique": {
+          "name": "ob_source_capability_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_source_capability_tenant_system_resource_unique": {
+          "name": "ob_source_capability_tenant_system_resource_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_system", "source_resource"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_sync.ob_source_cursor": {
+      "name": "ob_source_cursor",
+      "schema": "openbeatz_sync",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cursor_value": {
+          "name": "cursor_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_source_updated_at": {
+          "name": "last_source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_import_run_row_id": {
+          "name": "last_import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ob_source_cursor_import_run_tenant_fk": {
+          "name": "ob_source_cursor_import_run_tenant_fk",
+          "tableFrom": "ob_source_cursor",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "last_import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_source_cursor_tenant_row_unique": {
+          "name": "ob_source_cursor_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_source_cursor_tenant_system_resource_unique": {
+          "name": "ob_source_cursor_tenant_system_resource_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_system", "source_resource"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_source_observation": {
+      "name": "ob_source_observation",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_row_id": {
+          "name": "source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_run_row_id": {
+          "name": "import_run_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision_hash": {
+          "name": "source_revision_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "projection_hash": {
+          "name": "projection_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_source_observation_tenant_record_observed_idx": {
+          "name": "ob_source_observation_tenant_record_observed_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_record_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ob_source_observation_record_tenant_fk": {
+          "name": "ob_source_observation_record_tenant_fk",
+          "tableFrom": "ob_source_observation",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_source_observation_import_run_tenant_fk": {
+          "name": "ob_source_observation_import_run_tenant_fk",
+          "tableFrom": "ob_source_observation",
+          "tableTo": "ob_import_run",
+          "schemaTo": "openbeatz_sync",
+          "columnsFrom": ["tenant_key", "import_run_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_source_observation_tenant_row_unique": {
+          "name": "ob_source_observation_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_source_observation_tenant_record_revision_unique": {
+          "name": "ob_source_observation_tenant_record_revision_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_record_row_id", "source_revision_hash"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_source_record": {
+      "name": "ob_source_record",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_system": {
+          "name": "source_system",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_resource": {
+          "name": "source_resource",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_record_hmac": {
+          "name": "source_record_hmac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_observed_at": {
+          "name": "first_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_observed_at": {
+          "name": "last_observed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_source_record_tenant_system_resource_seen_idx": {
+          "name": "ob_source_record_tenant_system_resource_seen_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_system",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_resource",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_observed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_source_record_tenant_row_unique": {
+          "name": "ob_source_record_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_source_record_tenant_system_resource_hmac_unique": {
+          "name": "ob_source_record_tenant_system_resource_hmac_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "source_system", "source_resource", "source_record_hmac"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "openbeatz_link.ob_source_relation": {
+      "name": "ob_source_relation",
+      "schema": "openbeatz_link",
+      "columns": {
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_key": {
+          "name": "tenant_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_source_record_row_id": {
+          "name": "from_source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_source_record_row_id": {
+          "name": "to_source_record_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "relation_kind": {
+          "name": "relation_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "relation_method": {
+          "name": "relation_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'source_verified'"
+        },
+        "relation_status": {
+          "name": "relation_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "evidence_reference": {
+          "name": "evidence_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "related_at": {
+          "name": "related_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mapping_version": {
+          "name": "mapping_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ob_source_relation_tenant_from_kind_idx": {
+          "name": "ob_source_relation_tenant_from_kind_idx",
+          "columns": [
+            {
+              "expression": "tenant_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_source_record_row_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "relation_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ob_source_relation_from_tenant_fk": {
+          "name": "ob_source_relation_from_tenant_fk",
+          "tableFrom": "ob_source_relation",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "from_source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ob_source_relation_to_tenant_fk": {
+          "name": "ob_source_relation_to_tenant_fk",
+          "tableFrom": "ob_source_relation",
+          "tableTo": "ob_source_record",
+          "schemaTo": "openbeatz_link",
+          "columnsFrom": ["tenant_key", "to_source_record_row_id"],
+          "columnsTo": ["tenant_key", "row_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ob_source_relation_tenant_row_unique": {
+          "name": "ob_source_relation_tenant_row_unique",
+          "nullsNotDistinct": false,
+          "columns": ["tenant_key", "row_id"]
+        },
+        "ob_source_relation_tenant_from_to_kind_unique": {
+          "name": "ob_source_relation_tenant_from_to_kind_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_key",
+            "from_source_record_row_id",
+            "to_source_record_row_id",
+            "relation_kind"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "openbeatz_analytics": "openbeatz_analytics",
+    "openbeatz_ledger": "openbeatz_ledger",
+    "openbeatz_link": "openbeatz_link",
+    "openbeatz": "openbeatz",
+    "openbeatz_sync": "openbeatz_sync"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

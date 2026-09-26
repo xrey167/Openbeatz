@@ -1,0 +1,97 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790366400000,
+      "tag": "0001_ticketpay_analytics_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790366460000,
+      "tag": "0002_admin_auth_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790366520000,
+      "tag": "0003_finance_account_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790366580000,
+      "tag": "0004_finance_provider_observed_and_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790366640000,
+      "tag": "0005_live_ticketpay_locator_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790366700000,
+      "tag": "0006_ingest_projection_page_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790366760000,
+      "tag": "0007_reporting_health_and_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790366820000,
+      "tag": "0008_finance_period_observed",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790366880000,
+      "tag": "0009_publish_staged_source_locators",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1790366940000,
+      "tag": "0010_auth_epoch_login_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1790367000000,
+      "tag": "0011_session_auth_epoch_revocation",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1790367060000,
+      "tag": "0012_allowlisted_ticketpay_event_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1790367120000,
+      "tag": "0013_restore_all_visible_event_scope",
+      "breakpoints": true
+    }
+  ]
+}

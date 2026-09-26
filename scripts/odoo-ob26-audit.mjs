@@ -87,7 +87,21 @@ const requests = Object.freeze([
     domain: [["model", "=", "x_openbeatz_ai_request"]],
     fields: ["name", "field_description", "ttype", "relation", "required"],
     limit: 100
+  },
+  {
+    model: "product.category",
+    fields: ["id", "complete_name", "property_account_expense_categ_id"],
+    limit: 500
   }
+]);
+
+const COST_CATEGORY_ACCOUNT_REVIEW_NAMES = Object.freeze([
+  "OpenBeatz / Festival 2026 / Beschaffung / Personal",
+  "OpenBeatz / Festival 2026 / Beschaffung / Anschaffungen / Abschreibungen",
+  "OpenBeatz / Festival 2026 / Beschaffung / Unterjährig Kosten",
+  "OpenBeatz / Festival 2026 / Beschaffung / Weiterberechnungen Ausgaben",
+  "OpenBeatz / Festival 2026 / Beschaffung / Bühnen",
+  "OpenBeatz / Festival 2026 / Beschaffung / Infrastruktur"
 ]);
 
 const REQUIRED_AI_REQUEST_FIELDS = Object.freeze([
@@ -209,6 +223,20 @@ export const auditOb26Data = (data, environment = {}) => {
           : plan.default_applicability === "mandatory";
       })
     ).length;
+  const mandatoryExpensePlanRules = [projectPlan, areaPlan, positionPlan]
+    .filter(Boolean)
+    .filter((plan) => {
+      const matchingRules = data.applicabilities.filter(
+        (record) =>
+          asRelationId(record.analytic_plan_id) === plan.id &&
+          record.business_domain === "general" &&
+          (!record.company_id ||
+            asRelationId(record.company_id) === asRelationId(projectAccount?.company_id)) &&
+          !record.account_prefix &&
+          asRelationId(record.product_categ_id) === 2
+      );
+      return matchingRules.length === 1 && matchingRules[0].applicability === "mandatory";
+    }).length;
   const areas = data.accounts.filter(
     (record) =>
       /^OB26-AREA-\d{2}$/.test(record.code ?? "") &&
@@ -272,6 +300,7 @@ export const auditOb26Data = (data, environment = {}) => {
     mandatoryPurchaseAndBillPlanRules === 6,
     "purchase_and_bill_analytic_enforcement_missing"
   );
+  issue(issues, mandatoryExpensePlanRules === 3, "expense_analytic_enforcement_missing");
   issue(
     issues,
     Boolean(areaPlan && positionPlan && areaPlan.id !== positionPlan.id),
@@ -382,6 +411,30 @@ export const auditOb26Data = (data, environment = {}) => {
     }
   }
   issue(issues, invalidRules.length === 0, "product_rule_mapping_invalid");
+  const archivedVariantIds = new Set(
+    (data.archivedVariants ?? []).map((record) => record.id).filter(Number.isSafeInteger)
+  );
+  const archivedProductDistributionRules = data.distributionRules.filter((record) =>
+    archivedVariantIds.has(asRelationId(record.product_id))
+  ).length;
+  if (archivedProductDistributionRules > 0) pending.push("archived_product_distribution_rules");
+
+  const costCategoryByName = new Map(
+    (data.productCategories ?? []).map((record) => [record.complete_name, record])
+  );
+  const costCategoriesNeedingAccountReview = COST_CATEGORY_ACCOUNT_REVIEW_NAMES.flatMap((name) => {
+    const category = costCategoryByName.get(name);
+    const currentExpenseAccount = asRelationName(category?.property_account_expense_categ_id);
+    return category && currentExpenseAccount === "Wareneingang 19 % Vorsteuer"
+      ? [
+          {
+            name,
+            currentExpenseAccount
+          }
+        ]
+      : [];
+  });
+  if (costCategoriesNeedingAccountReview.length > 0) pending.push("cost_category_account_review");
 
   const budgetAmountsEntered = budgetLines.filter(
     (record) => typeof record.budget_amount === "number" && record.budget_amount !== 0
@@ -424,6 +477,7 @@ export const auditOb26Data = (data, environment = {}) => {
     counts: {
       analyticPlans: [projectPlan, areaPlan, positionPlan].filter(Boolean).length,
       mandatoryPurchaseAndBillPlanRules,
+      mandatoryExpensePlanRules,
       costAreas: areas.length,
       costPositions: positions.length,
       budgetLines: budgetLines.length,
@@ -434,9 +488,12 @@ export const auditOb26Data = (data, environment = {}) => {
       procurementProductTypes: productTypes,
       productsRequiringCatalogReview,
       productsWithValidBudgetDistribution: ob26Products.length - invalidRules.length,
-      productDistributionRules: rules.length
+      productDistributionRules: rules.length,
+      archivedProductDistributionRules,
+      costCategoriesNeedingAccountReview: costCategoriesNeedingAccountReview.length
     },
     procurementCatalogReview: catalogReviewCounts,
+    costCategoryAccountReview: costCategoriesNeedingAccountReview,
     marketing: {
       studioAiRequestModelPresent: marketingModels.has("x_openbeatz_ai_request"),
       studioAiRequestRequiredFieldCount: REQUIRED_AI_REQUEST_FIELDS.filter((fieldName) =>
@@ -460,13 +517,22 @@ export const parseOb26AuditConfig = (environment) => {
   }
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
     throw new TypeError("ODOO_URL must use HTTPS and contain no credentials, query, or fragment");
-  const apiKey = environment.ODOO_API_KEY_RPC?.trim();
-  if (!apiKey) throw new TypeError("ODOO_API_KEY_RPC is required");
+  const apiKey =
+    environment.ODOO_API_KEY_RPC?.trim() || environment.OpenBeatz_AI_Bot_API_KEY_RPC?.trim();
+  const mcpToken =
+    environment.ODOO_API_KEY_MCP?.trim() || environment.OpenBeatz_AI_Bot_API_KEY_MCP?.trim();
+  if (!apiKey && !mcpToken) throw new TypeError("ODOO_API_KEY_MCP or ODOO_API_KEY_RPC is required");
   const database = environment.ODOO_DATABASE?.trim() || undefined;
   const timeoutMs = Number(environment.ODOO_REQUEST_TIMEOUT_MS ?? "15000");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
     throw new TypeError("ODOO_REQUEST_TIMEOUT_MS must be an integer between 1 and 300000");
-  return { url, apiKey, ...(database ? { database } : {}), timeoutMs };
+  return {
+    url,
+    ...(apiKey ? { apiKey } : {}),
+    ...(mcpToken ? { mcpToken } : {}),
+    ...(database ? { database } : {}),
+    timeoutMs
+  };
 };
 
 export const createOdooJson2Reader = (
@@ -558,9 +624,179 @@ export const runOb26Audit = async (config, fetchImpl = fetch, environment = {}) 
   return auditOb26Data(data, environment);
 };
 
+const mcpText = (result, operation) => {
+  if (result?.isError === true) throw new Error(`Native Odoo MCP read failed for ${operation}`);
+  const text = result?.content?.find((item) => typeof item.text === "string")?.text;
+  if (typeof text !== "string")
+    throw new Error(`Native Odoo MCP returned no text for ${operation}`);
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === "string" ? parsed : parsed;
+  } catch {
+    return text;
+  }
+};
+
+const mcpRows = (result, model) => {
+  const value = mcpText(result, model);
+  if (Array.isArray(value)) return value;
+  if (value === "No records found") return [];
+  throw new Error(`Native Odoo MCP returned invalid rows for ${model}`);
+};
+
+const mcpFieldNames = (result, model) => {
+  const value = mcpText(result, `fields for ${model}`);
+  if (typeof value !== "string")
+    throw new Error(`Native Odoo MCP returned invalid field metadata for ${model}`);
+  const lines = value.split(/\r?\n/);
+  const headerIndex = lines.findIndex((line) => line.startsWith("field_name|"));
+  if (headerIndex < 0)
+    throw new Error(`Native Odoo MCP returned invalid field metadata for ${model}`);
+  return lines
+    .slice(headerIndex + 1)
+    .map((line) => line.split("|", 1)[0])
+    .filter((name) => /^[a-z][a-z0-9_]*$/.test(name));
+};
+
+const mcpModelNames = (result) => {
+  const value = mcpText(result, "available models");
+  if (typeof value !== "string")
+    throw new Error("Native Odoo MCP returned invalid available-model metadata");
+  const lines = value.split(/\r?\n/);
+  const headerIndex = lines.findIndex((line) => line.trim() === "id|model|description");
+  if (headerIndex < 0) throw new Error("Native Odoo MCP returned invalid available-model metadata");
+  return lines
+    .slice(headerIndex + 1)
+    .map((line) => line.split("|", 3))
+    .filter((parts) => /^\d+$/.test(parts[0] ?? "") && /^[a-z][a-z0-9_.]*$/.test(parts[1] ?? ""))
+    .map((parts) => parts[1]);
+};
+
+const pythonDomain = (value) => {
+  if (Array.isArray(value)) return `[${value.map(pythonDomain).join(", ")}]`;
+  if (value === null) return "None";
+  if (value === true) return "True";
+  if (value === false) return "False";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  throw new TypeError("Native Odoo MCP domain contains an unsupported value");
+};
+
+/** Read the OB26 audit dataset through native Odoo MCP, avoiding inaccessible ir.model.fields RPC. */
+export const runOb26AuditWithNativeMcp = async (
+  config,
+  environment = {},
+  clientFactory = undefined
+) => {
+  const createClient =
+    clientFactory ?? (await import("../packages/odoo-mcp/dist/index.js")).createOdooMcpClient;
+  const client = createClient({
+    url: config.url.href,
+    bearerToken: config.mcpToken,
+    ...(config.database ? { database: config.database } : {}),
+    requestTimeoutMs: config.timeoutMs
+  });
+  await client.initialize({ name: "openbeatz-ob26-audit", version: "0.1.0" });
+  const context = await client.callTool("ai_tool_mcp_retrieve_initial_context", {});
+  if (context?.isError === true) throw new Error("Native Odoo MCP initial context is unavailable");
+
+  const modelNames = mcpModelNames(await client.callTool("ai_tool_get_models", {}));
+  const budgetLineFieldNames = mcpFieldNames(
+    await client.callTool("ai_tool_get_fields", {
+      model_name: "budget.line",
+      include_description: false
+    }),
+    "budget.line"
+  );
+  const aiRequestFieldNames = modelNames.includes("x_openbeatz_ai_request")
+    ? mcpFieldNames(
+        await client.callTool("ai_tool_get_fields", {
+          model_name: "x_openbeatz_ai_request",
+          include_description: false
+        }),
+        "x_openbeatz_ai_request"
+      )
+    : [];
+  const dynamicBudgetFields = budgetLineAuditFieldsFromMetadata(
+    budgetLineFieldNames.map((name) => ({ name }))
+  );
+  const data = {};
+  const nativeRequests = [
+    ...requests.slice(0, 3),
+    { model: "budget.line", fields: dynamicBudgetFields, limit: 500 },
+    ...requests.slice(4, 8),
+    requests[10]
+  ];
+  for (const request of nativeRequests) {
+    const rows = mcpRows(
+      await client.callTool("ai_tool_search", {
+        model_name: request.model,
+        domain: pythonDomain(request.domain ?? []),
+        fields: request.fields,
+        limit: request.limit
+      }),
+      request.model
+    );
+    const key = {
+      "account.analytic.plan": "plans",
+      "account.analytic.account": "accounts",
+      "account.analytic.applicability": "applicabilities",
+      "budget.line": "budgetLines",
+      "product.template": "products",
+      "res.partner": "suppliers",
+      "product.product": "variants",
+      "account.analytic.distribution.model": "distributionRules",
+      "product.category": "productCategories"
+    }[request.model];
+    data[key] = rows;
+  }
+  const archivedVariantIds = [
+    ...new Set(
+      data.distributionRules
+        .map((rule) => asRelationId(rule.product_id))
+        .filter(Number.isSafeInteger)
+    )
+  ];
+  data.archivedVariants = archivedVariantIds.length
+    ? mcpRows(
+        await client.callTool("ai_tool_search", {
+          model_name: "product.product",
+          domain: pythonDomain([
+            ["id", "in", archivedVariantIds],
+            ["active", "=", false]
+          ]),
+          fields: ["id", "active"],
+          limit: archivedVariantIds.length
+        }),
+        "archived product variants"
+      )
+    : [];
+  const budgetsById = new Map();
+  for (const line of data.budgetLines) {
+    const relation = line.budget_analytic_id;
+    if (!Array.isArray(relation) || !Number.isSafeInteger(relation[0])) continue;
+    budgetsById.set(relation[0], {
+      id: relation[0],
+      name: relation[1],
+      state: line.budget_analytic_state
+    });
+  }
+  data.budgets = [...budgetsById.values()];
+  data.models = modelNames.map((model) => ({ model }));
+  data.aiRequestFields = aiRequestFieldNames.map((name) => ({ name }));
+  return auditOb26Data(data, environment);
+};
+
 const run = async () => {
+  try {
+    process.loadEnvFile(".env");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
   const config = parseOb26AuditConfig(process.env);
-  const report = await runOb26Audit(config, fetch, process.env);
+  const report = config.mcpToken
+    ? await runOb26AuditWithNativeMcp(config, process.env)
+    : await runOb26Audit(config, fetch, process.env);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   if (report.overall !== "complete") process.exitCode = 2;
 };

@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790363073353,
+      "tag": "0000_ticketpay_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790363126175,
+      "tag": "0001_ticketpay_store_operational_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790363498684,
+      "tag": "0002_ticketpay_store_finance_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790363585071,
+      "tag": "0003_ticketpay_store_reconciliation_event_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790363877370,
+      "tag": "0004_ticketpay_store_ledger_origin_and_privacy_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790364096869,
+      "tag": "0005_ticketpay_store_reader_view_permissions",
+      "breakpoints": true
+    }
+  ]
+}
