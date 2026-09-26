@@ -139,7 +139,7 @@ describe("account-wide TicketPAY analytics sync", () => {
     expect(new Set(detailEventIds)).toEqual(new Set(["event-1", "event-2"]));
   });
 
-  it("durably fails an already started cycle when event discovery throws", async () => {
+  it("records an event discovery failure in a short terminal cycle", async () => {
     const starts: AnalyticsCycleStart[] = [];
     const failures: Array<{ readonly errorCode: string; readonly status?: string | undefined }> =
       [];
