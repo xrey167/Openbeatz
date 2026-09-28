@@ -1,0 +1,207 @@
+source_id,tp_name,article,article_name,category,variant,issue_type,stage_channel
+1624188,Weekend Ticket (Preisstufe 1/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS01/10
+1631266,Weekend Ticket (Preisstufe 2/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS02/10
+1631267,Weekend Ticket (Preisstufe 3/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS03/10
+1631279,Weekend Ticket (Preisstufe 4/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS04/10
+1633815,Weekend Ticket (Preisstufe 5/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS05/10
+1633816,Weekend Ticket (Preisstufe 6/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS06/10
+1633817,Weekend Ticket (Preisstufe 7/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS07/10
+1633819,Weekend Ticket (Preisstufe 8/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS08/10
+1633820,Weekend Ticket (Preisstufe 9/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS09/10
+1633821,Weekend Ticket (Preisstufe 10/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,PS10/10
+1667410,Weekend Ticket (Tageskasse),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,VERKAUF,TK
+1624222,Weekend Ticket (Free),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,FREI,Einladung
+1624226,Weekend Ticket (Gewinnspiel),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,GEWINNSPIEL,Einladung
+1624220,Weekend Ticket (Handicapped),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,STD,BARRIEREFREI,Einladung
+1624192,VIP Weekend Ticket (Preisstufe 1/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS01/10
+1631268,VIP Weekend Ticket (Preisstufe 2/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS02/10
+1631269,VIP Weekend Ticket (Preisstufe 3/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS03/10
+1631276,VIP Weekend Ticket (Preisstufe 4/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS04/10
+1631278,VIP Weekend Ticket (Preisstufe 5/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS05/10
+1632950,VIP Weekend Ticket (Preisstufe 6/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS06/10
+1633822,VIP Weekend Ticket (Preisstufe 7/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS07/10
+1633823,VIP Weekend Ticket (Preisstufe 8/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS08/10
+1633824,VIP Weekend Ticket (Preisstufe 9/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS09/10
+1633825,VIP Weekend Ticket (Preisstufe 10/10),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,VERKAUF,PS10/10
+1624231,VIP Weekend Ticket (Free),AR-EIN-WE,Wochenendticket,ERL-EIN-WE,VIP,FREI,Einladung
+1629031,Two Days Ticket Fr+Sa (Preisstufe 1/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS01/08
+1632946,Two Days Ticket Fr+Sa (Preisstufe 2/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS02/08
+1633826,Two Days Ticket Fr+Sa (Preisstufe 3/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS03/08
+1633828,Two Days Ticket Fr+Sa (Preisstufe 4/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS04/08
+1633831,Two Days Ticket Fr+Sa (Preisstufe 5/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS05/08
+1633833,Two Days Ticket Fr+Sa (Preisstufe 6/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS06/08
+1633835,Two Days Ticket Fr+Sa (Preisstufe 7/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS07/08
+1633837,Two Days Ticket Fr+Sa (Preisstufe 8/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,PS08/08
+1667411,Two Days Ticket Fr+Sa (Tageskasse),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-FRSA,VERKAUF,TK
+1629957,Two Days Ticket Sa+So (Preisstufe 1/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS01/08
+1632947,Two Days Ticket Sa+So (Preisstufe 2/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS02/08
+1633827,Two Days Ticket Sa+So (Preisstufe 3/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS03/08
+1633829,Two Days Ticket Sa+So (Preisstufe 4/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS04/08
+1633832,Two Days Ticket Sa+So (Preisstufe 5/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS05/08
+1633834,Two Days Ticket Sa+So (Preisstufe 6/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS06/08
+1633836,Two Days Ticket Sa+So (Preisstufe 7/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS07/08
+1633838,Two Days Ticket Sa+So (Preisstufe 8/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,PS08/08
+1667412,Two Days Ticket Sa+So (Tageskasse),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,STD-SASO,VERKAUF,TK
+1624152,VIP 2 Days Ticket Fr+Sa (Preisstufe 1/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS01/08
+1632944,VIP 2 Days Ticket Fr+Sa (Preisstufe 2/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS02/08
+1633751,VIP 2 Days Ticket Fr+Sa (Preisstufe 3/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS03/08
+1633841,VIP 2 Days Ticket Fr+Sa (Preisstufe 4/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS04/08
+1633842,VIP 2 Days Ticket Fr+Sa (Preisstufe 5/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS05/08
+1633843,VIP 2 Days Ticket Fr+Sa (Preisstufe 6/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS06/08
+1633844,VIP 2 Days Ticket Fr+Sa (Preisstufe 7/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS07/08
+1633845,VIP 2 Days Ticket Fr+Sa (Preisstufe 8/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-FRSA,VERKAUF,PS08/08
+1624105,VIP 2 Days Ticket Sa+Su (Preisstufe 1/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS01/08
+1632945,VIP 2 Days Ticket Sa+Su (Preisstufe 2/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS02/08
+1633846,VIP 2 Days Ticket Sa+Su (Preisstufe 3/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS03/08
+1633847,VIP 2 Days Ticket Sa+Su (Preisstufe 4/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS04/08
+1633848,VIP 2 Days Ticket Sa+Su (Preisstufe 5/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS05/08
+1633849,VIP 2 Days Ticket Sa+Su (Preisstufe 6/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS06/08
+1633850,VIP 2 Days Ticket Sa+Su (Preisstufe 7/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS07/08 (0 Verkäufe)
+1633851,VIP 2 Days Ticket Sa+Su (Preisstufe 8/8),AR-EIN-2T,Zwei-Tage-Ticket,ERL-EIN-2T,VIP-SASO,VERKAUF,PS08/08
+1624149,Dayticket Friday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS01/08
+1632919,Dayticket Friday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS02/08
+1633853,Dayticket Friday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS03/08
+1633854,Dayticket Friday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS04/08
+1633855,Dayticket Friday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS05/08
+1633856,Dayticket Friday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS06/08
+1633857,Dayticket Friday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS07/08
+1633858,Dayticket Friday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,PS08/08
+1667413,Dayticket Friday (Tageskasse),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,VERKAUF,TK
+1624219,Dayticket Friday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-FR,FREI,Einladung
+1624100,Dayticket Saturday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS01/08
+1632921,Dayticket Saturday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS02/08
+1633860,Dayticket Saturday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS03/08
+1633861,Dayticket Saturday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS04/08
+1633862,Dayticket Saturday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS05/08
+1633863,Dayticket Saturday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS06/08
+1633864,Dayticket Saturday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS07/08
+1633865,Dayticket Saturday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,PS08/08
+1667414,Dayticket Saturday (Tageskasse),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,VERKAUF,TK
+1624224,Dayticket Saturday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SA,FREI,Einladung
+1624143,Dayticket Sunday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS01/08
+1632922,Dayticket Sunday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS02/08
+1633866,Dayticket Sunday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS03/08
+1633867,Dayticket Sunday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS04/08
+1633868,Dayticket Sunday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS05/08
+1633869,Dayticket Sunday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS06/08
+1633870,Dayticket Sunday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS07/08
+1633871,Dayticket Sunday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,PS08/08
+1667482,Dayticket Sunday (Tageskasse),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,VERKAUF,TK
+1624218,Dayticket Sunday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,STD-SO,FREI,Einladung
+1624141,VIP Dayticket Friday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS01/08
+1632923,VIP Dayticket Friday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS02/08
+1633872,VIP Dayticket Friday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS03/08
+1633873,VIP Dayticket Friday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS04/08
+1633874,VIP Dayticket Friday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS05/08
+1633875,VIP Dayticket Friday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS06/08
+1633876,VIP Dayticket Friday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS07/08
+1633877,VIP Dayticket Friday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,VERKAUF,PS08/08
+1624223,VIP Dayticket Friday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-FR,FREI,Einladung
+1624093,VIP Dayticket Saturday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS01/08
+1632940,VIP Dayticket Saturday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS02/08
+1632942,VIP Dayticket Saturday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS03/08
+1632943,VIP Dayticket Saturday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS04/08
+1632949,VIP Dayticket Saturday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS05/08
+1633878,VIP Dayticket Saturday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS06/08
+1633879,VIP Dayticket Saturday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS07/08
+1633880,VIP Dayticket Saturday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,VERKAUF,PS08/08
+1624232,VIP Dayticket Saturday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SA,FREI,Einladung
+1624137,VIP Dayticket Sunday (Preisstufe 1/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS01/08
+1632941,VIP Dayticket Sunday (Preisstufe 2/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS02/08
+1633881,VIP Dayticket Sunday (Preisstufe 3/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS03/08
+1633882,VIP Dayticket Sunday (Preisstufe 4/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS04/08
+1633883,VIP Dayticket Sunday (Preisstufe 5/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS05/08
+1633884,VIP Dayticket Sunday (Preisstufe 6/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS06/08
+1633886,VIP Dayticket Sunday (Preisstufe 7/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS07/08
+1633885,VIP Dayticket Sunday (Preisstufe 8/8),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,VERKAUF,PS08/08
+1624217,VIP Dayticket Sunday (Free),AR-EIN-1T,Tagesticket,ERL-EIN-1T,VIP-SO,FREI,Einladung
+1624221,Backstage Guest (Free),AR-EIN-GST,Backstage-Gastzugang,ERL-EIN-GST,STANDARD,GAESTELISTE,Einladung
+1624134,Car Camping (Preisstufe 1/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS01/10
+1631274,Car Camping (Preisstufe 2/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS02/10
+1631275,Car Camping (Preisstufe 3/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS03/10
+1631280,Car Camping (Preisstufe 4/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS04/10
+1631282,Car Camping (Preisstufe 5/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS05/10
+1631284,Car Camping (Preisstufe 6/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS06/10
+1631285,Car Camping (Preisstufe 7/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS07/10
+1631287,Car Camping (Preisstufe 8/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS08/10
+1631503,Car Camping (Preisstufe 9/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS09/10
+1648734,Car Camping (Preisstufe 10/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,VERKAUF,PS10/10
+1624227,Car Camping (Free),AR-CMP-STP,Campingpass,ERL-CMP-STP,CAR,FREI,Einladung
+1624125,Green Camping Pass (Preisstufe 1/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS01/10
+1631273,Green Camping Pass (Preisstufe 2/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS02/10
+1631281,Green Camping Pass (Preisstufe 3/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS03/10
+1643786,Green Camping Pass (Preisstufe 4/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS04/10
+1646415,Green Camping Pass (Preisstufe 5/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS05/10
+1649134,Green Camping Pass (Preisstufe 6/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS06/10
+1653123,Green Camping Pass (Preisstufe 7/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS07/10
+1657068,Green Camping Pass (Preisstufe 8/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS08/10
+1661036,Green Camping Pass (Preisstufe 9/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS09/10
+1666087,Green Camping Pass (Preisstufe 10/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,PS10/10 (Kassenpreis 91 statt 93)
+1667484,Green Camping Pass (Tageskasse),AR-CMP-STP,Campingpass,ERL-CMP-STP,GREEN,VERKAUF,TK
+1624128,Regular Camping Pass (Preisstufe 1/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS01/10
+1631272,Regular Camping Pass (Preisstufe 2/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS02/10
+1631283,Regular Camping Pass (Preisstufe 3/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS03/10
+1643785,Regular Camping Pass (Preisstufe 4/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS04/10
+1646414,Regular Camping Pass (Preisstufe 5/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS05/10
+1649133,Regular Camping Pass (Preisstufe 6/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS06/10
+1653122,Regular Camping Pass (Preisstufe 7/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS07/10
+1657067,Regular Camping Pass (Preisstufe 8/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS08/10
+1660809,Regular Camping Pass (Preisstufe 9/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS09/10 (Kassenpreis 84 statt 86)
+1666085,Regular Camping Pass (Preisstufe 10/10),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,PS10/10 (Kassenpreis 84 statt 88)
+1667483,Regular Camping Pass (Tageskasse),AR-CMP-STP,Campingpass,ERL-CMP-STP,REGULAR,VERKAUF,TK
+1624228,Camping Pass (Free),AR-CMP-STP,Campingpass,ERL-CMP-STP,OHNE-BEREICH (Prüfliste: Regular oder Green unbekannt),FREI,Einladung
+1646560,Lodge 2P,AR-CMP-GLA,Glamping-Unterkunft,ERL-CMP-GLA,LODGE-2P,VERKAUF,Vorverkauf
+1646416,Lotus Belle 2P,AR-CMP-GLA,Glamping-Unterkunft,ERL-CMP-GLA,LOTUS-2P,VERKAUF,Vorverkauf
+1646557,Lotus Belle 4P,AR-CMP-GLA,Glamping-Unterkunft,ERL-CMP-GLA,LOTUS-4P,VERKAUF,Vorverkauf
+1646558,Lotus Belle 6P,AR-CMP-GLA,Glamping-Unterkunft,ERL-CMP-GLA,LOTUS-6P,VERKAUF,"Vorverkauf (1 Ticket, Preis 0)"
+1646561,Easy Tent 2P,AR-CMP-ZLT,Mietzelt Easy Tent,ERL-CMP-MIE,2P-OHNE,VERKAUF,Vorverkauf
+1646562,Easy Tent 2P + 2 Luftmatratzen,AR-CMP-ZLT,Mietzelt Easy Tent,ERL-CMP-MIE,2P-MATRATZE,VERKAUF,Vorverkauf
+1646563,Easy Tent 4P,AR-CMP-ZLT,Mietzelt Easy Tent,ERL-CMP-MIE,4P-OHNE,VERKAUF,Vorverkauf
+1646564,Easy Tent 4P + 4 Luftmatratzen,AR-CMP-ZLT,Mietzelt Easy Tent,ERL-CMP-MIE,4P-MATRATZE,VERKAUF,Vorverkauf
+1646566,Add on: Easy Chair,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,CHAIR (Bezugsweg addon),VERKAUF,Vorverkauf
+1646571,Basic Camping Upgrade: Easy Chair,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,CHAIR (Bezugsweg pickup),VERKAUF,Vorverkauf
+1646565,Add on: Easy Pavillon,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,PAVILLON (addon),VERKAUF,Vorverkauf
+1646572,Basic Camping Upgrade: Easy Pavillon,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,PAVILLON (pickup),VERKAUF,Vorverkauf
+1650715,Add on: Easy Sleepingbag,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,SLEEPINGBAG (addon),VERKAUF,Vorverkauf
+1651151,Basic Camping Upgrade: Easy Sleepingbag,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,SLEEPINGBAG (pickup),VERKAUF,Vorverkauf
+1650716,Add on: Easy Table,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,TABLE (addon),VERKAUF,Vorverkauf
+1651152,Basic Camping Upgrade: Easy Table,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,TABLE (pickup),VERKAUF,Vorverkauf
+1646567,Add on: Zzz Luftmatratze,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,LUFTMATRATZE (addon),VERKAUF,Vorverkauf
+1646570,Basic Camping Upgrade: Zzz Luftmatratze,AR-CMP-AUS,Campingausrüstung Miete,ERL-CMP-MIE,LUFTMATRATZE (pickup),VERKAUF,Vorverkauf
+1646569,Basic Camping Upgrade: Pick Up Easy Tent Basic,AR-CMP-ABH,Abholservice Mietzelt,ERL-CMP-MIE,BASIC,VERKAUF,Vorverkauf
+1646568,Basic Camping Upgrade: Pick Up Easy Tent small,AR-CMP-ABH,Abholservice Mietzelt,ERL-CMP-MIE,SMALL,VERKAUF,Vorverkauf
+1657572,Private Dixi Car Camping,AR-CMP-SAN,Privattoilette Camping,ERL-CMP-SAN,CAR,VERKAUF,Vorverkauf
+1653124,Private Dixi Regular Camping,AR-CMP-SAN,Privattoilette Camping,ERL-CMP-SAN,REGULAR,VERKAUF,Vorverkauf
+1624033,Battery Box (Campground),AR-CMP-STR,Battery Box Campingplatz,ERL-CMP-STR,STANDARD,VERKAUF,Vorverkauf
+1624029,Locker Large + Powerbank (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-LPB-WE,VERKAUF,Vorverkauf
+1624028,Locker Large + Powerbank - Friday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-LPB-FR,VERKAUF,Vorverkauf
+1624056,Locker Large + Powerbank - Saturday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-LPB-SA,VERKAUF,Vorverkauf
+1624063,Locker Large + Powerbank - Sunday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-LPB-SO,VERKAUF,Vorverkauf
+1624057,Locker Small + Powerbank (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-SPB-WE,VERKAUF,Vorverkauf
+1624058,Locker Small + Powerbank - Friday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-SPB-FR,VERKAUF,Vorverkauf
+1624060,Locker Small + Powerbank - Saturday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-SPB-SA,VERKAUF,Vorverkauf
+1624030,Locker Small + Powerbank - Sunday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-SPB-SO,VERKAUF,Vorverkauf
+1624032,Locker Volt + 230V Adapter (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-V230-WE,VERKAUF,Vorverkauf
+1624066,Locker Volt + 230V Adapter - Friday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-V230-FR,VERKAUF,Vorverkauf
+1624031,Locker Volt + 230V Adapter - Saturday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-V230-SA,VERKAUF,Vorverkauf
+1624067,Locker Volt + 230V Adapter - Sunday (Infield),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,INF-V230-SO,VERKAUF,Vorverkauf
+1624061,Locker Large + 230V Adapter (Campground),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,CMP-L230-WE,VERKAUF,Vorverkauf
+1624027,Locker Small + 2x USB + 230V Adapter (Campground),AR-ZUS-SCH,Schließfach,ERL-ZUS-SCH,CMP-SUSB-WE,VERKAUF,Vorverkauf
+1624035,Hubschrauberrundflug,AR-ZUS-HUB,Hubschrauberrundflug,ERL-ZUS-ERL,STANDARD,VERKAUF,Vorverkauf
+1624049,Riesenradflatrate,AR-ZUS-RRF,Riesenradflatrate,ERL-ZUS-ERL,FLATRATE,VERKAUF,Vorverkauf
+1624230,Riesenradflatrate (Free),AR-ZUS-RRF,Riesenradflatrate,ERL-ZUS-ERL,FLATRATE,FREI,Einladung
+1624064,Tandemfallschirmsprung (Saturday & Sunday),AR-ZUS-TFS,Tandemfallschirmsprung,ERL-ZUS-ERL,STANDARD (Merkmal GUELTIGKEIT SASO),VERKAUF,Vorverkauf
+1624042,Ticket Upgrade,AR-UPG-TIC,Ticket-Upgrade Differenzbetrag,ERL-UPG-TIC,STANDARD,VERKAUF,"Vorverkauf, Preis dynamisch"
+1666179,VIP Stehtisch Freitagnachmittag,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,STEH-FR-NM,VERKAUF,Vorverkauf
+1666180,VIP Stehtisch Freitagabend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,STEH-FR-AB,VERKAUF,Vorverkauf
+1666181,VIP Stehtisch Samstagnachmittag,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,STEH-SA-NM,VERKAUF,Vorverkauf
+1666182,VIP Stehtisch Samstagabend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,STEH-SA-AB,VERKAUF,Vorverkauf
+1666183,VIP Stehtisch Sonntagnachmittag/-abend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,STEH-SO-NMAB,VERKAUF,Vorverkauf
+1624040,VIP Tisch Freitagnachmittag,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,TISCH-FR-NM,VERKAUF,Vorverkauf
+1624039,VIP Tisch Freitagabend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,TISCH-FR-AB,VERKAUF,Vorverkauf
+1624038,VIP Tisch Samstagnachmittag,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,TISCH-SA-NM,VERKAUF,Vorverkauf
+1624037,VIP Tisch Samstagabend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,TISCH-SA-AB,VERKAUF,Vorverkauf
+1624036,VIP Tisch Sonntagnachmittag/-abend,AR-UPG-VIP,VIP-Tischreservierung,ERL-UPG-VIP,TISCH-SO-NMAB,VERKAUF,Vorverkauf
+1624068,Beer Pre Order,AR-GAS-BPO,Bier-Vorbestellung,ERL-GAS-VOR,STANDARD,VERKAUF,Vorverkauf
+1652617,Breakfast Club – Das exklusive Sunday Upgrade beim Open Beatz,AR-GAS-BRK,Breakfast Club Sonntag,ERL-GAS-VOR,STANDARD (Merkmal GUELTIGKEIT SO),VERKAUF,"Vorverkauf (Kassenpreis 32,50 statt 39,90)"
+61930,"Weekend mit Regular Camping und Lotus Belle 2P (EventPackage, aus FREE TICKETS umgehängt)",AR-PAK-0001,Paket Wochenende mit Regular Camping und Lotus Belle 2P (nur OB26),ERL-PAK-KOM,STANDARD,VERKAUF,Vorverkauf
