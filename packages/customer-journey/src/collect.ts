@@ -1,0 +1,210 @@
+import { GetApiError, type GetClient, type GetTransaction } from "@openbeatz/get-client";
+import { ValidationError } from "@openbeatz/integration-core";
+import type { TicketpayApi } from "@openbeatz/ticketpay-client";
+
+import { tagSessionsToLoad } from "./match.js";
+import type { JourneySnapshot } from "./model.js";
+import { parseGetTagSession, type GetTagSessionParser } from "./tag-session.js";
+
+export interface JourneySources {
+  readonly ticketpay: Pick<TicketpayApi, "orders" | "tickets" | "products" | "transactions">;
+  readonly get: Pick<GetClient, "projects">;
+}
+
+export interface JourneyScope {
+  readonly ticketpayEventIds: readonly (string | number)[];
+  readonly getProjectId: string;
+}
+
+export interface CollectJourneyOptions {
+  /** Page size for both providers (1–500, default 100). */
+  readonly pageSize?: number;
+  /** Upper bound per resource; a larger export is refused instead of silently cut (default 200 000). */
+  readonly maxRecordsPerResource?: number;
+  /** Parallel chip-session requests (default 4). */
+  readonly concurrency?: number;
+  readonly signal?: AbortSignal;
+  readonly parseTagSession?: GetTagSessionParser;
+  readonly onProgress?: (message: string) => void;
+}
+
+const collect = async <T>(
+  items: AsyncIterable<T>,
+  label: string,
+  maxRecords: number
+): Promise<T[]> => {
+  const values: T[] = [];
+  for await (const item of items) {
+    values.push(item);
+    if (values.length > maxRecords) {
+      throw new ValidationError(
+        `${label} exceeds ${maxRecords} records; narrow the scope or raise maxRecordsPerResource`
+      );
+    }
+  }
+  return values;
+};
+
+const uniqueById = <T extends { readonly id?: string | number | undefined }>(
+  items: readonly T[]
+): T[] => {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (item.id === undefined) return true;
+    const key = String(item.id);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+const runLimited = async <T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> => {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next] as T;
+      next += 1;
+      await worker(item);
+    }
+  });
+  await Promise.all(lanes);
+};
+
+/**
+ * Reads everything one journey report needs, read-only:
+ * TicketPAY orders, tickets, products and payments of the selected events,
+ * GET tickets and tag assignments of the selected project, and the cashless
+ * transactions of exactly those chip sessions that belong to a matched ticket.
+ */
+export const collectJourneySnapshot = async (
+  sources: JourneySources,
+  scope: JourneyScope,
+  options: CollectJourneyOptions = {}
+): Promise<JourneySnapshot> => {
+  const pageSize = options.pageSize ?? 100;
+  const maxRecords = options.maxRecordsPerResource ?? 200_000;
+  const concurrency = options.concurrency ?? 4;
+  const parse = options.parseTagSession ?? parseGetTagSession;
+  const progress = options.onProgress ?? (() => undefined);
+  const requestOptions = options.signal === undefined ? {} : { signal: options.signal };
+  if (scope.ticketpayEventIds.length === 0)
+    throw new ValidationError("At least one TicketPAY event id is required");
+  if (scope.getProjectId.trim().length === 0)
+    throw new ValidationError("A GET project id is required");
+  if (!Number.isInteger(concurrency) || concurrency < 1)
+    throw new ValidationError("concurrency must be a positive integer");
+
+  const orders = [];
+  const tickets = [];
+  const products = [];
+  const transactions = [];
+  for (const eventId of scope.ticketpayEventIds) {
+    const filter = { eventId, perPage: pageSize };
+    progress(`TicketPAY Event ${eventId}: Aufträge`);
+    orders.push(
+      ...(await collect(
+        sources.ticketpay.orders.iterate(filter, requestOptions),
+        "TicketPAY orders",
+        maxRecords
+      ))
+    );
+    progress(`TicketPAY Event ${eventId}: Tickets`);
+    tickets.push(
+      ...(await collect(
+        sources.ticketpay.tickets.iterate(filter, requestOptions),
+        "TicketPAY tickets",
+        maxRecords
+      ))
+    );
+    progress(`TicketPAY Event ${eventId}: Produkte`);
+    products.push(
+      ...(await collect(
+        sources.ticketpay.products.iterate(filter, requestOptions),
+        "TicketPAY products",
+        maxRecords
+      ))
+    );
+    progress(`TicketPAY Event ${eventId}: Zahlungen`);
+    transactions.push(
+      ...(await collect(
+        sources.ticketpay.transactions.iterate(filter, requestOptions),
+        "TicketPAY transactions",
+        maxRecords
+      ))
+    );
+  }
+
+  const getRequest = { limit: pageSize, ...requestOptions };
+  progress(`GET Projekt ${scope.getProjectId}: Tickets`);
+  const getTickets = await collect(
+    sources.get.projects.tickets.iterate(scope.getProjectId, getRequest),
+    "GET tickets",
+    maxRecords
+  );
+  progress(`GET Projekt ${scope.getProjectId}: Tag-Zuordnungen`);
+  const tagAssignments = await collect(
+    sources.get.projects.tagAssignments.iterate(scope.getProjectId, getRequest),
+    "GET tag assignments",
+    maxRecords
+  );
+
+  const partial: JourneySnapshot = {
+    ticketpay: {
+      orders: uniqueById(orders),
+      tickets: uniqueById(tickets),
+      products: uniqueById(products),
+      transactions: uniqueById(transactions)
+    },
+    get: {
+      tickets: uniqueById(getTickets),
+      tagAssignments: uniqueById(tagAssignments),
+      transactionsBySession: new Map(),
+      unresolvedSessions: new Map()
+    }
+  };
+
+  const sessions = tagSessionsToLoad(partial);
+  const transactionsBySession = new Map<string, GetTransaction[]>();
+  const unresolvedSessions = new Map<string, string>();
+  progress(`GET: Transaktionen für ${sessions.length} Chip-Sessions`);
+  await runLimited(sessions, concurrency, async (session) => {
+    const reference = parse(session);
+    if (reference === undefined) {
+      unresolvedSessions.set(
+        session,
+        "Format der GET-Tag-Session nicht erkannt (Tag-Nr. und Zähler)"
+      );
+      return;
+    }
+    try {
+      transactionsBySession.set(
+        session,
+        await collect(
+          sources.get.projects.tags.iterateTransactions(
+            scope.getProjectId,
+            reference.tagNr,
+            reference.sessionCounter,
+            getRequest
+          ),
+          "GET chip-session transactions",
+          maxRecords
+        )
+      );
+    } catch (error) {
+      if (error instanceof GetApiError && error.status === 404) {
+        unresolvedSessions.set(session, "GET kennt diese Chip-Session nicht (HTTP 404)");
+        return;
+      }
+      throw error;
+    }
+  });
+
+  return {
+    ticketpay: partial.ticketpay,
+    get: { ...partial.get, transactionsBySession, unresolvedSessions }
+  };
+};

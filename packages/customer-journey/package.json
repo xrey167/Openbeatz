@@ -1,0 +1,40 @@
+{
+  "name": "@openbeatz/customer-journey",
+  "version": "0.1.0",
+  "description": "Matches TicketPAY sales with GET tickets, chip sessions and cashless transactions per customer.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-customer-journey": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "journey": "node dist/cli.cjs report",
+    "sources": "node dist/cli.cjs sources",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/get-client": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

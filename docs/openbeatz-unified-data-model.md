@@ -65,6 +65,13 @@ Datum oder Betrag. Fehlt ein Schlüssel, wird der Posten ohne Debitor, Artikel o
 Veranstaltung gebucht (`relation_resolution = unresolved`). Er bleibt so prüfbar,
 ohne dass eine falsche Verknüpfung entsteht.
 
+## Kette ausgeben
+
+`pnpm customer-journey report` (Paket `@openbeatz/customer-journey`) führt K1–K4
+mit den hinterlegten API-Keys aus. Es gibt je Kunde die TicketPAY-Aufträge,
+Tickets und Zahlungen, das zugeordnete GET-Ticket mit Match-Methode und Grund,
+die Chip-Sessions und deren GET-Transaktionen aus.
+
 ## ER-Diagramm
 
 ```mermaid

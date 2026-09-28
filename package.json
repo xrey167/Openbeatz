@@ -9,6 +9,7 @@
     "changeset": "changeset",
     "check:package-exports": "pnpm build && node scripts/check-package-exports.mjs",
     "clean": "pnpm -r --if-present run clean",
+    "customer-journey": "pnpm --filter @openbeatz/customer-journey build && node packages/customer-journey/dist/cli.cjs",
     "dev:odoo-demo-bridge": "pnpm --filter @openbeatz/odoo-mcp build && node scripts/odoo-demo-bridge.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -10,6 +10,9 @@ export default defineConfig({
       "@openbeatz/analytics-core": fileURLToPath(
         new URL("./packages/analytics-core/src/index.ts", import.meta.url)
       ),
+      "@openbeatz/get-client": fileURLToPath(
+        new URL("./packages/get-client/src/index.ts", import.meta.url)
+      ),
       "@openbeatz/ticketpay-client": fileURLToPath(
         new URL("./packages/ticketpay-client/src/index.ts", import.meta.url)
       ),
