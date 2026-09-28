@@ -2,6 +2,7 @@
 export {
   collectJourneySnapshot,
   type CollectJourneyOptions,
+  type GetTransactionSource,
   type JourneyScope,
   type JourneySources
 } from "./collect.js";

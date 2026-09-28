@@ -41,6 +41,21 @@ export interface JourneyTicketMatch {
   readonly reason: string;
 }
 
+/** One GET transaction position (product, count and credits). */
+export interface JourneyTransactionItem {
+  readonly name: string | null;
+  readonly type: string;
+  readonly productId: string | null;
+  readonly productVariantId: string | null;
+  readonly productKey: string | null;
+  readonly count: number | null;
+  readonly realCredits: number;
+  readonly giftCredits: number;
+  readonly currencyValue: number;
+  readonly taxRate: number | null;
+  readonly accountingCategory: string | null;
+}
+
 export interface JourneyTransaction {
   readonly id: string;
   readonly date: string;
@@ -50,6 +65,8 @@ export interface JourneyTransaction {
   readonly realCredits: number;
   readonly giftCredits: number;
   readonly currencyValue: number;
+  readonly paymentName: string | null;
+  readonly items: readonly JourneyTransactionItem[];
 }
 
 export interface JourneyCreditTotals {
@@ -138,6 +155,7 @@ export interface JourneyStatistics {
   readonly chipSessions: number;
   readonly chipSessionsUnresolved: number;
   readonly getTransactions: number;
+  readonly getTransactionItems: number;
   readonly payments: number;
 }
 

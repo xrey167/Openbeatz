@@ -47,6 +47,7 @@ export const openbeatzSourceResourceValues = [
   "get:accounting_categories",
   "get:tickets",
   "get:transactions",
+  "get:transaction_items",
   "get:tax_rates",
   "get:tag_assignments",
   "get:tag_blacklists",
@@ -127,6 +128,16 @@ export const openbeatzSourceRelationKindValues = [
 
 export const openbeatzSourceRelationMethodValues = ["source_verified", "manual_verified"] as const;
 export const openbeatzSourceRelationStatusValues = ["active", "superseded", "rejected"] as const;
+
+/**
+ * Keys that may bridge TicketPAY and GET. Both are HMACs of a value that the
+ * TicketPAY-to-GET ticket push writes to both systems: the admission barcode,
+ * or the TicketPAY id stored as GET `externalId` / `externalTicketId`.
+ */
+export const openbeatzSourceBridgeKeyTypeValues = [
+  "barcode_hmac",
+  "external_ticket_id_hmac"
+] as const;
 
 export const openbeatzFinancialStatusValues = [
   "source_observed",
@@ -353,6 +364,60 @@ export const sourceRelation = openbeatzLinkSchema.table(
       table.tenantKey,
       table.fromSourceRecordRowId,
       table.relationKind
+    )
+  ]
+);
+
+/**
+ * The only link between TicketPAY and GET: a TicketPAY ticket to the GET ticket
+ * (or GET tag assignment) created for it. Both sides must carry the same
+ * bridge-key HMAC; a database trigger restricts the allowed resource pairs.
+ * Postings on a bridged GET record may use a canonical master that is linked
+ * to the TicketPAY side, and vice versa.
+ */
+export const sourceBridge = openbeatzLinkSchema.table(
+  "ob_source_bridge",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    fromSourceRecordRowId: uuid("from_source_record_row_id").notNull(),
+    toSourceRecordRowId: uuid("to_source_record_row_id").notNull(),
+    bridgeKeyType: text("bridge_key_type", { enum: openbeatzSourceBridgeKeyTypeValues }).notNull(),
+    bridgeKeyHmac: text("bridge_key_hmac").notNull(),
+    relationMethod: text("relation_method", { enum: openbeatzSourceRelationMethodValues })
+      .notNull()
+      .default("source_verified"),
+    relationStatus: text("relation_status", { enum: openbeatzSourceRelationStatusValues })
+      .notNull()
+      .default("active"),
+    evidenceReference: text("evidence_reference"),
+    verifiedAt: timestamptz("verified_at").notNull(),
+    supersededAt: timestamptz("superseded_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_source_bridge_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_source_bridge_tenant_from_to_type_unique").on(
+      table.tenantKey,
+      table.fromSourceRecordRowId,
+      table.toSourceRecordRowId,
+      table.bridgeKeyType
+    ),
+    foreignKey({
+      name: "ob_source_bridge_from_tenant_fk",
+      columns: [table.tenantKey, table.fromSourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_source_bridge_to_tenant_fk",
+      columns: [table.tenantKey, table.toSourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    index("ob_source_bridge_tenant_to_idx").on(table.tenantKey, table.toSourceRecordRowId),
+    index("ob_source_bridge_tenant_key_idx").on(
+      table.tenantKey,
+      table.bridgeKeyType,
+      table.bridgeKeyHmac
     )
   ]
 );

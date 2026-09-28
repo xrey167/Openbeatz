@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ValidationError, type HttpRequest, type HttpTransport } from "@openbeatz/integration-core";
 import { GetClient } from "./api/index.js";
+import { isGetTransactionItem } from "./models/index.js";
 import { GetApiError, GetFetchTransport } from "./transport/index.js";
 
 const projectId = "123e4567-e89b-12d3-a456-426614174000";
@@ -173,5 +174,73 @@ describe("GET transport configuration", () => {
     expect(
       () => new GetFetchTransport({ bearerToken: "token", fetch, timeoutMs: Number.NaN })
     ).toThrow(GetApiError);
+  });
+});
+
+describe("GET transaction contract", () => {
+  it("validates the documented positions, chip session, payment and ticket scans", async () => {
+    const transactionId = "123e4567-e89b-12d3-a456-426614174010";
+    const productId = "123e4567-e89b-12d3-a456-426614174011";
+    const { transport } = recordingTransport(() => ({
+      data: [
+        {
+          id: transactionId,
+          siteName: "Bar Nord",
+          totalCreditsGross: "-11.00",
+          realCreditsGross: "-11.00",
+          giftCreditsGross: "0",
+          currencyValueGross: "-11.00",
+          status: "Ok",
+          type: "Pos",
+          updateDate,
+          serverReceiveDate: updateDate,
+          tagSession: "04A1B2C3-3",
+          payment: { name: "Cashless", provider: null },
+          ticketValidations: [{ id: ticketId, ticketId, ticketValid: true }],
+          finances: [
+            {
+              id: projectId,
+              productId,
+              name: "Bier 0,4 l",
+              count: 2,
+              itemTotalCreditsGross: "-11.00",
+              itemRealCreditsGross: "-11.00",
+              taxRateRate: "19",
+              type: "SellProduct",
+              accountingCategoryName: "Getränke"
+            }
+          ]
+        },
+        {
+          id: ticketId,
+          totalCreditsGross: 0,
+          realCreditsGross: 0,
+          giftCreditsGross: 0,
+          currencyValueGross: 0,
+          status: "Ok",
+          type: "Info",
+          updateDate,
+          serverReceiveDate: updateDate
+        }
+      ],
+      nextAvailable: false
+    }));
+    const client = new GetClient(transport);
+
+    const [sale, legacy] = (await client.projects.transactions.list(projectId, { limit: 10 }))
+      .items;
+
+    expect(sale?.tagSession).toBe("04A1B2C3-3");
+    expect(sale?.finances[0]).toMatchObject({
+      productId,
+      name: "Bier 0,4 l",
+      count: 2,
+      type: "SellProduct"
+    });
+    expect(sale?.ticketValidations[0]?.ticketId).toBe(ticketId);
+    expect(sale?.payment?.name).toBe("Cashless");
+    expect(legacy?.finances).toEqual([]);
+    expect(isGetTransactionItem({ id: projectId, type: "SellProduct", count: 2 })).toBe(true);
+    expect(isGetTransactionItem({ id: projectId, type: "SellProduct", count: "2" })).toBe(false);
   });
 });

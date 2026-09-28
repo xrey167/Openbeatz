@@ -48,6 +48,7 @@ export const getResourceValues = [
   "accounting_categories",
   "tickets",
   "transactions",
+  "transaction_items",
   "tax_rates",
   "tag_assignments",
   "tag_blacklists",
@@ -661,7 +662,10 @@ export const getTicket = getSchema.table(
   ]
 );
 
-/** GET does not currently expose source-level transaction item lines. */
+/**
+ * A GET transaction. Its positions (`finances` in the GET OpenAPI contract)
+ * live in `get_transaction_item`; the chip session is stored only as an HMAC.
+ */
 export const transaction = getSchema.table(
   "get_transaction",
   {
@@ -682,7 +686,9 @@ export const transaction = getSchema.table(
     transactionAt: timestamptz("transaction_at"),
     serverReceivedAt: timestamptz("server_received_at").notNull(),
     receiptNumberHmac: text("receipt_number_hmac"),
-    transactionType: text("transaction_type").notNull()
+    transactionType: text("transaction_type").notNull(),
+    /** HMAC of the chip session (`tagSession`); joins a transaction to its tag assignment. */
+    tagSessionHmac: text("tag_session_hmac")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_transaction"),
@@ -705,7 +711,71 @@ export const transaction = getSchema.table(
       table.tenantKey,
       table.projectRowId,
       table.serverReceivedAt.desc()
-    )
+    ),
+    index("get_transaction_tenant_tag_session_idx").on(table.tenantKey, table.tagSessionHmac)
+  ]
+);
+
+/**
+ * One transaction position (`FinanceModel`): which product or variant was
+ * sold, topped up, refunded or paid out, how many, and for how many credits.
+ * Product, variant and accounting category are joined only by their GET ids.
+ */
+export const getTransactionItem = getSchema.table(
+  "get_transaction_item",
+  {
+    ...mirrorIdentityColumns(),
+    transactionSourceId: text("transaction_source_id").notNull(),
+    transactionRowId: uuid("transaction_row_id").notNull(),
+    itemOrdinal: integer("item_ordinal").notNull(),
+    itemType: text("item_type").notNull(),
+    productSourceId: text("product_source_id"),
+    productRowId: uuid("product_row_id"),
+    productVariantSourceId: text("product_variant_source_id"),
+    productVariantRowId: uuid("product_variant_row_id"),
+    productKey: text("product_key"),
+    productVariantKey: text("product_variant_key"),
+    productEan: text("product_ean"),
+    name: text("name"),
+    itemCount: numeric("item_count"),
+    itemTotalCreditsGross: numeric("item_total_credits_gross"),
+    itemRealCreditsGross: numeric("item_real_credits_gross"),
+    itemGiftCreditsGross: numeric("item_gift_credits_gross"),
+    itemCurrencyValueGross: numeric("item_currency_value_gross"),
+    taxRate: numeric("tax_rate"),
+    taxRateName: text("tax_rate_name"),
+    accountingCategorySourceId: text("accounting_category_source_id"),
+    accountingCategoryRowId: uuid("accounting_category_row_id"),
+    accountingCategoryName: text("accounting_category_name")
+  },
+  (table) => [
+    ...mirrorIdentityConstraints(table, "get_transaction_item"),
+    foreignKey({
+      name: "get_transaction_item_parent_tenant_fk",
+      columns: [table.tenantKey, table.transactionRowId],
+      foreignColumns: [transaction.tenantKey, transaction.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_product_tenant_fk",
+      columns: [table.tenantKey, table.productRowId],
+      foreignColumns: [getProduct.tenantKey, getProduct.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_variant_tenant_fk",
+      columns: [table.tenantKey, table.productVariantRowId],
+      foreignColumns: [getProductVariant.tenantKey, getProductVariant.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_accounting_category_tenant_fk",
+      columns: [table.tenantKey, table.accountingCategoryRowId],
+      foreignColumns: [getAccountingCategory.tenantKey, getAccountingCategory.rowId]
+    }),
+    unique("get_transaction_item_tenant_parent_ordinal_unique").on(
+      table.tenantKey,
+      table.transactionRowId,
+      table.itemOrdinal
+    ),
+    index("get_transaction_item_tenant_product_idx").on(table.tenantKey, table.productRowId)
   ]
 );
 
@@ -1591,6 +1661,7 @@ export const getStoreSchema = {
   getAccountingCategory,
   getTicket,
   transaction,
+  getTransactionItem,
   getTaxRate,
   getTagAssignment,
   getTagBlacklist,

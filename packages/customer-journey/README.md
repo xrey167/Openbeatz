@@ -30,6 +30,7 @@ pnpm customer-journey report                           # Text, maskiert
 pnpm customer-journey report --json journey.json       # zusätzlich alle Datensätze als JSON
 pnpm customer-journey report --customer <sso-id|e-mail> # nur ein Kunde
 pnpm customer-journey report --unmasked                # Barcodes, E-Mails, Chip-IDs im Klartext
+pnpm customer-journey report --get-transactions project # alle GET-Transaktionen über tagSession zuordnen
 ```
 
 Im Code:
@@ -49,7 +50,8 @@ console.log(formatJourneyReport(report));
 | —       | Auftrag → Tickets, Zahlungen     | `shop_order_id` bzw. `order_id` innerhalb von TicketPAY                                                          |
 | K2      | TicketPAY-Ticket → GET-Ticket    | identischer Barcode; sonst GET `externalId` = TicketPAY-Ticket- oder Auftrags-ID, nur bei `sourceName` TicketPAY |
 | K3      | GET-Ticket → Chip-Session        | GET-Tag-Zuordnung mit `ticketId` bzw. `externalTicketId`                                                         |
-| K4      | Chip-Session → GET-Transaktionen | `tags/{tagNr}/sessions/{zähler}/transactions`                                                                    |
+| K4      | Chip-Session → GET-Transaktionen | `tags/{tagNr}/sessions/{zähler}/transactions` oder `tagSession` der Projekt-Transaktionen                        |
+| K5      | Transaktion → Positionen         | `finances` jeder Transaktion: Produkt, Menge, Credits, MwSt, Buchungskategorie                                   |
 
 Passt mehr als ein GET-Ticket oder beanspruchen zwei TicketPAY-Tickets dasselbe
 GET-Ticket, lautet das Ergebnis `ambiguous`. Es wird dann nichts zugeordnet.
@@ -60,10 +62,14 @@ GET-Tickets aus TicketPAY ohne TicketPAY-Gegenstück.
 
 ## Grenzen
 
-- GET liefert an der Tag-Zuordnung nur eine kombinierte `tagSession`. Der
-  Parser erwartet `<Tag-Nr.><Trenner><Zähler>`, z. B. `04A1B2C3-3`. Bei einem
-  anderen Format wird die Chip-Session als „offen“ mit Grund ausgewiesen.
-  Über die Option `parseTagSession` lässt sich ein eigener Parser übergeben.
+- Im Standardmodus `chip-session` wird je Chip der Endpunkt
+  `tags/{tagNr}/sessions/{zähler}/transactions` abgefragt. Dafür wird die
+  `tagSession` der Tag-Zuordnung als `<Tag-Nr.><Trenner><Zähler>` gelesen, z. B.
+  `04A1B2C3-3`. Passt das Format nicht, bleibt die Chip-Session „offen“ mit Grund.
+- `--get-transactions project` (oder `OPENBEATZ_JOURNEY_GET_TRANSACTIONS=project`)
+  lädt stattdessen alle Transaktionen des Projekts einmal und ordnet sie über ihr
+  Feld `tagSession` zu. Das braucht keinen Parser und ist für ganze Events
+  meist schneller.
 - Pro Ressource werden höchstens 200 000 Datensätze gelesen
   (`maxRecordsPerResource`). Ein größerer Export bricht mit einer Meldung ab
   und wird nicht still abgeschnitten.

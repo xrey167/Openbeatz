@@ -25,8 +25,19 @@ export interface CollectJourneyOptions {
   readonly concurrency?: number;
   readonly signal?: AbortSignal;
   readonly parseTagSession?: GetTagSessionParser;
+  /**
+   * How GET cashless transactions are loaded:
+   * - `chip-session` (default): one request per matched chip session; fast for a few customers.
+   * - `project`: streams every project transaction once and keeps those whose `tagSession`
+   *   belongs to a matched ticket. Needs no tag-session parsing and suits full-event reports.
+   */
+  readonly getTransactionSource?: GetTransactionSource;
+  /** Upper bound of streamed project transactions in `project` mode (default 5 000 000). */
+  readonly maxProjectTransactions?: number;
   readonly onProgress?: (message: string) => void;
 }
+
+export type GetTransactionSource = "chip-session" | "project";
 
 const collect = async <T>(
   items: AsyncIterable<T>,
@@ -170,13 +181,47 @@ export const collectJourneySnapshot = async (
   const sessions = tagSessionsToLoad(partial);
   const transactionsBySession = new Map<string, GetTransaction[]>();
   const unresolvedSessions = new Map<string, string>();
+
+  if ((options.getTransactionSource ?? "chip-session") === "project") {
+    const wanted = new Set(sessions);
+    const maxProjectTransactions = options.maxProjectTransactions ?? 5_000_000;
+    progress(
+      `GET Projekt ${scope.getProjectId}: alle Transaktionen für ${sessions.length} Chip-Sessions`
+    );
+    let streamed = 0;
+    for await (const transaction of sources.get.projects.transactions.iterate(
+      scope.getProjectId,
+      getRequest
+    )) {
+      streamed += 1;
+      if (streamed > maxProjectTransactions) {
+        throw new ValidationError(
+          `GET project transactions exceed ${maxProjectTransactions}; raise maxProjectTransactions or use chip-session mode`
+        );
+      }
+      const session = transaction.tagSession?.trim();
+      if (session === undefined || !wanted.has(session)) continue;
+      const list = transactionsBySession.get(session);
+      if (list === undefined) transactionsBySession.set(session, [transaction]);
+      else list.push(transaction);
+    }
+    // A matched chip without any project transaction simply has none.
+    for (const session of sessions) {
+      if (!transactionsBySession.has(session)) transactionsBySession.set(session, []);
+    }
+    return {
+      ticketpay: partial.ticketpay,
+      get: { ...partial.get, transactionsBySession, unresolvedSessions }
+    };
+  }
+
   progress(`GET: Transaktionen für ${sessions.length} Chip-Sessions`);
   await runLimited(sessions, concurrency, async (session) => {
     const reference = parse(session);
     if (reference === undefined) {
       unresolvedSessions.set(
         session,
-        "Format der GET-Tag-Session nicht erkannt (Tag-Nr. und Zähler)"
+        "Format der GET-Tag-Session nicht erkannt; mit --get-transactions project laden"
       );
       return;
     }

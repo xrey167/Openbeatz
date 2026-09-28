@@ -7,6 +7,7 @@ export interface CustomerJourneyConfig {
   readonly getBearerToken: string;
   readonly getProjectId: string;
   readonly pageSize: number;
+  readonly getTransactionSource: "chip-session" | "project";
 }
 
 export type CustomerJourneyEnvironment = Readonly<Record<string, string | undefined>>;
@@ -19,7 +20,8 @@ export const CUSTOMER_JOURNEY_ENVIRONMENT = {
   ticketpayEventIds: "TICKETPAY_EVENT_IDS_JSON",
   getBearerToken: "OPENBEATZ_GET_BEARER_TOKEN",
   getProjectId: "OPENBEATZ_GET_PROJECT_ID",
-  pageSize: "OPENBEATZ_JOURNEY_PAGE_SIZE"
+  pageSize: "OPENBEATZ_JOURNEY_PAGE_SIZE",
+  getTransactionSource: "OPENBEATZ_JOURNEY_GET_TRANSACTIONS"
 } as const;
 
 const value = (environment: CustomerJourneyEnvironment, name: string): string | undefined => {
@@ -59,6 +61,7 @@ export const parseCustomerJourneyConfig = (
   const getProjectId = value(environment, names.getProjectId);
   const eventIds = parseEventIds(value(environment, names.ticketpayEventIds));
   const pageSize = Number(value(environment, names.pageSize) ?? "100");
+  const getTransactionSource = value(environment, names.getTransactionSource) ?? "chip-session";
 
   const missing: string[] = [];
   if (ticketpayApiKey === undefined) missing.push(names.ticketpayApiKey);
@@ -73,11 +76,15 @@ export const parseCustomerJourneyConfig = (
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 500) {
     throw new ValidationError(`${names.pageSize} must be an integer between 1 and 500`);
   }
+  if (getTransactionSource !== "chip-session" && getTransactionSource !== "project") {
+    throw new ValidationError(`${names.getTransactionSource} must be chip-session or project`);
+  }
   return {
     ticketpayApiKey: ticketpayApiKey as string,
     ticketpayEventIds: eventIds,
     getBearerToken: getBearerToken as string,
     getProjectId: getProjectId ?? "",
-    pageSize
+    pageSize,
+    getTransactionSource
   };
 };

@@ -55,6 +55,10 @@ export const runCustomerJourney = async (
       ...(options.parseTagSession === undefined
         ? {}
         : { parseTagSession: options.parseTagSession }),
+      getTransactionSource: options.getTransactionSource ?? config.getTransactionSource,
+      ...(options.maxProjectTransactions === undefined
+        ? {}
+        : { maxProjectTransactions: options.maxProjectTransactions }),
       ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress })
     }
   );

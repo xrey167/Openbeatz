@@ -57,6 +57,17 @@ describe("independent GET Store migrations", () => {
     expect(idempotency).toContain("get_project_daily_metric_tenant_date_project_currency_unique");
   });
 
+  it("mirrors documented transaction positions with tenant isolation", async () => {
+    const items = await readFile(migrationPath("0005_transaction_items.sql"), "utf8");
+
+    expect(items).toContain('CREATE TABLE "get"."get_transaction_item"');
+    expect(items).toContain('ADD COLUMN "tag_session_hmac" text');
+    expect(items).toContain("get_transaction_tag_session_hmac_valid");
+    expect(items).toMatch(/get_source_record_resource_valid[\s\S]*'transaction_items'/);
+    expect(items).toContain("ALTER TABLE get.get_transaction_item FORCE ROW LEVEL SECURITY");
+    expect(items).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
   it("ships independent reader and writer roles without a direct base-table reader grant", async () => {
     const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
     const readerViews = await readFile(

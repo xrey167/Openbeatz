@@ -132,6 +132,22 @@ const getData: Record<string, unknown[]> = {
     {
       id: T2,
       siteName: "Bar Nord",
+      tagSession: "04A1B2-3",
+      payment: { name: "Cashless" },
+      finances: [
+        {
+          id: "55555555-5555-4555-8555-555555555501",
+          productId: "66666666-6666-4666-8666-666666666601",
+          name: "Bier 0,4 l",
+          count: 2,
+          itemRealCreditsGross: "-11.00",
+          itemGiftCreditsGross: "0",
+          itemCurrencyValueGross: "-11.00",
+          taxRateRate: "19",
+          type: "SellProduct",
+          accountingCategoryName: "Getränke"
+        }
+      ],
       totalCreditsGross: "-11.00",
       realCreditsGross: "-11.00",
       giftCreditsGross: "0",
@@ -256,7 +272,7 @@ describe("runCustomerJourney", () => {
     expect(camping?.match).toMatchObject({ status: "matched", method: "external_id" });
     expect(camping?.chipSessions[0]).toMatchObject({
       transactionsStatus: "unresolved",
-      reason: "Format der GET-Tag-Session nicht erkannt (Tag-Nr. und Zähler)"
+      reason: "Format der GET-Tag-Session nicht erkannt; mit --get-transactions project laden"
     });
 
     expect(guest?.customerKey).toBe("email:g***@example.test");
@@ -279,9 +295,70 @@ describe("runCustomerJourney", () => {
     expect(text).toContain("[MATCH externe ID]");
     expect(text).toContain("[KEIN MATCH]");
     expect(text).toContain("TopUp");
+    expect(text).toContain("2 × Bier 0,4 l · SellProduct · real -11,00 · MwSt 19 % · Getränke");
+    expect(text).toContain("GET-Transaktionen 2 mit 1 Positionen");
     expect(text).not.toContain("TP-0001");
     expect(text).not.toContain("sso-customer-42");
     expect(text).not.toContain("fan@example.test");
+  });
+
+  it("loads project transactions once and assigns them by tag session", async () => {
+    const sessionTransactions =
+      getData[`/projects/${projectId}/tags/04A1B2/sessions/3/transactions`] ?? [];
+    const projectTransactions = [
+      ...sessionTransactions.map((t) => ({ ...(t as object), tagSession: "04A1B2-3" })),
+      {
+        id: "44444444-4444-4444-8444-444444444403",
+        tagSession: "unlesbar",
+        totalCreditsGross: 20,
+        realCreditsGross: 20,
+        giftCreditsGross: 0,
+        currencyValueGross: 20,
+        status: "Ok",
+        type: "Credit",
+        updateDate,
+        serverReceiveDate: updateDate
+      },
+      {
+        id: "44444444-4444-4444-8444-444444444404",
+        tagSession: "fremder-chip-9",
+        totalCreditsGross: 5,
+        realCreditsGross: 5,
+        giftCreditsGross: 0,
+        currencyValueGross: 5,
+        status: "Ok",
+        type: "Pos",
+        updateDate,
+        serverReceiveDate: updateDate
+      }
+    ];
+    const paths: string[] = [];
+    const report = await runCustomerJourney({
+      environment: { ...environment, OPENBEATZ_JOURNEY_GET_TRANSACTIONS: "project" },
+      ticketpayFetch,
+      getFetch: (url, init) => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        if (path === `/projects/${projectId}/transactions`) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({ data: projectTransactions, nextAvailable: false })
+          });
+        }
+        return getFetch(url, init);
+      }
+    });
+
+    const [weekend, camping] = report.customers[0]?.orders[0]?.tickets ?? [];
+    expect(weekend?.chipSessions[0]?.transactions).toHaveLength(2);
+    expect(camping?.chipSessions[0]).toMatchObject({
+      transactionsStatus: "loaded",
+      totals: { realCredits: 20 }
+    });
+    expect(report.statistics.chipSessionsUnresolved).toBe(0);
+    expect(report.statistics.getTransactions).toBe(3);
+    expect(paths.some((path) => path.includes("/tags/"))).toBe(false);
   });
 
   it("restricts the report to one customer and can show unmasked values", async () => {
@@ -416,9 +493,13 @@ describe("configuration and tag sessions", () => {
     expect(() =>
       parseCustomerJourneyConfig({ ...environment, OPENBEATZ_JOURNEY_PAGE_SIZE: "900" })
     ).toThrow("OPENBEATZ_JOURNEY_PAGE_SIZE");
+    expect(() =>
+      parseCustomerJourneyConfig({ ...environment, OPENBEATZ_JOURNEY_GET_TRANSACTIONS: "all" })
+    ).toThrow("OPENBEATZ_JOURNEY_GET_TRANSACTIONS");
     expect(parseCustomerJourneyConfig(environment)).toMatchObject({
       ticketpayEventIds: [7],
-      pageSize: 100
+      pageSize: 100,
+      getTransactionSource: "chip-session"
     });
   });
 

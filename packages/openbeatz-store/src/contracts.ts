@@ -5,6 +5,7 @@ import {
   openbeatzFinancialStatusValues,
   openbeatzImportSystemValues,
   openbeatzPostingKindValues,
+  openbeatzSourceBridgeKeyTypeValues,
   openbeatzSourceRelationKindValues,
   openbeatzSourceRelationMethodValues,
   openbeatzSourceRelationStatusValues,
@@ -262,6 +263,52 @@ export type OpenbeatzSourceRelation = z.infer<typeof openbeatzSourceRelationSche
 export const parseOpenbeatzSourceRelation = (input: unknown): OpenbeatzSourceRelation =>
   parse(openbeatzSourceRelationSchema, input, "OpenBeatz source relation");
 export const isOpenbeatzSourceRelation = is<OpenbeatzSourceRelation>(openbeatzSourceRelationSchema);
+
+/**
+ * The only cross-system link: a TicketPAY ticket bridged to the GET ticket
+ * issued for it, proven by the same barcode or external-id HMAC on both sides.
+ * The database additionally checks the resource pair (`ticketpay:tickets` →
+ * `get:tickets`) and allows one active partner per ticket.
+ */
+export const openbeatzSourceBridgeSchema = z
+  .object({
+    tenantKey: tenantKeySchema,
+    fromSourceRecordRowId: uuidSchema,
+    toSourceRecordRowId: uuidSchema,
+    bridgeKeyType: z.enum(openbeatzSourceBridgeKeyTypeValues),
+    bridgeKeyHmac: sha256Schema,
+    relationMethod: z.enum(openbeatzSourceRelationMethodValues).default("source_verified"),
+    relationStatus: z.enum(openbeatzSourceRelationStatusValues).default("active"),
+    evidenceReference: z.string().trim().min(1).max(500).optional(),
+    verifiedAt: utcTimestampSchema,
+    supersededAt: utcTimestampSchema.optional(),
+    mappingVersion: z.number().int().positive().default(1)
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.fromSourceRecordRowId === value.toSourceRecordRowId)
+      context.addIssue({
+        code: "custom",
+        path: ["toSourceRecordRowId"],
+        message: "Source bridge may not point a source record to itself"
+      });
+    if (value.relationMethod === "manual_verified" && value.evidenceReference === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["evidenceReference"],
+        message: "Manual verified source bridges require evidence"
+      });
+    if ((value.relationStatus === "superseded") !== (value.supersededAt !== undefined))
+      context.addIssue({
+        code: "custom",
+        path: ["supersededAt"],
+        message: "Only superseded source bridges have supersededAt, and they require it"
+      });
+  });
+export type OpenbeatzSourceBridge = z.infer<typeof openbeatzSourceBridgeSchema>;
+export const parseOpenbeatzSourceBridge = (input: unknown): OpenbeatzSourceBridge =>
+  parse(openbeatzSourceBridgeSchema, input, "OpenBeatz source bridge");
+export const isOpenbeatzSourceBridge = is<OpenbeatzSourceBridge>(openbeatzSourceBridgeSchema);
 
 /** An immutable unified posting draft before the database assigns an entry number. */
 export const openbeatzPostingDraftSchema = z

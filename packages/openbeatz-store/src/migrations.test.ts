@@ -37,7 +37,8 @@ describe("independent OpenBeatz Store migrations", () => {
         "0001_openbeatz_store_operational_guards.sql",
         "0002_openbeatz_store_reader_view_permissions.sql",
         "0003_source_relationships.sql",
-        "0004_null_distinct_keys.sql"
+        "0004_null_distinct_keys.sql",
+        "0005_source_bridge.sql"
       ].map((name) => readFile(migrationPath(name), "utf8"))
     );
     const migrationSql = allMigrations.join("\n");
@@ -63,6 +64,24 @@ describe("independent OpenBeatz Store migrations", () => {
     expect(guards).toContain("v_openbeatz_customer_overview");
     expect(guards).toContain("v_openbeatz_finance_report");
     expect(guards).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
+  it("allows the one controlled TicketPAY-to-GET ticket bridge and nothing broader", async () => {
+    const bridge = await readFile(migrationPath("0005_source_bridge.sql"), "utf8");
+    const relations = await readFile(migrationPath("0003_source_relationships.sql"), "utf8");
+
+    expect(bridge).toContain('CREATE TABLE "openbeatz_link"."ob_source_bridge"');
+    expect(bridge).toContain("from ticketpay:tickets to get:tickets");
+    expect(bridge).toContain("ob_active_source_bridge_from_unique");
+    expect(bridge).toContain("ob_source_bridge_manual_evidence_valid");
+    expect(bridge).toContain(
+      "ALTER TABLE openbeatz_link.ob_source_bridge FORCE ROW LEVEL SECURITY"
+    );
+    expect(bridge).toContain("openbeatz_link.has_bridged_master_link");
+    expect(bridge).toContain("'get:transaction_items'");
+    // Source-internal relations keep rejecting any cross-system edge.
+    expect(relations).toContain("A source relation may not cross source systems");
+    expect(bridge).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
   });
 
   it("makes nullable analytics dimensions idempotent", async () => {

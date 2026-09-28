@@ -3,7 +3,8 @@ import type {
   JourneyCustomer,
   JourneyReport,
   JourneyTicket,
-  JourneyTicketMatch
+  JourneyTicketMatch,
+  JourneyTransaction
 } from "./model.js";
 
 const eur = (cents: number | null, currency: string | null = "EUR"): string =>
@@ -47,16 +48,22 @@ const pad = (value: string, width: number): string =>
 const padStart = (value: string, width: number): string =>
   value.length >= width ? value : " ".repeat(width - value.length) + value;
 
+const transactionLine = (t: JourneyTransaction, indent: string): string =>
+  `${indent}  ${pad(date(t.date), 17)} ${pad(t.type, 14)} ${pad(t.siteName ?? "–", 22)} real ${padStart(credits(t.realCredits), 9)}  gift ${padStart(credits(t.giftCredits), 8)}  Wert ${padStart(credits(t.currencyValue), 9)}  ${t.status}${t.paymentName === null ? "" : ` · ${t.paymentName}`}`;
+
 const chipLines = (session: JourneyChipSession, indent: string): string[] => {
   const head = `${indent}Chip ${session.tagSession} · ${session.assignmentType} · ${session.assignmentStatus} · ${
     session.transactionsStatus === "loaded"
       ? `${session.transactions.length} Transaktionen · real ${credits(session.totals.realCredits)} · gift ${credits(session.totals.giftCredits)} · Wert ${credits(session.totals.currencyValue)}`
       : `Transaktionen offen: ${session.reason ?? "nicht geladen"}`
   }`;
-  const rows = session.transactions.map(
-    (t) =>
-      `${indent}  ${pad(date(t.date), 17)} ${pad(t.type, 14)} ${pad(t.siteName ?? "–", 22)} real ${padStart(credits(t.realCredits), 9)}  gift ${padStart(credits(t.giftCredits), 8)}  Wert ${padStart(credits(t.currencyValue), 9)}  ${t.status}`
-  );
+  const rows = session.transactions.flatMap((t) => [
+    transactionLine(t, indent),
+    ...t.items.map(
+      (item) =>
+        `${indent}      ${item.count === null ? "" : `${credits(item.count).replace(/,00$/, "")} × `}${item.name ?? item.productKey ?? "Position"} · ${item.type} · real ${credits(item.realCredits)}${item.giftCredits === 0 ? "" : ` · gift ${credits(item.giftCredits)}`}${item.taxRate === null ? "" : ` · MwSt ${credits(item.taxRate).replace(/,00$/, "")} %`}${item.accountingCategory === null ? "" : ` · ${item.accountingCategory}`}`
+    )
+  ]);
   return [head, ...rows];
 };
 
@@ -94,7 +101,7 @@ export const formatJourneyReport = (report: JourneyReport): string => {
     `Umfang: TicketPAY-Events ${report.scope.ticketpayEventIds.join(", ")} · GET-Projekt ${report.scope.getProjectId}`,
     `Debitoren ${s.customers} · Aufträge ${s.orders} (ohne SSO/E-Mail: ${s.ordersWithoutCustomerKey}) · Zahlungen ${s.payments}`,
     `Tickets ${s.tickets} · zugeordnet ${s.ticketsMatched} (Barcode ${s.matchedByBarcode}, externe ID ${s.matchedByExternalId}, Quelle TicketPAY bestätigt ${s.matchesSourceConfirmed}) · mehrdeutig ${s.ticketsAmbiguous} · ohne Treffer ${s.ticketsUnmatched}`,
-    `Chip-Sessions ${s.chipSessions} (offen ${s.chipSessionsUnresolved}) · GET-Transaktionen ${s.getTransactions}`
+    `Chip-Sessions ${s.chipSessions} (offen ${s.chipSessionsUnresolved}) · GET-Transaktionen ${s.getTransactions} mit ${s.getTransactionItems} Positionen`
   ];
   for (const customer of report.customers) lines.push(...customerLines(customer));
   if (report.unmatched.ticketpayTicketsWithoutOrder.length > 0) {

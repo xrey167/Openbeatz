@@ -59,10 +59,28 @@ two canonical masters.
 `ob_source_relation` is the explicit dependency layer inside a single provider:
 for example, a TicketPAY ticket may have a source-verified relation to a
 TicketPAY product, and a GET transaction to its GET project. It may never span
-GET and TicketPAY directly. A posting may use a canonical customer, item, or
-event only if its source record has either a direct active master link or an
-active source relation to a record with that link. This is enforced again by a
-database trigger, not merely by the importing code.
+GET and TicketPAY directly; that is reserved for `ob_source_bridge` below.
+A posting may use a canonical customer, item, or event only if its source
+record has a direct active master link, an active source relation to a record
+with that link, or an active ticket bridge to such a record. This is enforced
+again by a database trigger, not merely by the importing code.
+
+`ob_source_bridge` is the single, controlled exception to the no-cross-system
+rule. It links a `ticketpay:tickets` record to the `get:tickets` record issued
+for it, proven by the same `barcode_hmac` or `external_ticket_id_hmac` on both
+sides (migration `0005_source_bridge.sql`):
+
+- a trigger allows only that resource pair and keeps every active bridge of a
+  ticket pointing at exactly one ticket of the other system;
+- the key must be a SHA-256 HMAC, never a raw barcode or id;
+- `manual_verified` bridges require an evidence reference, as all manual links do;
+- the posting trigger accepts a customer, item or event proven on the bridged
+  ticket (direct link or one source-internal relation), with the same method
+  rules: a `source_verified` posting needs a `source_verified` bridge and link.
+
+This gives the chain customer → TicketPAY ticket → GET ticket → tag assignment
+→ transaction → transaction position (`get:transaction_items` → `get:products`)
+without any fuzzy join.
 
 ## Movements, postings, and analytics
 

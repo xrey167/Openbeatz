@@ -17,11 +17,11 @@ source-sync service.
 
 ## Physical GET mirror
 
-The `get` schema contains 25 physical current-mirror tables:
+The `get` schema contains 26 physical current-mirror tables:
 
 - Core: `get_project`, `get_site`, `get_area`, `get_company`, `get_unit`, and `get_field`
 - Catalogue: `get_product_list`, `get_product`, `get_product_variant`, `get_accounting_category`, and `get_tax_rate`
-- Transactions and access: `get_ticket`, `get_transaction`, `get_tag_assignment`, `get_tag_blacklist`, `get_tag_change`, `get_tag_change_item`, `get_ticket_change`, `get_ticket_change_item`, `get_ticket_change_apply`, `get_ticket_validation`, `get_tag_state`, and `get_tag_overview`
+- Transactions and access: `get_ticket`, `get_transaction`, `get_transaction_item`, `get_tag_assignment`, `get_tag_blacklist`, `get_tag_change`, `get_tag_change_item`, `get_ticket_change`, `get_ticket_change_item`, `get_ticket_change_apply`, `get_ticket_validation`, `get_tag_state`, and `get_tag_overview`
 - Workforce: `get_work_time_stamp` and `get_work_time`
 
 Every table has a technical UUID, tenant key, source record/revision relation,
@@ -55,10 +55,17 @@ validation/reversal, tag/ticket changes, and work-time movements. First
 imports must use `opening_balance`; they must not manufacture historical issue,
 payment, or tag-change dates from a snapshot.
 
-GET's current transaction contract has no transaction-line-to-product relation.
-Therefore this model does **not** invent product revenue or sales-posting
-links. Product analytics reports defined variants only until an explicit GET
-line-item contract is available.
+Transaction positions come from the documented GET OpenAPI contract
+(`TransactionModel.finances`, schema `FinanceModel`, published at
+`https://api.get.systems/spec/projects/openapiv3.json`). Each position becomes
+one `get_transaction_item` row with its item type, count, credit amounts, tax
+rate and accounting category. Product, variant and accounting category are
+joined only through their GET ids (`productId`, `productVariantId`,
+`accountingCategoryId`); an unknown id leaves the relation empty instead of
+matching by name. The chip session of a transaction is stored as
+`get_transaction.tag_session_hmac`, the same domain-separated HMAC as
+`get_tag_assignment.tag_session_hmac`, so cashless activity can be traced to a
+scanned ticket without storing the raw tag number.
 
 Financial fields are always observations, classified as `source_observed`,
 `awaiting_reconciliation`, `reconciled`, or `variance`. They are not booking

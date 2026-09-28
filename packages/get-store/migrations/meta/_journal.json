@@ -36,6 +36,13 @@
       "when": 1790366679930,
       "tag": "0004_null_distinct_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790602595684,
+      "tag": "0005_transaction_items",
+      "breakpoints": true
     }
   ]
 }

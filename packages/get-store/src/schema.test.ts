@@ -7,6 +7,7 @@ import {
   sourceRecord,
   sourceRevision,
   transaction,
+  getTransactionItem,
   getCompany,
   getProduct,
   getProject,
@@ -45,6 +46,7 @@ describe("independent GET store Drizzle schema", () => {
       "get_accounting_category",
       "get_ticket",
       "get_transaction",
+      "get_transaction_item",
       "get_tax_rate",
       "get_tag_assignment",
       "get_tag_blacklist",
@@ -103,6 +105,19 @@ describe("independent GET store Drizzle schema", () => {
         "tenant_key,unit_row_id->tenant_key,row_id"
       ])
     );
+    expect(foreignKeyPairs(getTransactionItem)).toEqual(
+      expect.arrayContaining([
+        "tenant_key,transaction_row_id->tenant_key,row_id",
+        "tenant_key,product_row_id->tenant_key,row_id",
+        "tenant_key,product_variant_row_id->tenant_key,row_id",
+        "tenant_key,accounting_category_row_id->tenant_key,row_id"
+      ])
+    );
+    expect(columnNames(getTransactionItem)).toEqual(
+      expect.arrayContaining(["item_type", "item_count", "item_real_credits_gross", "tax_rate"])
+    );
+    expect(columnNames(transaction)).toContain("tag_session_hmac");
+    expect(columnNames(transaction)).not.toContain("tag_session");
     expect(foreignKeyPairs(getTicketValidation)).toEqual(
       expect.arrayContaining(["tenant_key,ticket_row_id->tenant_key,row_id"])
     );

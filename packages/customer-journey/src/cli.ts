@@ -6,7 +6,8 @@ import { formatJourneyReport } from "./format.js";
 import { listJourneySources, runCustomerJourney } from "./run.js";
 
 const USAGE = `Verwendung:
-  openbeatz-customer-journey report [--json <datei>] [--customer <sso-id|e-mail>] [--unmasked] [--env-file <pfad>]
+  openbeatz-customer-journey report [--json <datei>] [--customer <sso-id|e-mail>] [--unmasked]
+                                    [--get-transactions chip-session|project] [--env-file <pfad>]
   openbeatz-customer-journey sources [--env-file <pfad>]
 
 Benötigte Umgebungsvariablen (oder .env im aktuellen Verzeichnis):
@@ -14,7 +15,11 @@ Benötigte Umgebungsvariablen (oder .env im aktuellen Verzeichnis):
   OPENBEATZ_GET_BEARER_TOKEN   GET-Bearer-Token
   TICKETPAY_EVENT_IDS_JSON     z. B. ["118605"]        (nur für report)
   OPENBEATZ_GET_PROJECT_ID     GET-Projekt-UUID        (nur für report)
-  OPENBEATZ_JOURNEY_PAGE_SIZE  optional, 1–500, Standard 100`;
+  OPENBEATZ_JOURNEY_PAGE_SIZE  optional, 1–500, Standard 100
+  OPENBEATZ_JOURNEY_GET_TRANSACTIONS  optional, chip-session (Standard) oder project
+
+--get-transactions project lädt alle GET-Transaktionen des Projekts einmal und ordnet
+sie über ihre tagSession zu. Das ist für ganze Events schneller als je Chip eine Anfrage.`;
 
 interface CliArguments {
   readonly command: "report" | "sources";
@@ -22,6 +27,7 @@ interface CliArguments {
   readonly customer?: string;
   readonly unmasked: boolean;
   readonly envFile?: string;
+  readonly getTransactions?: "chip-session" | "project";
 }
 
 const parseArguments = (args: readonly string[]): CliArguments => {
@@ -31,6 +37,7 @@ const parseArguments = (args: readonly string[]): CliArguments => {
   let customer: string | undefined;
   let envFile: string | undefined;
   let unmasked = false;
+  let getTransactions: "chip-session" | "project" | undefined;
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     const next = (): string => {
@@ -44,14 +51,21 @@ const parseArguments = (args: readonly string[]): CliArguments => {
     else if (flag === "--customer" && command === "report") customer = next();
     else if (flag === "--unmasked" && command === "report") unmasked = true;
     else if (flag === "--env-file") envFile = next();
-    else throw new TypeError(`Unbekannte Option ${flag}\n\n${USAGE}`);
+    else if (flag === "--get-transactions" && command === "report") {
+      const mode = next();
+      if (mode !== "chip-session" && mode !== "project") {
+        throw new TypeError(`--get-transactions erwartet chip-session oder project\n\n${USAGE}`);
+      }
+      getTransactions = mode;
+    } else throw new TypeError(`Unbekannte Option ${flag}\n\n${USAGE}`);
   }
   return {
     command,
     unmasked,
     ...(json === undefined ? {} : { json }),
     ...(customer === undefined ? {} : { customer }),
-    ...(envFile === undefined ? {} : { envFile })
+    ...(envFile === undefined ? {} : { envFile }),
+    ...(getTransactions === undefined ? {} : { getTransactions })
   };
 };
 
@@ -91,6 +105,7 @@ const run = async (): Promise<void> => {
     signal: controller.signal,
     mask: !args.unmasked,
     onProgress,
+    ...(args.getTransactions === undefined ? {} : { getTransactionSource: args.getTransactions }),
     ...(args.customer === undefined ? {} : { customer: args.customer })
   });
   process.stdout.write(formatJourneyReport(report));

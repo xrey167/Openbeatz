@@ -219,7 +219,24 @@ const toTransaction = (transaction: GetTransaction): JourneyTransaction => ({
   siteName: transaction.siteName ?? null,
   realCredits: decimal(transaction.realCreditsGross),
   giftCredits: decimal(transaction.giftCreditsGross),
-  currencyValue: decimal(transaction.currencyValueGross)
+  currencyValue: decimal(transaction.currencyValueGross),
+  paymentName: transaction.payment?.name ?? transaction.payment?.provider ?? null,
+  items: transaction.finances.map((item) => ({
+    name: item.name ?? null,
+    type: item.type,
+    productId: item.productId ?? null,
+    productVariantId: item.productVariantId ?? null,
+    productKey: item.productKey ?? null,
+    count: item.count ?? null,
+    realCredits: decimal(item.itemRealCreditsGross),
+    giftCredits: decimal(item.itemGiftCreditsGross),
+    currencyValue: decimal(item.itemCurrencyValueGross),
+    taxRate:
+      item.taxRateRate === null || item.taxRateRate === undefined
+        ? null
+        : decimal(item.taxRateRate),
+    accountingCategory: item.accountingCategoryName ?? null
+  }))
 });
 
 const creditTotals = (transactions: readonly JourneyTransaction[]): JourneyCreditTotals => ({
@@ -434,6 +451,12 @@ export const buildCustomerJourneyReport = (
       chipSessionsUnresolved: allSessions.filter((s) => s.transactionsStatus === "unresolved")
         .length,
       getTransactions: allSessions.reduce((sum, session) => sum + session.transactions.length, 0),
+      getTransactionItems: allSessions.reduce(
+        (sum, session) =>
+          sum +
+          session.transactions.reduce((count, transaction) => count + transaction.items.length, 0),
+        0
+      ),
       payments: snapshot.ticketpay.transactions.length
     },
     customers: journeyCustomers,

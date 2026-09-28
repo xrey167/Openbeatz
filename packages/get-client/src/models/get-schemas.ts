@@ -171,6 +171,61 @@ export type GetTicket = z.infer<typeof ticketSchema>;
 export const parseGetTicket = (input: unknown): GetTicket =>
   parseWithSchema(ticketSchema, input, "GET ticket");
 export const isGetTicket = isWithSchema<GetTicket>(ticketSchema);
+/**
+ * One transaction position (`FinanceModel` in the GET OpenAPI contract): the
+ * product or variant sold, topped up, refunded or paid out, with its count,
+ * credit amounts, tax rate and accounting category.
+ */
+export const transactionItemSchema = z
+  .object({
+    id: guidSchema,
+    productId: guidSchema.nullish(),
+    productVariantId: guidSchema.nullish(),
+    productKey: optionalString,
+    productVariantKey: optionalString,
+    productEan: optionalString,
+    name: optionalString,
+    itemTotalCreditsGross: decimalSchema.nullish(),
+    itemRealCreditsGross: decimalSchema.nullish(),
+    itemGiftCreditsGross: decimalSchema.nullish(),
+    itemCurrencyValueGross: decimalSchema.nullish(),
+    taxRateRate: decimalSchema.nullish(),
+    taxRateName: optionalString,
+    type: z.string(),
+    count: z.number().finite().nullish(),
+    accountingCategoryId: guidSchema.nullish(),
+    accountingCategoryName: optionalString
+  })
+  .passthrough();
+export type GetTransactionItem = z.infer<typeof transactionItemSchema>;
+export const parseGetTransactionItem = (input: unknown): GetTransactionItem =>
+  parseWithSchema(transactionItemSchema, input, "GET transaction item");
+export const isGetTransactionItem = isWithSchema<GetTransactionItem>(transactionItemSchema);
+
+/** Payment method of a transaction (`PaymentModel`), e.g. card brand at a top-up terminal. */
+export const transactionPaymentSchema = z
+  .object({
+    name: optionalString,
+    provider: optionalString,
+    brand: optionalString,
+    variant: optionalString
+  })
+  .passthrough();
+export type GetTransactionPayment = z.infer<typeof transactionPaymentSchema>;
+
+/** A ticket scanned within a transaction (`TransactionTicketValidationModel`). */
+export const transactionTicketValidationSchema = z
+  .object({
+    id: guidSchema,
+    ticketId: guidSchema.nullish(),
+    barcode: optionalString,
+    ticketTypeId: guidSchema.nullish(),
+    ticketValidationId: guidSchema.nullish(),
+    ticketValid: z.boolean().nullish()
+  })
+  .passthrough();
+export type GetTransactionTicketValidation = z.infer<typeof transactionTicketValidationSchema>;
+
 export const transactionSchema = z
   .object({
     id: guidSchema,
@@ -184,12 +239,18 @@ export const transactionSchema = z
     currencyValueGross: decimalSchema,
     status: z.string(),
     updateDate: dateTimeSchema,
+    /** Chip session the transaction was booked on; the key to a customer's cashless activity. */
+    tagSession: optionalString,
     transactionDate: dateTimeSchema.nullish(),
     serverReceiveDate: dateTimeSchema,
     receiptNr: optionalString,
     invoiceUrl: optionalString,
     invoicePdfUrl: optionalString,
-    type: z.string()
+    type: z.string(),
+    /** Transaction positions; the GET contract marks them required, older payloads may omit them. */
+    finances: z.array(transactionItemSchema).default([]),
+    ticketValidations: z.array(transactionTicketValidationSchema).default([]),
+    payment: transactionPaymentSchema.nullish()
   })
   .passthrough();
 export type GetTransaction = z.infer<typeof transactionSchema>;

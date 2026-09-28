@@ -10,6 +10,7 @@ import {
   itemSourceLink,
   openbeatzStoreSchema,
   postingLine,
+  sourceBridge,
   sourceRelation,
   sourceRecord,
   sourceObservation
@@ -75,6 +76,22 @@ describe("independent OpenBeatz canonical Store Drizzle schema", () => {
         "evidence_reference"
       ])
     );
+
+    expect(getTableConfig(sourceBridge).schema).toBe("openbeatz_link");
+    expect(columnNames(sourceBridge)).toEqual(
+      expect.arrayContaining([
+        "from_source_record_row_id",
+        "to_source_record_row_id",
+        "bridge_key_type",
+        "bridge_key_hmac",
+        "relation_method",
+        "evidence_reference"
+      ])
+    );
+    expect(foreignKeyPairs(sourceBridge)).toEqual([
+      "tenant_key,from_source_record_row_id->tenant_key,row_id",
+      "tenant_key,to_source_record_row_id->tenant_key,row_id"
+    ]);
 
     for (const link of [customerSourceLink, itemSourceLink, eventSourceLink]) {
       expect(columnNames(link)).toEqual(

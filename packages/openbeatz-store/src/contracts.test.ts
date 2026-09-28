@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   isOpenbeatzSourceObservation,
+  isOpenbeatzSourceBridge,
   parseOpenbeatzPostingDraft,
+  parseOpenbeatzSourceBridge,
   parseOpenbeatzSourceRelation,
   parseOpenbeatzSourceLink
 } from "./index.js";
@@ -76,5 +78,29 @@ describe("OpenBeatz Store runtime contracts", () => {
         customerRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0"
       })
     ).toThrow(/resolution/i);
+  });
+
+  it("bridges TicketPAY and GET only with an HMAC key and manual evidence", () => {
+    const bridge = {
+      tenantKey: "openbeatz",
+      fromSourceRecordRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      toSourceRecordRowId: "ac7fbd8e-3985-4fda-b3f9-622aa07272e6",
+      bridgeKeyType: "barcode_hmac",
+      bridgeKeyHmac: "d".repeat(64),
+      verifiedAt: "2026-09-28T00:00:00.000Z"
+    } as const;
+
+    expect(parseOpenbeatzSourceBridge(bridge)).toMatchObject({
+      relationMethod: "source_verified",
+      relationStatus: "active"
+    });
+    expect(isOpenbeatzSourceBridge({ ...bridge, bridgeKeyHmac: "TP-0001" })).toBe(false);
+    expect(isOpenbeatzSourceBridge({ ...bridge, bridgeKeyType: "email_hmac" })).toBe(false);
+    expect(() =>
+      parseOpenbeatzSourceBridge({ ...bridge, relationMethod: "manual_verified" })
+    ).toThrow(/evidence/i);
+    expect(() => parseOpenbeatzSourceBridge({ ...bridge, relationStatus: "superseded" })).toThrow(
+      /supersededAt/
+    );
   });
 });
