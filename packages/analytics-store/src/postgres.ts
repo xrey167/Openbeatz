@@ -646,16 +646,18 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
 
       const lease = await client.query<{ fence: number }>(
         `INSERT INTO analytics.tp_sync_lease (
-           tenant_key, source_system, holder_id, fence, acquired_at, renewed_at, leased_until
+           tenant_key, source_system, holder_id, fence, acquired_at, renewed_at, leased_until, released_at
          ) VALUES ($1, 'ticketpay', $2, 1, clock_timestamp(), clock_timestamp(),
-           clock_timestamp() + ($3::bigint * interval '1 millisecond'))
+           clock_timestamp() + ($3::bigint * interval '1 millisecond'), NULL)
          ON CONFLICT (tenant_key, source_system) DO UPDATE SET
            holder_id = EXCLUDED.holder_id,
            fence = analytics.tp_sync_lease.fence + 1,
            acquired_at = clock_timestamp(),
            renewed_at = clock_timestamp(),
-           leased_until = clock_timestamp() + ($3::bigint * interval '1 millisecond')
-         WHERE analytics.tp_sync_lease.leased_until <= clock_timestamp()
+           leased_until = clock_timestamp() + ($3::bigint * interval '1 millisecond'),
+           released_at = NULL
+         WHERE analytics.tp_sync_lease.released_at IS NOT NULL
+            OR analytics.tp_sync_lease.leased_until <= clock_timestamp()
          RETURNING fence`,
         [scope.tenantKey, holderId, this.leaseDurationMs]
       );
@@ -1099,6 +1101,7 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
          AND cycle.row_id = $2
          AND cycle.fence = $3
          AND cycle.status = 'running'
+         AND lease.released_at IS NULL
          AND lease.leased_until > clock_timestamp()
        FOR UPDATE OF cycle, lease`,
       [tenantKey, cycleId, fence]
@@ -1111,12 +1114,20 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
     tenantKey: string,
     fence: number
   ): Promise<void> {
-    await client.query(
-      `UPDATE analytics.tp_sync_lease
-       SET leased_until = clock_timestamp(), renewed_at = clock_timestamp(), observed_at = clock_timestamp()
-       WHERE tenant_key = $1 AND source_system = 'ticketpay' AND fence = $2`,
+    const result = await client.query(
+      `UPDATE analytics.tp_sync_lease AS lease
+       SET leased_until = release_state.released_at,
+           released_at = release_state.released_at,
+           observed_at = release_state.released_at
+       FROM (SELECT clock_timestamp() AS released_at) AS release_state
+       WHERE lease.tenant_key = $1
+         AND lease.source_system = 'ticketpay'
+         AND lease.fence = $2
+         AND lease.released_at IS NULL`,
       [tenantKey, fence]
     );
+    if (result.rowCount !== undefined && result.rowCount !== null && result.rowCount !== 1)
+      throw new AnalyticsFenceError();
   }
 
   /** Each durable page advances the lease while holding the same fenced row lock. */
@@ -1125,6 +1136,7 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
       `UPDATE analytics.tp_sync_lease
        SET renewed_at = clock_timestamp(),
            leased_until = clock_timestamp() + ($3::bigint * interval '1 millisecond'),
+           released_at = NULL,
            observed_at = clock_timestamp()
        WHERE tenant_key = $1 AND source_system = 'ticketpay' AND fence = $2`,
       [tenantKey, fence, this.leaseDurationMs]

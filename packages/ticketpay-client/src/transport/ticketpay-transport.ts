@@ -81,6 +81,12 @@ const parseRetryAfter = (value: string | null | undefined): number | undefined =
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined;
 };
 
+const boundedRetryDelay = (
+  retryAfterMs: number | undefined,
+  exponentialDelayMs: number,
+  maximumDelayMs: number
+): number => Math.min(retryAfterMs ?? exponentialDelayMs, maximumDelayMs);
+
 export class TicketpayTransport {
   private readonly baseUrl: string;
   private readonly fetchImplementation: TicketpayFetch;
@@ -170,7 +176,9 @@ export class TicketpayTransport {
           this.retry.baseDelayMs * 2 ** (attempt - 1),
           this.retry.maxDelayMs
         );
-        await delay(lastError.retryAfterMs ?? exponentialDelay);
+        await delay(
+          boundedRetryDelay(lastError.retryAfterMs, exponentialDelay, this.retry.maxDelayMs)
+        );
       }
     }
     throw lastError ?? new TicketpayApiError("TicketPAY request failed", 0, false);
@@ -238,7 +246,9 @@ export class TicketpayTransport {
           this.retry.baseDelayMs * 2 ** (attempt - 1),
           this.retry.maxDelayMs
         );
-        await delay(lastError.retryAfterMs ?? exponentialDelay);
+        await delay(
+          boundedRetryDelay(lastError.retryAfterMs, exponentialDelay, this.retry.maxDelayMs)
+        );
       }
     }
     throw lastError ?? new TicketpayApiError("TicketPAY request failed", 0, false);

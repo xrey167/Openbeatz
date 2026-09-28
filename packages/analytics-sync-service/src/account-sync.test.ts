@@ -81,8 +81,65 @@ describe("account-wide TicketPAY analytics sync", () => {
     expect(eventWrites).toHaveLength(2);
   });
 
+  it("stages only the post-fence event snapshot when discovery and lease acquisition interleave", async () => {
+    const eventWrites: AnalyticsPageWrite[] = [];
+    const callOrder: string[] = [];
+    let eventReads = 0;
+    const writer: AnalyticsWriter = {
+      beginCycle: () => {
+        callOrder.push("begin");
+        return Promise.resolve(cycle);
+      },
+      writePage: (page) => {
+        if (page.resource === "events") eventWrites.push(page);
+        return Promise.resolve();
+      },
+      publishCycle: (input) =>
+        Promise.resolve({
+          ...cycle,
+          status: "published",
+          finishedAt: input.publishedAt,
+          publishedAt: input.publishedAt
+        }),
+      failCycle: () => Promise.reject(new Error("must not fail a complete account discovery"))
+    };
+
+    const result = await syncTicketpayAnalyticsAccount({
+      tenantKey: "openbeatz",
+      holderId: "test-worker",
+      pageSize: 100,
+      maxPagesPerResource: 5,
+      mapper,
+      writer,
+      source: {
+        list: ({ resource }) => {
+          if (resource !== "events")
+            return Promise.resolve({ total: 0, page: 1, size: 0, items: [] });
+          eventReads += 1;
+          callOrder.push(`events:${eventReads}`);
+          return Promise.resolve({
+            total: 1,
+            page: 1,
+            size: 1,
+            items: [
+              {
+                id: "event-1",
+                name_de: eventReads === 1 ? "stale before fence" : "fresh after fence"
+              }
+            ]
+          });
+        }
+      }
+    });
+
+    expect(result.status).toBe("published");
+    expect(callOrder.slice(0, 3)).toEqual(["events:1", "begin", "events:2"]);
+    expect(eventWrites).toHaveLength(1);
+    expect(eventWrites[0]?.projections[0]?.fields.nameDe).toBe("fresh after fence");
+  });
+
   it("includes an event that becomes account-visible on the next cycle", async () => {
-    let discoveryCalls = 0;
+    let eventSnapshotReads = 0;
     const detailEventIds: string[] = [];
     const writer: AnalyticsWriter = {
       beginCycle: () => Promise.resolve(cycle),
@@ -102,9 +159,9 @@ describe("account-wide TicketPAY analytics sync", () => {
           detailEventIds.push(eventId);
         if (resource !== "events")
           return Promise.resolve({ total: 0, page: 1, size: 0, items: [] });
-        discoveryCalls += 1;
+        eventSnapshotReads += 1;
         return Promise.resolve(
-          discoveryCalls === 1
+          eventSnapshotReads <= 2
             ? {
                 total: 1,
                 page: 1,
@@ -670,6 +727,6 @@ describe("account-wide TicketPAY analytics sync", () => {
 
     expect(result.status).toBe("partial");
     expect(failures).toEqual(["source_cursor_unsupported"]);
-    expect(resources).toEqual(["events"]);
+    expect(resources).toEqual(["events", "events"]);
   });
 });

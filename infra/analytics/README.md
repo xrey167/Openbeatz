@@ -21,8 +21,13 @@ analytics store. It neither imports data nor connects to Odoo or GET.
 
 On a **new, empty volume** the init hook first creates the `NOLOGIN` group
 roles from `bootstrap-roles.sql`. It then derives every root-level `000N_*.sql`
-file from `packages/analytics-store/migrations/meta/_journal.json`, runs each
-file atomically, and records the same SHA-256/timestamp pair used by Drizzle.
+file from `packages/analytics-store/migrations/meta/_journal.json`, opens one
+outer PostgreSQL transaction for the entire derived chain, and records the same
+SHA-256/timestamp pair used by Drizzle inside that transaction. The completion
+marker is inserted last before `COMMIT`; until that commit succeeds, the health
+check remains unhealthy and no partial migration chain is reported as ready.
+If any migration fails, PostgreSQL rolls back the entire chain, including its
+Drizzle records and the completion marker.
 Consequently, running Drizzle later against that database does not replay the
 already initialized migration set.
 
@@ -39,14 +44,23 @@ passes `POSTGRES_USER` automatically; for a manually managed database use:
 
 ```powershell
 psql "$env:ANALYTICS_MIGRATIONS_DATABASE_URL" `
+  -v ON_ERROR_STOP=1 `
   -v analytics_migration_owner=analytics_owner `
   -f infra/analytics/bootstrap-roles.sql
 ```
 
+The script itself also enables `ON_ERROR_STOP`, validates every pre-existing
+`analytics_*` group role before reusing it, and rejects an unsafe role or an
+unexpected `analytics_locator_guard` membership instead of repairing it
+silently. Remediate such a role through the approved database-role process,
+then rerun the bootstrap; do not weaken the checks or grant a runtime group to
+the guard role.
+
 The migration owner receives membership in the non-login
 `analytics_locator_guard` role solely so migration `0005` can transfer the
-ownership of its narrow functions. It is not a runtime grant. Then apply
-upgrades with a dedicated database-owner connection, never with
+ownership of its narrow functions. That membership is `SET`-only: it has no
+automatic inheritance and no delegation option. It is not a runtime grant.
+Then apply upgrades with a dedicated database-owner connection, never with
 `analytics_writer`, `analytics_reader`, `analytics_admin_api`, or
 `analytics_live_proxy`:
 
@@ -98,6 +112,15 @@ The current journal baseline is:
   active, verified, unlocked account state.
 - `0011_session_auth_epoch_revocation`: binds each session to its credential
   epoch and makes reset revocation use a fresh PostgreSQL statement snapshot.
+- `0012_allowlisted_ticketpay_event_scope`: records the temporary, historical
+  allowlisted event-scope default while retaining prior all-visible scope rows;
+  and
+- `0013_restore_all_visible_event_scope`: restores the V1 all-visible-events
+  default without rewriting history and grants the writer only the schema usage
+  required to resolve its fixed locator-publication function; and
+- `0014_terminal_lease_release_state`: represents a terminally released lease
+  separately from an active lease so publish/fail transactions can commit and
+  a successor can acquire the durable lease immediately.
 
 ## Least-privilege runtime logins
 

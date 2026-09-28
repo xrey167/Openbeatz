@@ -8,6 +8,7 @@ const migrationsDirectory = resolve(root, "packages/analytics-store/migrations")
 const journalPath = resolve(migrationsDirectory, "meta/_journal.json");
 const composePath = resolve(root, "infra/analytics/compose.yml");
 const initHookPath = resolve(root, "infra/analytics/init-analytics-store.sh");
+const bootstrapRolesPath = resolve(root, "infra/analytics/bootstrap-roles.sql");
 const environmentExamplePath = resolve(root, "infra/analytics/.env.example");
 const composeReadmePath = resolve(root, "infra/analytics/README.md");
 const storeReadmePath = resolve(root, "packages/analytics-store/README.md");
@@ -105,6 +106,35 @@ for (const requiredSnippet of [
 if (initHook.includes('run_psql --set="migration_hash='))
   fail("init hook must apply the entire migration chain through one psql transaction");
 
+const bootstrapRoles = readText(bootstrapRolesPath);
+if (!/^\\set ON_ERROR_STOP on\s*$/m.test(bootstrapRoles))
+  fail("role bootstrap must stop psql on the first SQL error");
+if (/^\s*\\quit\b/m.test(bootstrapRoles))
+  fail("role bootstrap guards must raise SQL errors instead of exiting psql normally");
+for (const requiredSnippet of [
+  "NOREPLICATION NOBYPASSRLS",
+  "migration_owner_is_dedicated",
+  "group_attributes.rolcanlogin",
+  "group_attributes.rolsuper",
+  "group_attributes.rolcreaterole",
+  "group_attributes.rolcreatedb",
+  "group_attributes.rolreplication",
+  "group_attributes.rolbypassrls",
+  "group_attributes.rolinherit",
+  "pg_auth_members",
+  "membership.inherit_option",
+  "membership.set_option",
+  "locator_guard_members_are_safe",
+  "bootstrap_failure",
+  "WITH ADMIN FALSE",
+  "WITH INHERIT FALSE",
+  "WITH SET TRUE",
+  "Unsafe analytics group role"
+]) {
+  if (!bootstrapRoles.includes(requiredSnippet))
+    fail(`role bootstrap is missing fail-closed guard ${requiredSnippet}`);
+}
+
 const environmentExample = readText(environmentExamplePath);
 for (const requiredKey of ["POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_PORT"]) {
   if (!new RegExp(`^${requiredKey}=.+$`, "m").test(environmentExample))
@@ -115,12 +145,38 @@ const drizzleConfig = readText(drizzleConfigPath);
 if (!drizzleConfig.includes("ANALYTICS_MIGRATIONS_DATABASE_URL"))
   fail("Drizzle config must require a dedicated migration-owner URL");
 
+const composeReadme = readText(composeReadmePath);
+const storeReadme = readText(storeReadmePath);
 for (const [label, documentation] of [
-  ["Compose README", readText(composeReadmePath)],
-  ["store README", readText(storeReadmePath)]
+  ["Compose README", composeReadme],
+  ["store README", storeReadme]
 ]) {
   if (!documentation.includes("ANALYTICS_MIGRATIONS_DATABASE_URL"))
     fail(`${label} must name the migration-owner URL`);
+}
+
+const baselineHeading = "The current journal baseline is:";
+const baselineStart = composeReadme.indexOf(baselineHeading);
+const baselineEnd = composeReadme.indexOf("\n## ", baselineStart + baselineHeading.length);
+if (baselineStart === -1 || baselineEnd === -1)
+  fail("Compose README must contain a bounded current-journal baseline section");
+const currentJournalBaseline = composeReadme.slice(baselineStart, baselineEnd);
+for (const entry of journal.entries) {
+  if (!currentJournalBaseline.includes(`\`${entry.tag}\``))
+    fail(`Compose README current-journal baseline is missing ${entry.tag}`);
+}
+for (const requiredSnippet of [
+  ["one outer PostgreSQL transaction", /one\s+outer\s+PostgreSQL\s+transaction/i],
+  [
+    "completion marker is inserted last before COMMIT",
+    /completion\s+marker\s+is\s+inserted\s+last\s+before\s+`COMMIT`/i
+  ],
+  ["failed migrations roll back the entire chain", /rolls\s+back\s+the\s+entire\s+chain/i],
+  ["-v ON_ERROR_STOP=1", /-v\s+ON_ERROR_STOP=1/]
+]) {
+  const [label, pattern] = requiredSnippet;
+  if (!pattern.test(composeReadme))
+    fail(`Compose README is missing bootstrap safety documentation: ${label}`);
 }
 
 const reportingAndRetentionMigration = readText(

@@ -149,6 +149,7 @@ export const tpSyncLease = analyticsSchema.table(
       .notNull()
       .default(sql`clock_timestamp()`),
     leasedUntil: timestamptz("leased_until").notNull(),
+    releasedAt: timestamptz("released_at"),
     sourceUpdatedAt: timestamptz("source_updated_at"),
     observedAt: timestamptz("observed_at")
       .notNull()

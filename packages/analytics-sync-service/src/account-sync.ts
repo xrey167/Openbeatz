@@ -592,12 +592,16 @@ const eventId = (record: TicketpayRecord): string | undefined => {
   return undefined;
 };
 
-type EventDiscovery = {
+type EventScopeDiscovery = {
   readonly eventIds: readonly string[];
-  readonly pages: readonly TicketpayAnalyticsSourcePage[];
   /** Provider-declared number of account-visible events from discovery page one. */
   readonly expectedEventCount: number;
   readonly terminal?: SyncTerminal | undefined;
+};
+
+type EventSnapshot = EventScopeDiscovery & {
+  /** Raw provider pages are safe to stage only after the fenced cycle begins. */
+  readonly pages: readonly TicketpayAnalyticsSourcePage[];
 };
 
 const nonNegativeSourceTotal = (value: number): number => {
@@ -606,12 +610,12 @@ const nonNegativeSourceTotal = (value: number): number => {
   return value;
 };
 
-const discoverEvents = async (input: {
+const readEventSnapshot = async (input: {
   readonly source: TicketpayAnalyticsAccountSource;
   readonly pageSize: number;
   readonly maxPages: number;
   readonly capThreshold: number;
-}): Promise<EventDiscovery> => {
+}): Promise<EventSnapshot> => {
   const pages: TicketpayAnalyticsSourcePage[] = [];
   const eventIds = new Set<string>();
   let page = 1;
@@ -688,6 +692,32 @@ const discoverEvents = async (input: {
     terminal: new SyncTerminal("partial", "pagination_incomplete")
   };
 };
+
+/**
+ * Discovers the account scope before a lease but intentionally drops provider
+ * payloads. Persisted event projections always come from a later fenced read.
+ */
+const discoverEventScope = async (input: {
+  readonly source: TicketpayAnalyticsAccountSource;
+  readonly pageSize: number;
+  readonly maxPages: number;
+  readonly capThreshold: number;
+}): Promise<EventScopeDiscovery> => {
+  const snapshot = await readEventSnapshot(input);
+  return {
+    eventIds: snapshot.eventIds,
+    expectedEventCount: snapshot.expectedEventCount,
+    ...(snapshot.terminal === undefined ? {} : { terminal: snapshot.terminal })
+  };
+};
+
+const hasSameEventScope = (
+  discovery: EventScopeDiscovery,
+  snapshot: EventScopeDiscovery
+): boolean =>
+  discovery.expectedEventCount === snapshot.expectedEventCount &&
+  discovery.eventIds.length === snapshot.eventIds.length &&
+  discovery.eventIds.every((eventId, index) => eventId === snapshot.eventIds[index]);
 
 const buildScope = (input: {
   readonly tenantKey: string;
@@ -771,9 +801,9 @@ export const syncTicketpayAnalyticsAccount = async (input: {
     observedAt,
     mappingVersion: config.mappingVersion
   });
-  let discovery: EventDiscovery;
+  let discovery: EventScopeDiscovery;
   try {
-    discovery = await discoverEvents({
+    discovery = await discoverEventScope({
       source: input.source,
       pageSize: config.pageSize,
       maxPages: config.maxPagesPerResource,
@@ -805,7 +835,7 @@ export const syncTicketpayAnalyticsAccount = async (input: {
     expectedEventCount: discovery.expectedEventCount,
     discoveredEventCount: discovery.eventIds.length
   });
-  const eventIds = discovery.eventIds;
+  let eventIds = discovery.eventIds;
   let pageCount = 0;
   let projectionCount = 0;
   const stagedPageNumbers = new Map<AnalyticsResource, number>();
@@ -876,7 +906,26 @@ export const syncTicketpayAnalyticsAccount = async (input: {
   };
 
   try {
-    for (const page of discovery.pages) {
+    // A pre-lease discovery is allowed to decide the account scope, but its
+    // raw records must never reach persistence. Re-read after acquiring the
+    // fenced cycle, and fail closed if the account scope moved meanwhile.
+    const eventSnapshot = await readEventSnapshot({
+      source: input.source,
+      pageSize: config.pageSize,
+      maxPages: config.maxPagesPerResource,
+      capThreshold: config.capThreshold
+    });
+    if (eventSnapshot.terminal !== undefined) return finishTerminal(eventSnapshot.terminal);
+    if (!hasSameEventScope(discovery, eventSnapshot)) {
+      const code =
+        discovery.expectedEventCount === eventSnapshot.expectedEventCount
+          ? "event_discovery_count_mismatch"
+          : "event_discovery_total_changed";
+      return finishTerminal(new SyncTerminal("partial", code));
+    }
+    eventIds = eventSnapshot.eventIds;
+
+    for (const page of eventSnapshot.pages) {
       for (const record of page.items) {
         const sourceId = providerSourceId(record.id);
         if (sourceId === undefined || !eventIds.includes(sourceId)) continue;

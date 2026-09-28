@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   TicketpayClient,
@@ -387,6 +387,40 @@ describe("TicketpayClient", () => {
       status: 401,
       retryable: false
     });
+  });
+
+  it("caps a provider Retry-After at the configured maximum retry delay", async () => {
+    vi.useFakeTimers();
+    let request: Promise<unknown> | undefined;
+    try {
+      let attempts = 0;
+      const client = new TicketpayClient({
+        apiKey: "key",
+        fetch: () => {
+          attempts += 1;
+          return Promise.resolve(
+            attempts === 1
+              ? {
+                  ok: false,
+                  status: 429,
+                  headers: { get: (name: string) => (name === "retry-after" ? "60" : null) },
+                  json: () => Promise.resolve({})
+                }
+              : successResponse({ total: 0, page: 1, size: 0, data: [] })
+          );
+        },
+        retry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0 }
+      });
+
+      request = client.events.list();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(2);
+      await request;
+    } finally {
+      await vi.runAllTimersAsync();
+      await request?.catch(() => undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("rejects invalid responses before callers can consume them", async () => {

@@ -26,6 +26,9 @@ class FakePool implements PgPoolLike {
   readonly calls: QueryCall[] = [];
   leaseAvailable = true;
   fenceMatches = true;
+  enforceTerminalLeaseConstraint = false;
+  private leaseLifecycle: "unheld" | "active" | "released" = "unheld";
+  private leaseFence = 0;
   private cycleSequence = 0;
   stagedRows: readonly Record<string, unknown>[] = [];
   readonly stagedDigests = new Map<string, string>();
@@ -49,10 +52,23 @@ class FakePool implements PgPoolLike {
             rows: [{ row_id: "08a354de-821c-41c9-b6b2-44ed56bd7f0f" } as unknown as Row],
             rowCount: 1
           };
-        if (text.includes("INSERT INTO analytics.tp_sync_lease"))
+        if (text.includes("INSERT INTO analytics.tp_sync_lease")) {
+          if (this.enforceTerminalLeaseConstraint) {
+            const canAcquire =
+              this.leaseLifecycle === "unheld" ||
+              (this.leaseLifecycle === "released" && text.includes("released_at IS NOT NULL"));
+            if (!this.leaseAvailable || !canAcquire) return { rows: [], rowCount: 0 };
+            this.leaseLifecycle = "active";
+            this.leaseFence += 1;
+            return {
+              rows: [{ fence: this.leaseFence } as unknown as Row],
+              rowCount: 1
+            };
+          }
           return this.leaseAvailable
             ? { rows: [{ fence: 7 } as unknown as Row], rowCount: 1 }
             : { rows: [], rowCount: 0 };
+        }
         if (text.includes("INSERT INTO analytics.tp_sync_cycle"))
           return {
             rows: [
@@ -61,7 +77,7 @@ class FakePool implements PgPoolLike {
                 tenant_key: "openbeatz",
                 source_system: "ticketpay",
                 scope_hash: "a".repeat(64),
-                fence: 7,
+                fence: this.enforceTerminalLeaseConstraint ? this.leaseFence : 7,
                 status: "running",
                 started_at: "2026-09-25T12:00:00.000Z",
                 finished_at: null,
@@ -75,9 +91,19 @@ class FakePool implements PgPoolLike {
           text.includes("FROM analytics.tp_sync_cycle cycle") &&
           text.includes("tp_sync_lease lease")
         )
-          return this.fenceMatches
+          return (
+            this.enforceTerminalLeaseConstraint
+              ? this.leaseLifecycle === "active" && values?.[2] === this.leaseFence
+              : this.fenceMatches
+          )
             ? { rows: [{ ok: 1 } as unknown as Row], rowCount: 1 }
             : { rows: [], rowCount: 0 };
+        if (text.includes("UPDATE analytics.tp_sync_lease")) {
+          if (this.enforceTerminalLeaseConstraint && !text.includes("released_at"))
+            throw new Error("tp_sync_lease_check requires an explicit terminal release state");
+          if (this.enforceTerminalLeaseConstraint) this.leaseLifecycle = "released";
+          return { rows: [], rowCount: 1 };
+        }
         if (text.includes("SELECT row_id FROM analytics.tp_event_dim"))
           return this.eventRowId === undefined
             ? { rows: [], rowCount: 0 }
@@ -144,7 +170,7 @@ class FakePool implements PgPoolLike {
                 tenant_key: "openbeatz",
                 source_system: "ticketpay",
                 scope_hash: "a".repeat(64),
-                fence: 7,
+                fence: this.enforceTerminalLeaseConstraint ? this.leaseFence : 7,
                 status,
                 started_at: "2026-09-25T12:00:00.000Z",
                 finished_at: "2026-09-25T12:01:00.000Z",
@@ -365,6 +391,75 @@ describe("PostgresAnalyticsStore", () => {
       })
     ).rejects.toBeInstanceOf(AnalyticsFenceError);
     expect(fencedPool.calls.some((call) => call.text.includes("tp_ingest_projection"))).toBe(false);
+  });
+
+  it("releases a published fence explicitly so the next cycle acquires it without waiting for expiry", async () => {
+    const pool = new FakePool();
+    pool.enforceTerminalLeaseConstraint = true;
+    const store = new PostgresAnalyticsStore({ pool });
+
+    const firstCycle = await store.beginCycle({
+      scope,
+      requestedAt: "2026-09-25T12:00:00.000Z",
+      holderId: "analytics-worker-a"
+    });
+    await store.publishCycle({
+      scope,
+      cycleId: firstCycle.cycleId,
+      fence: firstCycle.fence,
+      publishedAt: "2026-09-25T12:01:00.000Z"
+    });
+    const nextCycle = await store.beginCycle({
+      scope,
+      requestedAt: "2026-09-25T12:01:00.000Z",
+      holderId: "analytics-worker-b"
+    });
+
+    expect(nextCycle.fence).toBe(firstCycle.fence + 1);
+    const leaseRelease = pool.calls.find((call) =>
+      call.text.includes("UPDATE analytics.tp_sync_lease")
+    );
+    expect(leaseRelease?.text).toContain("released_at");
+    const leaseAcquires = pool.calls.filter((call) =>
+      call.text.includes("INSERT INTO analytics.tp_sync_lease")
+    );
+    expect(leaseAcquires).toHaveLength(2);
+    expect(leaseAcquires[1]?.text).toContain("released_at IS NOT NULL");
+  });
+
+  it("releases a failed fence explicitly so a recovery cycle acquires it without waiting for expiry", async () => {
+    const pool = new FakePool();
+    pool.enforceTerminalLeaseConstraint = true;
+    const store = new PostgresAnalyticsStore({ pool });
+
+    const firstCycle = await store.beginCycle({
+      scope,
+      requestedAt: "2026-09-25T12:00:00.000Z",
+      holderId: "analytics-worker-a"
+    });
+    await store.failCycle({
+      scope,
+      cycleId: firstCycle.cycleId,
+      fence: firstCycle.fence,
+      failedAt: "2026-09-25T12:01:00.000Z",
+      errorCode: "sync_failed"
+    });
+    const nextCycle = await store.beginCycle({
+      scope,
+      requestedAt: "2026-09-25T12:01:00.000Z",
+      holderId: "analytics-worker-b"
+    });
+
+    expect(nextCycle.fence).toBe(firstCycle.fence + 1);
+    const leaseRelease = pool.calls.find((call) =>
+      call.text.includes("UPDATE analytics.tp_sync_lease")
+    );
+    expect(leaseRelease?.text).toContain("released_at");
+    const leaseAcquires = pool.calls.filter((call) =>
+      call.text.includes("INSERT INTO analytics.tp_sync_lease")
+    );
+    expect(leaseAcquires).toHaveLength(2);
+    expect(leaseAcquires[1]?.text).toContain("released_at IS NOT NULL");
   });
 
   it("fails closed to the writer role and terminalizes stale running work after a new fence", async () => {

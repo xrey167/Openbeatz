@@ -84,7 +84,11 @@ describe("TicketPAY live source locators", () => {
     );
 
     expect(bootstrap).toContain("\\if :{?analytics_migration_owner}");
-    expect(bootstrap).toContain('GRANT analytics_locator_guard TO :"analytics_migration_owner";');
+    expect(bootstrap).toContain('GRANT analytics_locator_guard TO :"analytics_migration_owner"');
+    expect(bootstrap).toContain("WITH ADMIN FALSE");
+    expect(bootstrap).toContain("WITH INHERIT FALSE");
+    expect(bootstrap).toContain("WITH SET TRUE");
+    expect(bootstrap).toContain("locator_guard_members_are_safe");
     expect(composeInit).toContain('--set="analytics_migration_owner=$POSTGRES_USER"');
     expect(createGrant).toBeGreaterThanOrEqual(0);
     expect(ownerTransfer).toBeGreaterThan(createGrant);
