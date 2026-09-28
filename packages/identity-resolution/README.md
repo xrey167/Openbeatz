@@ -85,7 +85,7 @@ TICKETPAY_EXPORT_FROM=2019-01-01T00:00:00Z
 OPENBEATZ_GET_BEARER_TOKEN=...
 OPENBEATZ_GET_PROJECT_IDS_JSON=["110b2730-762f-4858-9758-e7c267ae0189"]
 # optional
-OPENBEATZ_IDENTITY_PERSONALIZED_STATUSES_JSON=["personalized","repersonalized"]
+OPENBEATZ_IDENTITY_PERSONALIZED_STATUSES_JSON=["closed","auto_closed"]
 OPENBEATZ_IDENTITY_FESTIVAL_DOMAINS_JSON=["openbeatz.de"]
 OPENBEATZ_IDENTITY_DISPOSABLE_DOMAINS_JSON=[]
 OPENBEATZ_IDENTITY_HOTLINES_JSON=[]
@@ -120,9 +120,12 @@ name, e-mail, phone number, birth date, source id or key HMAC. A run is one
 transaction under an advisory lock and is idempotent: an unchanged input
 creates no observation, edge, cluster, link or merge-log row.
 
-`personalize_status` values, the GET `dateOfBirth` format and the SSO fill
-rate are open questions of the live dry run (§7.2 Q1–Q3); configure
-`OPENBEATZ_IDENTITY_PERSONALIZED_STATUSES_JSON` once Q1 is answered.
+The live OB26 data answers Q1: `personalize_status` is `closed` (49 296
+tickets), `not_necessary` (2 344), `auto_closed` (1 546) or `open` (702).
+`closed` and `auto_closed` carry holder data and are the default; for
+`closed` tickets the holder differs from the buyer in about 40 % of cases.
+The GET `dateOfBirth` format and the SSO fill rate (0 of 29 710 OB26 orders)
+remain to be confirmed in the dry run (Q2, Q3).
 
 ### Admission tickets (G5)
 

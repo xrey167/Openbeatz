@@ -22,7 +22,7 @@ export const dependencies = () => ({
 });
 
 export const OPTIONS: EngineOptions = {
-  personalizedStatuses: new Set(["personalized"]),
+  personalizedStatuses: new Set(["closed", "auto_closed"]),
   importDate: "2026-09-28"
 };
 
@@ -56,7 +56,7 @@ export const ticket = (
   created_iso: `${eventId - 1}-12-0${(id % 9) + 1}T10:05:00Z`,
   ...(person === null
     ? { personalize: false }
-    : { personalize: true, personalize_status: "personalized", ...person }),
+    : { personalize: true, personalize_status: "closed", ...person }),
   ...extra
 });
 

@@ -29,7 +29,12 @@ export interface IdentityConfig {
 }
 
 /** `personalize_status` values to confirm in the dry run (§7.2 Q1). */
-export const DEFAULT_PERSONALIZED_STATUSES = ["personalized", "repersonalized"] as const;
+/**
+ * TicketPAY `personalize_status` values of OB26: closed (49 296), not_necessary (2 344),
+ * auto_closed (1 546), open (702). Only closed and auto_closed carry holder data; open and
+ * not_necessary tickets still hold the buyer's data.
+ */
+export const DEFAULT_PERSONALIZED_STATUSES = ["closed", "auto_closed"] as const;
 
 const idList = z.array(z.union([z.string().trim().min(1), z.number().int().positive()])).min(1);
 const stringList = z.array(z.string().trim().min(1));

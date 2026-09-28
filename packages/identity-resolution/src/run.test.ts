@@ -32,7 +32,7 @@ describe("configuration and collection (no provider calls)", () => {
     const config = parseIdentityConfig(environment);
     expect(config.ticketpay.eventIds).toEqual([2023, 2025]);
     expect(config.get?.projectIds).toHaveLength(1);
-    expect([...config.personalizedStatuses]).toEqual(["personalized", "repersonalized"]);
+    expect([...config.personalizedStatuses]).toEqual(["closed", "auto_closed"]);
     expect(() =>
       parseIdentityConfig({ ...environment, OPENBEATZ_IDENTITY_HMAC_SECRET: STORE_SECRET })
     ).toThrow(/must differ/);
