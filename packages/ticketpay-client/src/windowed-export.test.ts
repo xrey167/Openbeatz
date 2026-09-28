@@ -97,6 +97,183 @@ describe("TicketPAY windowed export", () => {
   });
 });
 
+interface FakeRecord {
+  readonly id: number;
+  readonly created_iso: string;
+}
+
+interface FakeEndpointOptions {
+  /** Largest page the endpoint really delivers, whatever `per_page` asks for. */
+  readonly maxPageSize?: number;
+  /** Total the endpoint reports for a window (default: the true matching count, capped). */
+  readonly reportTotal?: (matchingCount: number) => number;
+  /** Widens the inclusive window bounds by this many seconds (overlapping windows). */
+  readonly overlapSeconds?: number;
+  /** Rewrites a delivered page, e.g. to simulate an unstable sort order. */
+  readonly tamper?: (data: FakeRecord[], page: number) => FakeRecord[];
+}
+
+/** A fake export with offset paging, a hard cap and optional provider misbehavior. */
+const fakeEndpoint = (records: readonly FakeRecord[], options: FakeEndpointOptions = {}) => {
+  const requests: string[] = [];
+  const fetch: TicketpayFetch = (url) => {
+    const query = new URL(url).searchParams;
+    const slack = (options.overlapSeconds ?? 0) * 1_000;
+    const from = Date.parse(query.get("from") ?? "1970-01-01T00:00:00Z") - slack;
+    const to = Date.parse(query.get("to") ?? "2100-01-01T00:00:00Z") + slack;
+    const perPage = Math.min(Number(query.get("per_page")), options.maxPageSize ?? 500);
+    const page = Number(query.get("page") ?? "1");
+    requests.push(`${query.get("from")}..${query.get("to")}#${page}`);
+    const matching = records.filter(
+      (r) => Date.parse(r.created_iso) >= from && Date.parse(r.created_iso) <= to
+    );
+    const delivered = matching.slice((page - 1) * perPage, page * perPage);
+    const data = options.tamper?.(delivered, page) ?? delivered;
+    const total = (options.reportTotal ?? ((count) => Math.min(count, 10)))(matching.length);
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ total, page, size: data.length, data })
+    });
+  };
+  return { fetch, requests };
+};
+
+const readAll = async (
+  records: readonly FakeRecord[],
+  endpointOptions: FakeEndpointOptions,
+  exportOptions: Parameters<ReturnType<typeof createTicketpayClient>["orders"]["iterateAll"]>[1]
+): Promise<number[]> => {
+  const { fetch } = fakeEndpoint(records, endpointOptions);
+  const client = createTicketpayClient({ apiKey: "key", fetch });
+  const ids: number[] = [];
+  for await (const order of client.orders.iterateAll({}, exportOptions)) ids.push(Number(order.id));
+  return ids;
+};
+
+const boundaryRecords: readonly FakeRecord[] = Array.from({ length: 45 }, (_, index) => ({
+  id: index + 1,
+  // Groups of five share one second, so identical timestamps sit on window and page boundaries.
+  created_iso: new Date(Date.parse("2026-03-01T00:00:00Z") + Math.floor(index / 5) * 1_000)
+    .toISOString()
+    .replace(".000Z", "Z")
+}));
+
+const boundaryWindow = { from: "2026-03-01T00:00:00Z", to: "2026-03-01T00:01:00Z" } as const;
+
+describe("TicketPAY windowed export completeness", () => {
+  it("does not lose rows when the endpoint delivers smaller pages than requested", async () => {
+    const ids = await readAll(
+      boundaryRecords,
+      { maxPageSize: 3, reportTotal: (count) => count },
+      { ...boundaryWindow, perPage: 8, capThreshold: 10_000 }
+    );
+    expect(ids).toEqual(boundaryRecords.map((r) => r.id));
+  });
+
+  it("splits windows with more rows than one page and keeps rows on boundaries", async () => {
+    for (const perPage of [1, 4, 5, 6, 7, 45, 100]) {
+      const ids = await readAll(
+        boundaryRecords,
+        { reportTotal: (count) => count },
+        { ...boundaryWindow, perPage, capThreshold: 10_000 }
+      );
+      expect(ids).toEqual(boundaryRecords.map((r) => r.id));
+    }
+  });
+
+  it("splits a window whose page is exactly full", async () => {
+    const { fetch, requests } = fakeEndpoint(boundaryRecords, { reportTotal: (count) => count });
+    const client = createTicketpayClient({ apiKey: "key", fetch });
+    const ids: number[] = [];
+    for await (const order of client.orders.iterateAll(
+      {},
+      { ...boundaryWindow, perPage: 45, capThreshold: 10_000 }
+    ))
+      ids.push(Number(order.id));
+    expect(ids).toHaveLength(45);
+    expect(requests.length).toBeGreaterThan(2);
+  });
+
+  it("counts every row exactly once when windows overlap", async () => {
+    const ids = await readAll(
+      boundaryRecords,
+      { overlapSeconds: 2, reportTotal: (count) => count },
+      { ...boundaryWindow, perPage: 6, capThreshold: 10_000 }
+    );
+    expect([...ids].sort((a, b) => a - b)).toEqual(boundaryRecords.map((r) => r.id));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("fails when the received rows do not match the reported total", async () => {
+    await expect(
+      readAll(
+        boundaryRecords.slice(0, 3),
+        { reportTotal: () => 5 },
+        { ...boundaryWindow, perPage: 100, capThreshold: 10_000 }
+      )
+    ).rejects.toThrow("reported 5 records but 3 were received");
+  });
+
+  it("yields nothing from a window that fails its count check", async () => {
+    const { fetch } = fakeEndpoint(boundaryRecords.slice(0, 3), { reportTotal: () => 4 });
+    const client = createTicketpayClient({ apiKey: "key", fetch });
+    const ids: number[] = [];
+    await expect(
+      (async () => {
+        for await (const order of client.orders.iterateAll({}, boundaryWindow))
+          ids.push(Number(order.id));
+      })()
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(ids).toEqual([]);
+  });
+
+  it("reads identical-timestamp rows that exceed one page under the count check", async () => {
+    const sameSecond = boundaryRecords.slice(0, 6).map((r) => ({
+      ...r,
+      created_iso: "2026-03-01T10:00:00Z"
+    }));
+    const ids = await readAll(
+      sameSecond,
+      {},
+      { from: "2026-03-01T10:00:00Z", to: "2026-03-01T10:00:00Z", perPage: 4, capThreshold: 10 }
+    );
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("reports identical-timestamp rows that cannot be paged consistently", async () => {
+    const sameSecond = boundaryRecords.slice(0, 6).map((r) => ({
+      ...r,
+      created_iso: "2026-03-01T10:00:00Z"
+    }));
+    await expect(
+      readAll(
+        sameSecond,
+        // An unstable sort order repeats the first row and skips the last one on page two.
+        {
+          tamper: (data, page) =>
+            page === 2 ? [sameSecond[0] as FakeRecord, data[0] as FakeRecord] : data
+        },
+        { from: "2026-03-01T10:00:00Z", to: "2026-03-01T10:00:00Z", perPage: 4, capThreshold: 10 }
+      )
+    ).rejects.toThrow("refusing to continue with an incomplete export");
+  });
+
+  it("reports a single second that reaches the cap instead of truncating", async () => {
+    const sameSecond = Array.from({ length: 30 }, (_, index) => ({
+      id: index + 1,
+      created_iso: "2026-03-01T10:00:00Z"
+    }));
+    await expect(
+      readAll(
+        sameSecond,
+        { reportTotal: (count) => count },
+        { from: "2026-03-01T10:00:00Z", to: "2026-03-01T10:00:00Z", perPage: 5, capThreshold: 10 }
+      )
+    ).rejects.toThrow("30 (at least 10) records within 2026-03-01T10:00:00Z..2026-03-01T10:00:00Z");
+  });
+});
+
 describe("TicketPAY live contract", () => {
   it("accepts the documented and observed field shapes", async () => {
     const payloads: Record<string, unknown> = {

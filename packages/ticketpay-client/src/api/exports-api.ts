@@ -132,9 +132,19 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
 
   /**
    * Reads a complete export regardless of TicketPAY's 10 000-record cap. The
-   * period is split into `created_iso` windows until every window reports
-   * fewer records than the cap; windows are read oldest first and every record
-   * is yielded once, even when it lies on a window boundary.
+   * period is split into whole-second `created_iso` windows (inclusive bounds)
+   * until every window is read completely by a single page: a window that
+   * returns a full page, reports the cap, or reports more records than it
+   * delivered is split again. Windows are read oldest first and every record
+   * is yielded once by its id, even when windows overlap.
+   *
+   * Nothing is ever dropped silently. After a window is read, the number of
+   * distinct records received must equal the `total` the API reported for it;
+   * otherwise a descriptive error is thrown before any record of that window
+   * is yielded. A single second that holds more records than fit on one page
+   * cannot be split further; it is then read page by page under the same
+   * count check, and reported as an error when it hits the cap or the count
+   * does not match.
    */
   public async *iterateAll(
     filter: Omit<F, "from" | "to" | "filterBy" | "page" | "perPage"> = {} as Omit<
@@ -144,55 +154,80 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     options: TicketpayWindowedExportOptions = {}
   ): AsyncGenerator<z.output<T>, void, undefined> {
     const capThreshold = options.capThreshold ?? TICKETPAY_TOTAL_CAP;
-    const minWindowMs = options.minWindowMs ?? 1_000;
+    const minWindowSeconds = Math.ceil((options.minWindowMs ?? 1_000) / 1_000) - 1;
     const perPage = options.perPage ?? 500;
     const request = options.signal === undefined ? {} : { signal: options.signal };
-    const start = toMilliseconds(options.from, Date.parse("2000-01-01T00:00:00Z"));
-    const end = toMilliseconds(options.to, Date.now());
+    const start = Math.floor(
+      toMilliseconds(options.from, Date.parse("2000-01-01T00:00:00Z")) / 1_000
+    );
+    const end = Math.floor(toMilliseconds(options.to, Date.now()) / 1_000);
     if (end < start) throw new ValidationError("TicketPAY export end lies before its start");
 
     const seen = new Set<string>();
+    // Windows in whole seconds since the epoch, both bounds inclusive.
     const pending: Array<readonly [number, number]> = [[start, end]];
     while (pending.length > 0) {
       const [from, to] = pending.pop() as readonly [number, number];
+      const fromIso = isoSecond(from * 1_000);
+      const toIso = isoSecond(to * 1_000);
+      const label = `${fromIso}..${toIso}`;
       const windowFilter = {
         ...filter,
         filterBy: "created_iso",
-        from: isoSecond(from),
-        to: isoSecond(to),
+        from: fromIso,
+        to: toIso,
         perPage
       } as unknown as F;
       const first = await this.list({ ...windowFilter, page: 1 }, request);
-      if (first.total >= capThreshold) {
-        if (to - from <= minWindowMs) {
-          throw new ValidationError(
-            `TicketPAY export ${this.path} has ${capThreshold}+ records within ${isoSecond(from)}; it cannot be split further`
-          );
-        }
+      const complete =
+        first.total < capThreshold &&
+        first.items.length >= first.total &&
+        first.items.length < perPage;
+      const isSingleSecond = to - from <= minWindowSeconds;
+      if (!complete && !isSingleSecond) {
         const middle = from + Math.floor((to - from) / 2);
         // Later half first on the stack, so the earlier half is read first.
-        pending.push([middle + 1_000, to], [from, middle]);
+        pending.push([middle + 1, to], [from, middle]);
         continue;
       }
-      options.onWindow?.({ from: isoSecond(from), to: isoSecond(to), total: first.total });
+      if (first.total >= capThreshold) {
+        throw new ValidationError(
+          `TicketPAY export ${this.path} has ${first.total} (at least ${capThreshold}) records within ${label}; it cannot be split further`
+        );
+      }
+
+      const received: Array<z.output<T>> = [];
+      const windowIds = new Set<string>();
+      let distinct = 0;
       let page: TicketpayPage<z.output<T>> = first;
       for (;;) {
         for (const item of page.items) {
           const id = (item as { readonly id?: unknown }).id;
           if (typeof id === "string" || typeof id === "number") {
             const key = String(id);
-            if (seen.has(key)) continue;
-            seen.add(key);
+            if (windowIds.has(key)) continue;
+            windowIds.add(key);
           }
-          yield item;
+          distinct += 1;
+          received.push(item);
         }
-        if (page.nextPage === undefined) break;
-        if (page.nextPage <= page.page) {
-          throw new ValidationError(
-            `TicketPAY export ${this.path} did not advance beyond page ${page.page}`
-          );
+        if (distinct >= first.total || page.items.length === 0) break;
+        page = await this.list({ ...windowFilter, page: page.page + 1 }, request);
+      }
+      if (distinct !== first.total) {
+        throw new ValidationError(
+          `TicketPAY export ${this.path} window ${label} reported ${first.total} records but ${distinct} were received; refusing to continue with an incomplete export`
+        );
+      }
+      options.onWindow?.({ from: fromIso, to: toIso, total: first.total });
+      for (const item of received) {
+        const id = (item as { readonly id?: unknown }).id;
+        if (typeof id === "string" || typeof id === "number") {
+          const key = String(id);
+          if (seen.has(key)) continue;
+          seen.add(key);
         }
-        page = await this.list({ ...windowFilter, page: page.nextPage }, request);
+        yield item;
       }
     }
   }

@@ -176,6 +176,25 @@ describe("GET client iterators", () => {
     ]);
   });
 
+  it("reports a full maximum-size page that cannot advance instead of truncating", async () => {
+    const { transport } = recordingTransport((request) => {
+      const count = request.query?.limit === GET_MAX_PAGE_SIZE ? GET_MAX_PAGE_SIZE : 1;
+      return {
+        data: Array.from({ length: count }, (_, index) => ({
+          id: `123e4567-e89b-12d3-a456-${String(index).padStart(12, "0")}`,
+          updateDate
+        })),
+        next: "position-1",
+        nextAvailable: true
+      };
+    });
+    const client = new GetClient(transport);
+
+    await expect(collect(client.projects.iterate({ limit: 1 }))).rejects.toThrow(
+      "cannot advance past a position holding at least 5000 records"
+    );
+  });
+
   it("reports a cursor cycle as a provider fault", async () => {
     const { transport } = recordingTransport((request) => ({
       data: [{ id: projectId, updateDate }],
