@@ -27,21 +27,21 @@ die Verknüpfungsschicht (`ob_source_record`, `ob_source_observation`,
 `ob_source_relation`, `ob_*_source_link`) und das universelle Posten-Ledger
 `openbeatz_ledger.ob_posting_line`. Dieses Modell baut darauf auf:
 
-| NAV-Tabelle in diesem Modell | Umsetzung im `openbeatz-store`                                           |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| 50001 OB Source Record       | `openbeatz_link.ob_source_record` (unverändert)                          |
-| 50002 OB Source Link         | `ob_customer_source_link`, `ob_item_source_link`, `ob_event_source_link` |
-| 50003 OB Source Bridge       | **umgesetzt**: `openbeatz_link.ob_source_bridge` (Migration 0005)        |
-| 50004 OB Import Run          | `openbeatz_sync.ob_import_run`                                           |
-| 50010 OB Customer            | `openbeatz.ob_customer`                                                  |
-| 50011 OB Customer Identity   | **neu**: SSO- und E-Mail-HMAC-Identitäten je Debitor                     |
-| 50020 OB Event               | `openbeatz.ob_event`, Editionsfelder seit Migration 0007                 |
-| 50021–50024 Veranstaltung    | **umgesetzt**: Festival, Ort, Tag, Referenz (Migration 0007)             |
-| 50030 OB Item                | `openbeatz.ob_item`, erweitert in Migration 0008                         |
-| 50031–50046 Artikelkatalog   | **umgesetzt**: Variante, Referenz, Kategorie usw. (Migration 0008)       |
-| 50055–50060 Buchungsgruppen  | **umgesetzt**: `openbeatz_ledger`, Status `pruefung` (Migration 0008)    |
-| 50100–50121 Belege           | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten     |
-| 50200–50203 Posten           | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`    |
+| NAV-Tabelle in diesem Modell            | Umsetzung im `openbeatz-store`                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 50001 OB Source Record                  | `openbeatz_link.ob_source_record` (unverändert)                                                |
+| 50002 OB Source Link                    | `ob_customer_source_link`, `ob_item_source_link`, `ob_event_source_link`                       |
+| 50003 OB Source Bridge                  | **umgesetzt**: `openbeatz_link.ob_source_bridge` (Migration 0005)                              |
+| 50004 OB Import Run                     | `openbeatz_sync.ob_import_run`                                                                 |
+| 50010 OB Customer                       | `openbeatz.ob_customer`                                                                        |
+| 50011 OB Customer Identity              | **neu**: SSO- und E-Mail-HMAC-Identitäten je Debitor                                           |
+| 50020 OB Event                          | `openbeatz.ob_event`, Editionsfelder seit Migration 0007                                       |
+| 50021–50024 Veranstaltung               | **umgesetzt**: Festival, Ort, Tag, Referenz (Migration 0007)                                   |
+| 50030 OB Item                           | `openbeatz.ob_item`, erweitert in Migration 0008                                               |
+| 50031–50039, 50041–50046 Artikelkatalog | **umgesetzt** (ohne 50040 Verkaufsstelle): Variante, Referenz, Kategorie usw. (Migration 0008) |
+| 50055–50060 Buchungsgruppen             | **umgesetzt**: `openbeatz_ledger`, Status `pruefung` (Migration 0008)                          |
+| 50100–50121 Belege                      | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten                           |
+| 50200–50203 Posten                      | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`                          |
 
 **Systembrücke (umgesetzt):** `openbeatz_link.validate_source_relation_origin`
 verbietet weiterhin jede `ob_source_relation`, die GET und TicketPAY direkt

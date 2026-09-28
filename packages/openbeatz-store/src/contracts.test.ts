@@ -168,9 +168,23 @@ describe("OpenBeatz Store runtime contracts", () => {
         ...draft,
         itemRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f",
         itemReferenceRowId: "5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        itemReferenceKeyNo: "booking_fee",
+        itemReferenceKeyQualifier: "provider",
         itemResolution: "rule_verified"
       }).itemResolution
     ).toBe("rule_verified");
+    // The reference path always states the source key it proves.
+    expect(() =>
+      parseOpenbeatzPostingDraft({
+        ...draft,
+        itemRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f",
+        itemReferenceRowId: "5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        itemResolution: "rule_verified"
+      })
+    ).toThrow(/source key it proves/);
+    expect(() =>
+      parseOpenbeatzPostingDraft({ ...draft, itemReferenceKeyNo: "booking_fee" })
+    ).toThrow(/source key it proves/);
   });
 
   it("models festival editions with edition codes and plain event days", () => {
@@ -295,6 +309,20 @@ describe("OpenBeatz Store runtime contracts", () => {
         status: "active"
       })
     ).toThrow(/never active/);
+    const ticketType = {
+      ...reference,
+      sourceSystemCode: "get",
+      referenceType: "get_ticket_type",
+      linkMethod: "manual_verified",
+      evidenceReference: "review/synthetic",
+      referenceQualifier: undefined,
+      mappingRuleRowId: undefined,
+      eventRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f"
+    } as const;
+    expect(isOpenbeatzItemReference({ ...ticketType, referenceNo: "[konto] Manager" })).toBe(true);
+    expect(() =>
+      parseOpenbeatzItemReference({ ...ticketType, referenceNo: "Manager 04A1B2C3D4E5F6" })
+    ).toThrow(/masked names/);
   });
 
   it("lets only deterministic rules auto-link and enforces four eyes", () => {

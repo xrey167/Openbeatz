@@ -167,7 +167,7 @@ one item master across TicketPAY, GET, Odoo and all editions.
 | 50044        | `openbeatz.ob_allotment`                                            | allotments per edition (planned manually)                                                             |
 | 50045, 50046 | `openbeatz.ob_unit_of_measure`, `ob_issue_type`                     | units; issue types with default business and VAT business groups                                      |
 | 50055–50058  | `openbeatz_ledger.ob_*_posting_group`                               | product, VAT product, business and VAT business posting groups                                        |
-| 50059, 50060 | `openbeatz_ledger.ob_general_posting_setup`, `ob_vat_posting_setup` | posting matrix (edition row before default) and VAT matrix, released by accounting                    |
+| 50059, 50060 | `openbeatz_ledger.ob_general_posting_setup`, `ob_vat_posting_setup` | posting matrix (released edition row before released default) and VAT matrix, released by accounting  |
 
 Rules enforced by the database:
 
@@ -190,7 +190,9 @@ Rules enforced by the database:
   `manual_verified`. Approved rules are frozen.
 - `ob_item_source_link` gains `rule_verified`, `item_variant_row_id` and
   `item_reference_row_id` (a link repeats item, variant and method of its
-  active reference; rule-verified links require it).
+  active reference, the reference type must fit the resource of the linked
+  record, and rule-verified links require it). TicketPAY fees and vouchers are
+  linked rule or manually verified, never source verified.
 - `ob_posting_line` gains `item_resolution` next to `relation_resolution`
   (customer and event) plus variant, unit, issue type, business group, group
   and category snapshots, price phase class, sales price, item reference,
@@ -198,8 +200,23 @@ Rules enforced by the database:
   event and an unknown item is valid. The item is proven by a source link
   (direct, relation or bridge; a named variant must match) or by an active
   item reference whose method, reference type, edition and source record fit
-  the fact, so fee and GET system lines need no link per line.
-- Review labels must not contain e-mail addresses or chip ids.
+  the fact and whose `reference_no`/`reference_qualifier` equal the source key
+  the line states in `item_reference_key_no`/`item_reference_key_qualifier`
+  (required exactly with a reference), so fee and GET system lines need no
+  link per line. The projector sets that key from the fact; the store only
+  holds HMACs of source records and cannot re-derive it.
+- `resolve_general_posting_setup` uses released rows only: a draft edition row
+  never replaces the released default.
+- `days_before_festival_start` of a price phase is re-derived when the
+  festival days or the time zone of its edition change.
+- GET ticket types are stored as masked names (account and holder names are
+  replaced by the projector). Ticket-type and manual reference keys, review
+  keys and review labels must not contain e-mail addresses or chip ids; keys
+  never appear in error messages.
+- Items that exist before 0008 are parked per tenant in the technical leaf
+  `TEC-UNK` with the groups `TECHNISCH`/`UST-OFFEN` (blocked, never
+  released), a unit mapped from the old `base_unit` (fallback `STUECK`), the
+  variant `STANDARD` and status `review`; stage 3 re-assigns them.
 
 `seedReferenceCatalog(client, tenantKey)` (see `src/reference-data.ts`) writes
 the reference catalogs without source relation for one tenant, idempotently:
@@ -216,7 +233,9 @@ end.
 
 The SQL cases run against PostgreSQL 16 when
 `OPENBEATZ_STORE_TEST_DATABASE_URL` points to an empty scratch database
-(`src/catalog.db.test.ts`, synthetic data only).
+(`src/catalog.db.test.ts`, synthetic data only). `src/legacy-items.db.test.ts`
+uses the same connection to create and drop its own database and applies 0008
+over synthetic items written under 0000–0007.
 
 ## Movements, postings, and analytics
 

@@ -552,31 +552,33 @@ describe.skipIf(databaseUrl === undefined)(
         );
       });
 
-      it("resolves the posting matrix per edition before the default", async () => {
+      it("resolves the released posting matrix per edition before the default", async () => {
         const result = await writer(async (client) => {
           const event = await insertEvent(client, { year: 2033, edition: "SY33" });
+          const draftEvent = await insertEvent(client, { year: 2043, edition: "SY43" });
           await client.query(
             `INSERT INTO openbeatz_ledger.ob_general_posting_setup
-             (tenant_key, business_posting_group_code, product_posting_group_code, event_row_id, revenue_position_code)
-           VALUES (current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', NULL, 'SY-DEFAULT'),
-                  (current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $1, 'SY33-26-15-024')`,
-            [event]
+             (tenant_key, business_posting_group_code, product_posting_group_code, event_row_id, revenue_position_code,
+              release_status, approved_by, approved_at)
+           VALUES (current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', NULL, 'SY-DEFAULT',
+                   'freigegeben', 'role:buchhaltung', now()),
+                  (current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $1, 'SY33-26-15-024',
+                   'freigegeben', 'role:buchhaltung', now()),
+                  (current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $2, 'SY43-DRAFT',
+                   'pruefung', NULL, NULL)`,
+            [event, draftEvent]
           );
-          const specific = await one<{ revenue_position_code: string }>(
-            client,
-            `SELECT revenue_position_code FROM openbeatz_ledger.resolve_general_posting_setup(
-             current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $1)`,
-            [event]
-          );
-          const fallback = await one<{ revenue_position_code: string }>(
-            client,
-            `SELECT revenue_position_code FROM openbeatz_ledger.resolve_general_posting_setup(
-             current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $1)`,
-            [randomUUID()]
-          );
-          return [specific.revenue_position_code, fallback.revenue_position_code];
+          const resolve = (edition: string) =>
+            one<{ revenue_position_code: string }>(
+              client,
+              `SELECT revenue_position_code FROM openbeatz_ledger.resolve_general_posting_setup(
+               current_setting('app.tenant_key'), 'FREIKONTINGENT', 'EINTRITT', $1)`,
+              [edition]
+            ).then((row) => row.revenue_position_code);
+          return [await resolve(event), await resolve(randomUUID()), await resolve(draftEvent)];
         });
-        expect(result).toEqual(["SY33-26-15-024", "SY-DEFAULT"]);
+        // A draft edition row never replaces the released default.
+        expect(result).toEqual(["SY33-26-15-024", "SY-DEFAULT", "SY-DEFAULT"]);
       });
 
       it("derives price phase position and class", async () => {
@@ -612,6 +614,45 @@ describe.skipIf(databaseUrl === undefined)(
           [10, "1.000", "LETZTE"],
           [11, "1.010", "TAGESKASSE"]
         ]);
+      });
+
+      it("re-derives the days before the festival when event days or the time zone change", async () => {
+        const days = await writer(async (client) => {
+          const event = await insertEvent(client, { year: 2044, edition: "SY44" });
+          const phase = await one<{ row_id: string; days: number | null }>(
+            client,
+            `INSERT INTO openbeatz.ob_price_phase
+             (tenant_key, event_row_id, schema_code, phase_no, phase_count, is_box_office, first_sales_start)
+           VALUES (current_setting('app.tenant_key'), $1, 'P10', 1, 10, FALSE, '2044-06-30T22:30:00Z')
+           RETURNING row_id, days_before_festival_start AS days`,
+            [event]
+          );
+          const current = () =>
+            one<{ days: number | null }>(
+              client,
+              "SELECT days_before_festival_start AS days FROM openbeatz.ob_price_phase WHERE row_id = $1",
+              [phase.row_id]
+            ).then((row) => row.days);
+          // 2044-07-29 is a Friday.
+          const festivalDay = await one<{ row_id: string }>(
+            client,
+            `INSERT INTO openbeatz.ob_event_day (tenant_key, event_row_id, day_date, day_code, day_no, weekday, is_festival_day)
+           VALUES (current_setting('app.tenant_key'), $1, '2044-07-29', 'FR', 0, 5, TRUE) RETURNING row_id`,
+            [event]
+          );
+          const afterDay = await current();
+          await client.query("UPDATE openbeatz.ob_event SET timezone = 'UTC' WHERE row_id = $1", [
+            event
+          ]);
+          const afterTimezone = await current();
+          await client.query(
+            "UPDATE openbeatz.ob_event_day SET is_festival_day = FALSE, day_code = 'ANREISE', day_no = -1 WHERE row_id = $1",
+            [festivalDay.row_id]
+          );
+          return [phase.days, afterDay, afterTimezone, await current()];
+        });
+        // 22:30 UTC on June 30 is already July 1 in Berlin, but not in UTC.
+        expect(days).toEqual([null, 28, 29, null]);
       });
 
       it("lets only deterministic rules auto-link, under the four-eyes principle", async () => {
@@ -816,14 +857,16 @@ describe.skipIf(databaseUrl === undefined)(
             itemResolution?: string;
             event?: string | null;
             relation?: string;
+            key?: readonly [string, string | null] | null;
           }
         ) =>
           client.query(
             `INSERT INTO openbeatz_ledger.ob_posting_line
              (tenant_key, posting_group_row_id, source_observation_row_id, source_system, source_resource, posting_kind,
               posting_leg, event_row_id, relation_resolution, item_row_id, item_variant_row_id, item_reference_row_id,
-              item_resolution, effective_at)
-           VALUES (current_setting('app.tenant_key'), $1, $2, 'ticketpay', 'ticketpay:fees', 'fee_observed', $3, $4, $5, $6, $7, $8, $9, now())`,
+              item_resolution, item_reference_key_no, item_reference_key_qualifier, effective_at)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'ticketpay', 'ticketpay:fees', 'fee_observed', $3, $4, $5, $6, $7, $8, $9,
+             $10, $11, now())`,
             [
               context.group,
               context.observation,
@@ -833,7 +876,12 @@ describe.skipIf(databaseUrl === undefined)(
               input.item ?? null,
               input.variant ?? null,
               input.reference ?? null,
-              input.itemResolution ?? "unresolved"
+              input.itemResolution ?? "unresolved",
+              ...(input.key === undefined
+                ? input.reference
+                  ? ["booking_fee", "provider"]
+                  : [null, null]
+                : (input.key ?? [null, null]))
             ]
           );
         // A known event with an unknown item is a valid line now.
@@ -856,6 +904,29 @@ describe.skipIf(databaseUrl === undefined)(
               itemResolution: "source_verified"
             }),
           /does not prove/
+        );
+        // The reference proves only the source key it names: another fee
+        // type or another qualifier (customer instead of provider) fails.
+        for (const [leg, key] of [
+          [7, ["ticket_fee", "provider"]],
+          [8, ["booking_fee", "customer"]],
+          [9, ["booking_fee", null]]
+        ] as const)
+          await rejects(
+            (client) =>
+              line(client, {
+                leg,
+                item: context.fee.row_id,
+                reference: context.reference,
+                itemResolution: "rule_verified",
+                key
+              }),
+            /does not prove/
+          );
+        // A source key only comes with the reference it is checked against.
+        await rejects(
+          (client) => line(client, { leg: 10, key: ["booking_fee", "provider"] }),
+          /ob_posting_line_item_reference_key_valid/
         );
         await rejects(
           (client) =>
@@ -885,6 +956,111 @@ describe.skipIf(databaseUrl === undefined)(
             [fee.row_id, await sourceRecord(client, "ticketpay", "ticketpay:fees")]
           );
         }, /ob_item_source_link_rule_evidence_valid/);
+      });
+
+      it("links a source record only through a reference of its own resource", async () => {
+        const setup = await writer(async (client) => {
+          const fee = await insertItem(client, {
+            category: "GEB-ANB-GSC",
+            kind: "fee_provider",
+            group: "ANBGEB"
+          });
+          const rule = await one<{ row_id: string }>(
+            client,
+            `INSERT INTO openbeatz_link.ob_item_mapping_rule
+             (tenant_key, rule_code, priority, source_system_code, reference_type, match_field, match_operator,
+              match_pattern, result_mode, status, created_by, approved_by, approved_at)
+           VALUES (current_setting('app.tenant_key'), 'TPF-06', 10, 'ticketpay', 'tp_fee_type', 'fee_type_sign',
+             'equals', 'voucher_fee', 'auto_link', 'approved', 'role:ticketing', 'role:buchhaltung', now())
+           RETURNING row_id`
+          );
+          const feeReference = await one<{ row_id: string }>(
+            client,
+            `INSERT INTO openbeatz_link.ob_item_reference
+             (tenant_key, item_row_id, item_variant_row_id, source_system_code, reference_type, reference_no,
+              reference_qualifier, link_method, mapping_rule_row_id, status, evidence_reference, linked_at)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'ticketpay', 'tp_fee_type', 'voucher_fee', 'provider',
+             'rule_verified', $3, 'active', 'rule:TPF-06@1', now())
+           RETURNING row_id`,
+            [fee.row_id, fee.variants.STANDARD, rule.row_id]
+          );
+          const odooReference = await one<{ row_id: string }>(
+            client,
+            `INSERT INTO openbeatz_link.ob_item_reference
+             (tenant_key, item_row_id, item_variant_row_id, source_system_code, reference_type, reference_no,
+              link_method, status, linked_at)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'odoo', 'odoo_product', '4711', 'source_verified', 'active', now())
+           RETURNING row_id`,
+            [fee.row_id, fee.variants.STANDARD]
+          );
+          return { fee, feeReference: feeReference.row_id, odooReference: odooReference.row_id };
+        });
+        const link = async (client: Client, resource: string, method: string, reference: string) =>
+          client.query(
+            `INSERT INTO openbeatz_link.ob_item_source_link
+             (tenant_key, item_row_id, item_variant_row_id, source_record_row_id, link_method, evidence_reference,
+              item_reference_row_id, linked_at)
+           VALUES (current_setting('app.tenant_key'), $1, $2, $3, $4, $5, $6, now())`,
+            [
+              setup.fee.row_id,
+              setup.fee.variants.STANDARD,
+              await sourceRecord(client, "ticketpay", resource),
+              method,
+              method === "rule_verified" ? "rule:TPF-06@1" : null,
+              reference
+            ]
+          );
+        // An Odoo reference proves no TicketPAY fee, and fees are never source verified.
+        await rejects(
+          (client) => link(client, "ticketpay:fees", "source_verified", setup.odooReference),
+          /Unsupported source resource|cannot link/
+        );
+        await rejects(
+          (client) => link(client, "ticketpay:products", "source_verified", setup.odooReference),
+          /cannot link/
+        );
+        // A fee-type reference does not link a voucher.
+        await rejects(
+          (client) => link(client, "ticketpay:vouchers", "rule_verified", setup.feeReference),
+          /cannot link/
+        );
+        await writer((client) =>
+          link(client, "ticketpay:fees", "rule_verified", setup.feeReference)
+        );
+      });
+
+      it("keeps GET ticket-type keys masked", async () => {
+        const event = await writer((client) =>
+          insertEvent(client, { year: 2045, edition: "SY45" })
+        );
+        const reference = (client: Client, key: string) =>
+          insertItem(client, { category: "ERL-ZUS-DIE" }).then((item) =>
+            client.query(
+              `INSERT INTO openbeatz_link.ob_item_reference
+               (tenant_key, item_row_id, source_system_code, reference_type, reference_no, event_row_id,
+                link_method, status, evidence_reference, linked_at)
+             VALUES (current_setting('app.tenant_key'), $1, 'get', 'get_ticket_type', $2, $3,
+               'manual_verified', 'active', 'review/synthetic', now())`,
+              [item.row_id, key, event]
+            )
+          );
+        await rejects(
+          (client) => reference(client, "Manager 04A1B2C3D4E5F6"),
+          /ob_item_reference_no_valid/
+        );
+        await rejects(
+          (client) => reference(client, "someone@example.org"),
+          /ob_item_reference_no_valid/
+        );
+        await writer((client) => reference(client, "[konto] Manager"));
+        await rejects(
+          (client) =>
+            client.query(
+              `INSERT INTO openbeatz_link.ob_item_mapping_review (tenant_key, source_system_code, reference_type, reference_no, reason_code)
+             VALUES (current_setting('app.tenant_key'), 'get', 'get_ticket_type', 'Transfer 04A1B2C3D4E5F6', 'no_rule')`
+            ),
+          /ob_item_mapping_review_no_valid/
+        );
       });
 
       it("needs an edition code for sales prices and packages for components", async () => {

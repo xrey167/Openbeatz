@@ -511,6 +511,19 @@ export const openbeatzPostingDraftSchema = z
     itemResolution: z.enum(openbeatzItemResolutionValues).default("unresolved"),
     itemVariantRowId: uuidSchema.optional(),
     itemReferenceRowId: uuidSchema.optional(),
+    /** Source key of the fact the reference path was resolved from; required with a reference. */
+    itemReferenceKeyNo: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((key) => !key.includes("@"), "Item reference keys never contain an e-mail address")
+      .optional(),
+    itemReferenceKeyQualifier: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine((key) => !key.includes("@"), "Item reference keys never contain an e-mail address")
+      .optional(),
     unitCode: codeSchema.optional(),
     unitPriceCents: z.bigint().nullable().optional(),
     issueTypeCode: codeSchema.optional(),
@@ -580,6 +593,18 @@ export const openbeatzPostingDraftSchema = z
         code: "custom",
         path: ["itemResolution"],
         message: "An unresolved item has no item, variant or item reference"
+      });
+    if ((value.itemReferenceRowId === undefined) !== (value.itemReferenceKeyNo === undefined))
+      context.addIssue({
+        code: "custom",
+        path: ["itemReferenceKeyNo"],
+        message: "An item reference and the source key it proves come together"
+      });
+    if (value.itemReferenceKeyQualifier !== undefined && value.itemReferenceKeyNo === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["itemReferenceKeyQualifier"],
+        message: "A key qualifier needs the source key"
       });
     if (
       value.normalizationState === "normalized_verified" &&
@@ -1022,6 +1047,11 @@ export const openbeatzItemReferenceSchema = z
       (pattern !== undefined && !pattern.test(value.referenceNo))
     )
       issue("referenceNo", `Reference number is not a ${value.referenceType} source key`);
+    if (
+      (value.referenceType === "get_ticket_type" || value.referenceType === "manual") &&
+      /[0-9A-Fa-f]{14,}/.test(value.referenceNo)
+    )
+      issue("referenceNo", "Ticket-type and manual keys are masked names (no chip id)");
     if (value.status === "active" && value.linkMethod === "rule_proposed")
       issue("status", "A rule proposal is never active");
     if (value.status === "proposed" && value.linkMethod !== "rule_proposed")

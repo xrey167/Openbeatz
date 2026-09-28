@@ -606,7 +606,9 @@ const categoryTree: readonly CategoryNode[] = [
     revenue: "TECHNICAL",
     children: [
       { code: "TEC-PFR", description: "Kopfzeile Pfandrückgabe (ohne Menge und Wert)" },
-      { code: "TEC-BEW", description: "Bewegungsarten ohne Artikel" }
+      { code: "TEC-BEW", description: "Bewegungsarten ohne Artikel" },
+      /** Holding leaf of items written before migration 0008 (re-assigned in stage 3). */
+      { code: "TEC-UNK", description: "Altbestand ohne Zuordnung (vor Migration 0008)" }
     ]
   }
 ];

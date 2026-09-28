@@ -450,10 +450,10 @@ UPDATE "openbeatz"."ob_item"
 ALTER TABLE "openbeatz"."ob_item" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ALTER COLUMN "item_code" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "display_name_en" text;--> statement-breakpoint
-ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "item_category_row_id" uuid NOT NULL;--> statement-breakpoint
-ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "product_posting_group_code" text NOT NULL;--> statement-breakpoint
-ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "vat_product_posting_group_code" text NOT NULL;--> statement-breakpoint
-ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "base_unit_code" text NOT NULL;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "item_category_row_id" uuid;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "product_posting_group_code" text;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "vat_product_posting_group_code" text;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "base_unit_code" text;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "admission_relevant" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "excluded_from_customer_kpi" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ADD COLUMN "is_system_item" boolean DEFAULT false NOT NULL;--> statement-breakpoint
@@ -481,6 +481,8 @@ ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "item_category_code_
 ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "price_phase_class_snapshot" text;--> statement-breakpoint
 ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "item_sales_price_row_id" uuid;--> statement-breakpoint
 ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "item_reference_row_id" uuid;--> statement-breakpoint
+ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "item_reference_key_no" text;--> statement-breakpoint
+ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "item_reference_key_qualifier" text;--> statement-breakpoint
 ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "applies_to_posting_line_row_id" uuid;--> statement-breakpoint
 ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD COLUMN "value_reason_code" text;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_allotment" ADD CONSTRAINT "ob_allotment_event_tenant_fk" FOREIGN KEY ("tenant_key","event_row_id") REFERENCES "openbeatz"."ob_event"("tenant_key","row_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -555,6 +557,92 @@ ALTER TABLE "openbeatz_ledger"."ob_posting_line" ADD CONSTRAINT "ob_posting_line
 CREATE INDEX "ob_item_tenant_category_idx" ON "openbeatz"."ob_item" USING btree ("tenant_key","item_category_row_id");--> statement-breakpoint
 ALTER TABLE "openbeatz_analytics"."ob_item_daily_metric" ADD CONSTRAINT "ob_item_daily_metric_tenant_dimension_unique" UNIQUE NULLS NOT DISTINCT("tenant_key","metric_date","item_row_id","item_variant_row_id","event_row_id","issue_type_code","price_phase_class","source_system","currency_key");--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" ADD CONSTRAINT "ob_item_tenant_code_unique" UNIQUE("tenant_key","item_code");--> statement-breakpoint
+
+-- ─── Existing items: holding state before the columns become mandatory ─────
+-- Items written before this migration have no category, posting groups or
+-- unit code yet. They are parked, per tenant, in the technical leaf TEC-UNK
+-- with the posting groups TECHNISCH / UST-OFFEN (blocked, never released),
+-- their free-text base unit mapped to a unit code (fallback STUECK), status
+-- `review` instead of `active` (set below, once the status list allows it),
+-- and the variant STANDARD. The reference rows
+-- carry the same values as seedReferenceCatalog(), which later upserts them.
+-- Stage 3 re-assigns these items; the admission rule is checked as soon as
+-- category or kind change. Runs before the handwritten triggers and checks,
+-- which validate the parked rows when they are added below.
+ALTER TABLE "openbeatz"."ob_item" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TEMPORARY TABLE ob_item_legacy_unit AS
+SELECT item.tenant_key, item.row_id,
+  CASE
+    WHEN upper(trim(item.base_unit)) IN ('STUECK', 'PERSON', 'PLATZ', 'LITER', 'GUTHABEN', 'EURO') THEN upper(trim(item.base_unit))
+    WHEN upper(trim(item.base_unit)) IN ('PERS', 'PAX') THEN 'PERSON'
+    WHEN upper(trim(item.base_unit)) IN ('L', 'LTR') THEN 'LITER'
+    WHEN upper(trim(item.base_unit)) IN ('EUR', '€') THEN 'EURO'
+    ELSE 'STUECK'
+  END AS unit_code
+FROM "openbeatz"."ob_item" AS item;--> statement-breakpoint
+INSERT INTO "openbeatz"."ob_unit_of_measure" (tenant_key, unit_code, description, description_en)
+SELECT DISTINCT legacy.tenant_key, legacy.unit_code, unit.description, unit.description_en
+FROM ob_item_legacy_unit AS legacy
+JOIN (VALUES
+  ('STUECK', 'Stück', 'Piece'),
+  ('PERSON', 'Person', 'Person'),
+  ('PLATZ', 'Platz', 'Pitch'),
+  ('LITER', 'Liter', 'Litre'),
+  ('GUTHABEN', 'Guthaben (Credit)', 'Credit'),
+  ('EURO', 'Euro', 'Euro')
+) AS unit(unit_code, description, description_en) ON unit.unit_code = legacy.unit_code
+ON CONFLICT (tenant_key, unit_code) DO NOTHING;--> statement-breakpoint
+INSERT INTO "openbeatz"."ob_unit_of_measure" (tenant_key, unit_code, description, description_en)
+SELECT DISTINCT tenant_key, 'STUECK', 'Stück', 'Piece'
+FROM ob_item_legacy_unit
+ON CONFLICT (tenant_key, unit_code) DO NOTHING;--> statement-breakpoint
+INSERT INTO "openbeatz_ledger"."ob_product_posting_group"
+  (tenant_key, product_posting_group_code, description, financial_treatment, requires_finance_approval)
+SELECT DISTINCT tenant_key, 'TECHNISCH', 'Technische Bewegungen', 'none', FALSE
+FROM ob_item_legacy_unit
+ON CONFLICT (tenant_key, product_posting_group_code) DO NOTHING;--> statement-breakpoint
+INSERT INTO "openbeatz_ledger"."ob_vat_product_posting_group"
+  (tenant_key, vat_product_posting_group_code, description, rate_basis_points, posting_blocked)
+SELECT DISTINCT tenant_key, 'UST-OFFEN', 'Steuerliche Behandlung offen, Buchung gesperrt', NULL::INTEGER, TRUE
+FROM ob_item_legacy_unit
+ON CONFLICT (tenant_key, vat_product_posting_group_code) DO NOTHING;--> statement-breakpoint
+INSERT INTO "openbeatz"."ob_item_category"
+  (tenant_key, category_code, parent_category_row_id, level, description, default_item_kind,
+   default_product_posting_group_code, default_base_unit_code, revenue_class, odoo_category_path,
+   requires_analytic, segmentable)
+SELECT DISTINCT tenant_key, 'TEC', NULL::UUID, 1, 'Technische Bewegungen (keine Geldwirkung, nicht nach Odoo)',
+  'unknown', 'TECHNISCH', 'STUECK', 'TECHNICAL', 'OpenBeatz / Technisch', FALSE, FALSE
+FROM ob_item_legacy_unit
+ON CONFLICT (tenant_key, category_code) DO NOTHING;--> statement-breakpoint
+INSERT INTO "openbeatz"."ob_item_category"
+  (tenant_key, category_code, parent_category_row_id, level, description, default_item_kind,
+   default_product_posting_group_code, default_base_unit_code, revenue_class, odoo_category_path,
+   requires_analytic, segmentable)
+SELECT DISTINCT legacy.tenant_key, 'TEC-UNK', root.row_id, 2, 'Altbestand ohne Zuordnung (vor Migration 0008)',
+  'unknown', 'TECHNISCH', 'STUECK', 'TECHNICAL',
+  'OpenBeatz / Technisch / Altbestand ohne Zuordnung (vor Migration 0008)', FALSE, FALSE
+FROM ob_item_legacy_unit AS legacy
+JOIN "openbeatz"."ob_item_category" AS root
+  ON root.tenant_key = legacy.tenant_key AND root.category_code = 'TEC'
+ON CONFLICT (tenant_key, category_code) DO NOTHING;--> statement-breakpoint
+UPDATE "openbeatz"."ob_item" AS item
+SET item_category_row_id = category.row_id,
+    product_posting_group_code = 'TECHNISCH',
+    vat_product_posting_group_code = 'UST-OFFEN',
+    base_unit_code = legacy.unit_code
+FROM ob_item_legacy_unit AS legacy, "openbeatz"."ob_item_category" AS category
+WHERE legacy.tenant_key = item.tenant_key AND legacy.row_id = item.row_id
+  AND category.tenant_key = item.tenant_key AND category.category_code = 'TEC-UNK';--> statement-breakpoint
+INSERT INTO "openbeatz"."ob_item_variant" (tenant_key, item_row_id, variant_code, description)
+SELECT tenant_key, row_id, 'STANDARD', 'Standard'
+FROM ob_item_legacy_unit
+ON CONFLICT (tenant_key, item_row_id, variant_code) DO NOTHING;--> statement-breakpoint
+DROP TABLE ob_item_legacy_unit;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ALTER COLUMN "item_category_row_id" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ALTER COLUMN "product_posting_group_code" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ALTER COLUMN "vat_product_posting_group_code" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "openbeatz"."ob_item" ALTER COLUMN "base_unit_code" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "openbeatz"."ob_item" DROP COLUMN "base_unit";--> statement-breakpoint
 
 -- ─── Item catalog: handwritten invariants ────────────────────────────────────
@@ -937,6 +1025,12 @@ ALTER TABLE openbeatz.ob_item
   -- Items carry no event; the only exception are edition-bound packages.
   ADD CONSTRAINT ob_item_edition_valid CHECK (edition_event_row_id IS NULL OR item_kind = 'package');
 
+-- Items that exist at this point were written before this migration and sit
+-- in the holding leaf TEC-UNK: none of them stays active (see above).
+ALTER TABLE openbeatz.ob_item NO FORCE ROW LEVEL SECURITY;
+UPDATE openbeatz.ob_item SET status = 'review' WHERE status = 'active';
+ALTER TABLE openbeatz.ob_item FORCE ROW LEVEL SECURITY;
+
 -- Automatic code AR-G + item_no for items without a curated code.
 CREATE OR REPLACE FUNCTION openbeatz.assign_item_code()
 RETURNS trigger
@@ -1171,6 +1265,43 @@ CREATE TRIGGER ob_price_phase_derive
   BEFORE INSERT OR UPDATE ON openbeatz.ob_price_phase
   FOR EACH ROW EXECUTE FUNCTION openbeatz.derive_price_phase();
 
+-- days_before_festival_start follows the festival days (50023) and the time
+-- zone of the edition: changing either re-derives the edition's price phases,
+-- so a phase written before its event days never keeps a stale or empty value.
+CREATE OR REPLACE FUNCTION openbeatz.rederive_event_price_phases()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'ob_event' THEN
+    UPDATE openbeatz.ob_price_phase SET phase_no = phase_no
+    WHERE tenant_key = NEW.tenant_key AND event_row_id = NEW.row_id;
+    RETURN NULL;
+  END IF;
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    UPDATE openbeatz.ob_price_phase SET phase_no = phase_no
+    WHERE tenant_key = OLD.tenant_key AND event_row_id = OLD.event_row_id;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    UPDATE openbeatz.ob_price_phase SET phase_no = phase_no
+    WHERE tenant_key = NEW.tenant_key AND event_row_id = NEW.event_row_id;
+  ELSIF TG_OP = 'UPDATE' AND NEW.event_row_id IS DISTINCT FROM OLD.event_row_id THEN
+    UPDATE openbeatz.ob_price_phase SET phase_no = phase_no
+    WHERE tenant_key = NEW.tenant_key AND event_row_id = NEW.event_row_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER ob_event_day_rederive_price_phases
+  AFTER INSERT OR UPDATE OF event_row_id, day_date, is_festival_day OR DELETE ON openbeatz.ob_event_day
+  FOR EACH ROW EXECUTE FUNCTION openbeatz.rederive_event_price_phases();
+
+CREATE TRIGGER ob_event_rederive_price_phases
+  AFTER UPDATE OF timezone ON openbeatz.ob_event
+  FOR EACH ROW WHEN (NEW.timezone IS DISTINCT FROM OLD.timezone)
+  EXECUTE FUNCTION openbeatz.rederive_event_price_phases();
+
 ALTER TABLE openbeatz.ob_allotment
   ADD CONSTRAINT ob_allotment_code_valid CHECK (allotment_code ~ '^[A-Z0-9][A-Z0-9-]{0,19}$'),
   ADD CONSTRAINT ob_allotment_type_valid
@@ -1403,6 +1534,10 @@ ALTER TABLE openbeatz_link.ob_item_reference
     AND (reference_type <> 'tp_fee_type' OR reference_no ~ '^[a-z][a-z0-9_]{0,63}$')
     AND (reference_type <> 'get_item_type' OR reference_no ~ '^[A-Za-z][A-Za-z0-9]{0,63}$')
     AND (reference_type <> 'get_system_key' OR reference_no ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$')
+    -- GET ticket types and manual keys are names: they are stored masked
+    -- like review labels (no chip id; account and holder names are replaced
+    -- by the projector before writing, plan §4.7 Managerkonten).
+    AND (reference_type NOT IN ('get_ticket_type', 'manual') OR reference_no !~ '[0-9A-Fa-f]{14,}')
   ),
   ADD CONSTRAINT ob_item_reference_qualifier_valid
   CHECK (reference_qualifier IS NULL OR (reference_qualifier = trim(reference_qualifier) AND length(reference_qualifier) BETWEEN 1 AND 100 AND position('@' IN reference_qualifier) = 0)),
@@ -1488,7 +1623,7 @@ BEGIN
     END IF;
     IF NEW.link_method = 'rule_verified' AND NEW.status = 'active'
        AND (rule.status <> 'approved' OR rule.result_mode <> 'auto_link') THEN
-      RAISE EXCEPTION 'Only an approved auto_link rule can verify reference %', NEW.reference_no;
+      RAISE EXCEPTION 'Only an approved auto_link rule can verify a % reference', NEW.reference_type;
     END IF;
   END IF;
   RETURN NEW;
@@ -1512,6 +1647,8 @@ ALTER TABLE openbeatz_link.ob_item_mapping_review
     AND position('@' IN reference_no) = 0
     AND (reference_type NOT IN ('get_product', 'get_product_variant')
       OR reference_no ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    -- Keys in the review list are masked like its labels: no chip id.
+    AND reference_no !~ '[0-9A-Fa-f]{14,}'
   ),
   ADD CONSTRAINT ob_item_mapping_review_qualifier_valid
   CHECK (reference_qualifier IS NULL OR (length(reference_qualifier) BETWEEN 1 AND 100 AND position('@' IN reference_qualifier) = 0)),
@@ -1594,23 +1731,38 @@ ALTER TABLE openbeatz_link.ob_item_source_link
   CHECK (link_method <> 'rule_verified' OR (evidence_reference ~ '^rule:[^[:space:]]' AND item_reference_row_id IS NOT NULL));
 
 -- A link generated from a reference repeats its item, variant and method, and
--- the reference must be active. A reference that names a source record can
--- only be used for that record.
+-- the reference must be active. The reference type must fit the resource of
+-- the linked record (a tp_fee_type reference only links ticketpay:fees, an
+-- Odoo reference links no source record), manual references only link
+-- manually, and a reference that names a source record can only be used for
+-- that record.
 CREATE OR REPLACE FUNCTION openbeatz_link.validate_item_source_link_reference()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE
   reference RECORD;
+  record_resource TEXT;
 BEGIN
   IF NEW.item_reference_row_id IS NULL OR NEW.link_status <> 'active' THEN
     RETURN NEW;
   END IF;
-  SELECT item_row_id, item_variant_row_id, link_method, status, source_record_row_id INTO reference
+  SELECT item_row_id, item_variant_row_id, link_method, status, source_record_row_id, reference_type INTO reference
   FROM openbeatz_link.ob_item_reference
   WHERE tenant_key = NEW.tenant_key AND row_id = NEW.item_reference_row_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Item reference % is not visible for tenant', NEW.item_reference_row_id;
+  END IF;
+  SELECT source_resource INTO record_resource
+  FROM openbeatz_link.ob_source_record
+  WHERE tenant_key = NEW.tenant_key AND row_id = NEW.source_record_row_id;
+  IF reference.reference_type = 'manual' THEN
+    IF NEW.link_method <> 'manual_verified' THEN
+      RAISE EXCEPTION 'A manual item reference only creates manually verified links';
+    END IF;
+  ELSIF record_resource IS NULL
+     OR NOT record_resource = ANY (openbeatz_link.item_reference_fact_resources(reference.reference_type)) THEN
+    RAISE EXCEPTION 'Reference type % cannot link a % source record', reference.reference_type, record_resource;
   END IF;
   IF reference.status <> 'active' THEN
     RAISE EXCEPTION 'Only an active item reference creates a source link';
@@ -1632,8 +1784,11 @@ CREATE TRIGGER ob_item_source_link_reference_valid
   FOR EACH ROW EXECUTE FUNCTION openbeatz_link.validate_item_source_link_reference();
 
 -- Same as migration 0007, plus item links: source verified also for GET
--- position keys and (only via a reference, see above) TicketPAY fees and
--- vouchers and GET positions; rule verified for the deterministic item keys.
+-- position keys and (only via a GET product or variant reference, see above)
+-- GET positions; rule verified for the deterministic item keys. TicketPAY fees
+-- and vouchers have deterministic keys only (plan §5.1: tp_fee_type and
+-- tp_voucher_pool are auto_link rules), so their item links are rule or
+-- manually verified, never source verified.
 CREATE OR REPLACE FUNCTION openbeatz_link.validate_source_link_resource()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -1680,7 +1835,7 @@ BEGIN
     RAISE EXCEPTION 'Unsupported source resource for a rule-verified link';
   END IF;
   IF NEW.link_method = 'source_verified' AND TG_TABLE_NAME = 'ob_item_source_link' THEN
-    IF resource_value IN ('ticketpay:fees', 'ticketpay:vouchers', 'get:transaction_items') THEN
+    IF resource_value = 'get:transaction_items' THEN
       IF NEW.item_reference_row_id IS NULL THEN
         RAISE EXCEPTION 'A source-verified item link on % needs its item reference', resource_value;
       END IF;
@@ -1775,7 +1930,18 @@ ALTER TABLE openbeatz_ledger.ob_posting_line
   ADD CONSTRAINT ob_posting_line_value_reason_valid
   CHECK (value_reason_code IS NULL OR value_reason_code ~ '^[A-Z0-9][A-Z0-9-]{0,39}$'),
   ADD CONSTRAINT ob_posting_line_applies_to_not_self_valid
-  CHECK (applies_to_posting_line_row_id IS DISTINCT FROM row_id);
+  CHECK (applies_to_posting_line_row_id IS DISTINCT FROM row_id),
+  -- The reference path states the source key it was resolved from; keys are
+  -- masked like reference keys (no e-mail address, no chip id).
+  ADD CONSTRAINT ob_posting_line_item_reference_key_valid
+  CHECK (
+    (item_reference_row_id IS NULL AND item_reference_key_no IS NULL AND item_reference_key_qualifier IS NULL)
+    OR (item_reference_row_id IS NOT NULL AND item_reference_key_no IS NOT NULL
+      AND length(item_reference_key_no) BETWEEN 1 AND 200
+      AND position('@' IN item_reference_key_no) = 0
+      AND (item_reference_key_qualifier IS NULL
+        OR (length(item_reference_key_qualifier) BETWEEN 1 AND 100 AND position('@' IN item_reference_key_qualifier) = 0)))
+  );
 
 ALTER TABLE openbeatz_analytics.ob_item_daily_metric
   ADD CONSTRAINT ob_item_daily_metric_price_phase_class_valid
@@ -1900,9 +2066,13 @@ $$;
 -- The third proof path of an item (plan §3.2, 50032): the line names an
 -- active reference of the same item (and variant), whose method fits the
 -- item resolution, whose reference type fits the resource of the fact, whose
+-- key (reference_no, reference_qualifier) is exactly the source key the line
+-- states in item_reference_key_no / item_reference_key_qualifier, whose
 -- edition is the line's event, and whose source record (if any) is the fact
 -- or a record the fact relates to. Fees and GET system positions need no
--- source link per line this way.
+-- source link per line this way. The source key on the line is written by the
+-- projector from the fact; the store cannot re-derive it, because source
+-- records hold only HMACs (see audit 5.4).
 CREATE OR REPLACE FUNCTION openbeatz_ledger.item_reference_proves_line(
   p_tenant TEXT,
   p_reference UUID,
@@ -1911,7 +2081,9 @@ CREATE OR REPLACE FUNCTION openbeatz_ledger.item_reference_proves_line(
   p_resolution TEXT,
   p_item UUID,
   p_variant UUID,
-  p_event UUID
+  p_event UUID,
+  p_key_no TEXT,
+  p_key_qualifier TEXT
 )
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -1930,7 +2102,9 @@ AS $$
         OR (p_resolution = 'rule_verified' AND reference.link_method IN ('source_verified', 'manual_verified'))
       )
       AND (reference.reference_type = 'manual'
-        OR p_fact_resource = ANY (openbeatz_link.item_reference_fact_resources(reference.reference_type)))
+        OR (p_fact_resource = ANY (openbeatz_link.item_reference_fact_resources(reference.reference_type))
+          AND reference.reference_no = p_key_no
+          AND reference.reference_qualifier IS NOT DISTINCT FROM p_key_qualifier))
       AND (reference.event_row_id IS NULL OR reference.event_row_id = p_event)
       AND (
         reference.source_record_row_id IS NULL
@@ -1988,7 +2162,8 @@ BEGIN
     IF NEW.item_reference_row_id IS NOT NULL THEN
       IF NOT openbeatz_ledger.item_reference_proves_line(
         NEW.tenant_key, NEW.item_reference_row_id, fact_source_record, fact_resource,
-        NEW.item_resolution, NEW.item_row_id, NEW.item_variant_row_id, NEW.event_row_id
+        NEW.item_resolution, NEW.item_row_id, NEW.item_variant_row_id, NEW.event_row_id,
+        NEW.item_reference_key_no, NEW.item_reference_key_qualifier
       ) THEN
         RAISE EXCEPTION 'Item reference does not prove the canonical item of this posting';
       END IF;
@@ -2387,7 +2562,9 @@ GROUP BY
 
 -- Resolves the posting matrix like Business Central: the edition-specific row
 -- wins over the default row without edition (e.g. FREIKONTINGENT × EINTRITT ×
--- OB26 → its revenue position). Returns no row when nothing is set up.
+-- OB26 → its revenue position). Only rows released by accounting count: a
+-- draft edition row never replaces the released default (plan §3.4 rule 7).
+-- Returns no row when nothing released is set up.
 CREATE OR REPLACE FUNCTION openbeatz_ledger.resolve_general_posting_setup(
   p_tenant TEXT,
   p_business_group TEXT,
@@ -2404,6 +2581,7 @@ AS $$
     AND setup.business_posting_group_code = p_business_group
     AND setup.product_posting_group_code = p_product_group
     AND (setup.event_row_id = p_event OR setup.event_row_id IS NULL)
+    AND setup.release_status = 'freigegeben'
   ORDER BY setup.event_row_id IS NULL
   LIMIT 1;
 $$;

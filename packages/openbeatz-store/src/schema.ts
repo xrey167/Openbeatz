@@ -2293,6 +2293,14 @@ export const postingLine = openbeatzLedgerSchema.table(
     itemSalesPriceRowId: uuid("item_sales_price_row_id"),
     /** Evidence of the item: an active 50032 reference matching the fact. */
     itemReferenceRowId: uuid("item_reference_row_id"),
+    /**
+     * Source key of the fact the reference path was resolved from (fee type,
+     * system key, item type, product id; masked ticket-type name). The
+     * reference proves the line only when its reference_no and qualifier are
+     * exactly this key.
+     */
+    itemReferenceKeyNo: text("item_reference_key_no"),
+    itemReferenceKeyQualifier: text("item_reference_key_qualifier"),
     /** Reversal, take-back and re-resolution lines point to their origin. */
     appliesToPostingLineRowId: uuid("applies_to_posting_line_row_id"),
     /** E.g. NULLPREIS-UNGEKLAERT, REDUZIERT, FREIARTIKEL-MIT-PREIS, UNBEZAHLT-EINGECHECKT. */

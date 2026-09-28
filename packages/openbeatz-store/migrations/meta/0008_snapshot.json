@@ -6337,6 +6337,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "item_reference_key_no": {
+          "name": "item_reference_key_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "item_reference_key_qualifier": {
+          "name": "item_reference_key_qualifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "applies_to_posting_line_row_id": {
           "name": "applies_to_posting_line_row_id",
           "type": "uuid",
