@@ -276,6 +276,12 @@ export interface PasswordResetDeliveryPort {
   }): Promise<void>;
 }
 
+/** Derives and checks password hashes; the default implementation is memory-hard argon2id. */
+export interface PasswordHasherPort {
+  hash(password: string): Promise<string>;
+  verify(password: string, encodedHash: string): Promise<boolean>;
+}
+
 export interface AnalyticsAdminApiOptions {
   readonly accounts: AccountPort;
   readonly sessions: AnalyticsSessionPort;
@@ -286,6 +292,12 @@ export interface AnalyticsAdminApiOptions {
   readonly verificationDelivery?: EmailVerificationDeliveryPort | undefined;
   readonly passwordResetDelivery?: PasswordResetDeliveryPort | undefined;
   readonly config?: Partial<AnalyticsAdminApiConfig> | undefined;
+  /**
+   * Injected only for tests that do not exercise password hashing itself, because the production
+   * argon2id cost (64 MiB, three passes) makes every register, login and reset slow under load.
+   * Production callers must omit it.
+   */
+  readonly passwordHasher?: PasswordHasherPort | undefined;
   /** Injected only for deterministic tests. Production callers should omit it. */
   readonly now?: () => Date;
 }
@@ -375,6 +387,11 @@ const verifyPassword = async (password: string, encoded: string): Promise<boolea
   if (salt.byteLength !== 16 || expected.byteLength !== HASH_PARAMETERS.tagLength) return false;
   const actual = await deriveArgon2id(Buffer.from(password, "utf8"), salt);
   return actual.byteLength === expected.byteLength && timingSafeEqual(actual, expected);
+};
+
+const argon2idPasswordHasher: PasswordHasherPort = {
+  hash: hashPassword,
+  verify: verifyPassword
 };
 
 const parseCookie = (value: string | undefined, name: string): string | undefined => {
@@ -467,6 +484,7 @@ export const createAnalyticsAdminApi = (options: AnalyticsAdminApiOptions): Anal
     );
   if (passwordResetDelivery === undefined)
     throw new TypeError("A password reset delivery port is required");
+  const passwordHasher = options.passwordHasher ?? argon2idPasswordHasher;
   const clock = options.now ?? (() => new Date());
   const budget = new RequestBudget(config, clock);
 
@@ -569,7 +587,7 @@ export const createAnalyticsAdminApi = (options: AnalyticsAdminApiOptions): Anal
         const verificationExpiresAt = plusSeconds(clock, config.emailVerificationTtlSeconds);
         const created = await options.accounts.create({
           email: input.email,
-          passwordHash: await hashPassword(input.password),
+          passwordHash: await passwordHasher.hash(input.password),
           verificationTokenHash: digest(verificationToken),
           verificationExpiresAt,
           now: nowIso(clock)
@@ -715,7 +733,7 @@ export const createAnalyticsAdminApi = (options: AnalyticsAdminApiOptions): Anal
             : parseAnalyticsPasswordCredentialSnapshot(persistedCredentialSnapshot);
         const passwordMatches =
           credentialSnapshot !== undefined &&
-          (await verifyPassword(input.password, credentialSnapshot.passwordHash));
+          (await passwordHasher.verify(input.password, credentialSnapshot.passwordHash));
         if (credentialSnapshot === undefined || !passwordMatches) {
           if (credentialSnapshot !== undefined)
             await options.accounts.recordFailedLogin({
@@ -838,7 +856,7 @@ export const createAnalyticsAdminApi = (options: AnalyticsAdminApiOptions): Anal
         );
         const account = await options.accounts.resetPassword({
           resetTokenHash: digest(input.resetToken),
-          passwordHash: await hashPassword(input.password),
+          passwordHash: await passwordHasher.hash(input.password),
           now: nowIso(clock)
         });
         if (account === undefined) {
