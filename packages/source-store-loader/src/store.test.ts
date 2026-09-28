@@ -23,7 +23,7 @@ import { plaintextFindings, verifyStores } from "./verify.js";
 
 /**
  * Round trip against PostgreSQL 16: the TicketPAY store migrations 0000–0006
- * and the GET store migrations 0000–0007 with rows as mapping version 1 wrote
+ * and the GET store migrations 0000–0006 with rows as mapping version 1 wrote
  * them, then the new migrations (backfills), then a load with mapping
  * version 2 from synthetic provider records and the verification. Set
  * SOURCE_STORE_TEST_DATABASE_URL to an empty scratch database; the test drops
@@ -120,10 +120,10 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
         layout.name === "get"
           ? `INSERT INTO ${layout.syncScopeTable} (tenant_key, discovery_mode, scope_hash, allowed_project_source_ids,
                restricted_fetch_verified, active_resources, discovered_at)
-             VALUES ($1, 'configured_project_allowlist', 'legacy', ARRAY['110b2730-762f-4858-9758-e7c267ae0189']::text[], true, ARRAY['tickets']::text[], now())
+             VALUES ($1, 'configured_project_allowlist', 'legacy-' || gen_random_uuid()::text, ARRAY['110b2730-762f-4858-9758-e7c267ae0189']::text[], true, ARRAY['tickets']::text[], now())
              RETURNING row_id`
           : `INSERT INTO ${layout.syncScopeTable} (tenant_key, scope_hash, active_resources, discovered_at)
-             VALUES ($1, 'legacy', ARRAY['tickets']::text[], now()) RETURNING row_id`,
+             VALUES ($1, 'legacy-' || gen_random_uuid()::text, ARRAY['tickets']::text[], now()) RETURNING row_id`,
         [TENANT]
       );
       const run = await client.query<{ row_id: string }>(
@@ -171,7 +171,7 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
     );
     for (const file of (await migrationFiles("ticketpay-store")).filter((f) => f < "0007"))
       await apply(pool, "ticketpay-store", file);
-    for (const file of (await migrationFiles("get-store")).filter((f) => f < "0008"))
+    for (const file of (await migrationFiles("get-store")).filter((f) => f < "0007"))
       await apply(pool, "get-store", file);
 
     await writeLegacy(ticketpayStoreLayout, [
@@ -218,6 +218,21 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
     ]);
     await writeLegacy(getStoreLayout, [
       ["projects", "get.get_project", legacyRow(PROJECT, { name: "Testprojekt" })],
+      ...(
+        [
+          ["66666666-6666-4666-8666-666666666601", "19% MwSt", "19"],
+          ["66666666-6666-4666-8666-666666666602", "7% MwSt", "7"]
+        ] as const
+      ).map(
+        ([id, name, rate]) =>
+          [
+            "tax_rates",
+            "get.get_tax_rate",
+            legacyRow(id, { project_source_id: PROJECT, name, rate }, [
+              { column: "project_row_id", table: "get.get_project", sourceId: PROJECT }
+            ])
+          ] as const
+      ),
       [
         "tickets",
         "get.get_ticket",
@@ -301,7 +316,8 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
 
     for (const file of (await migrationFiles("ticketpay-store")).filter((f) => f >= "0007"))
       await apply(pool, "ticketpay-store", file);
-    for (const file of (await migrationFiles("get-store")).filter((f) => f >= "0008"))
+    // 0009 repairs stores that ran the old 0007; it is applied explicitly below.
+    for (const file of (await migrationFiles("get-store")).filter((f) => f >= "0007" && f < "0009"))
       await apply(pool, "get-store", file);
   });
 
@@ -840,5 +856,112 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
       await rows("SELECT * FROM get.get_transaction_item")
     ]);
     expect(dump).not.toMatch(/Musterfrau|Beispiel|04A1B2C3D4E5F6/);
+  });
+
+  const runAsOwner = async (sql: string): Promise<string[]> => {
+    const notices: string[] = [];
+    const client = await pool.connect();
+    client.on("notice", (notice) => notices.push(notice.message ?? ""));
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL ROLE ${MIGRATION_OWNER}`);
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.removeAllListeners("notice");
+      client.release();
+    }
+    return notices;
+  };
+
+  const taxRateLinks = async (): Promise<{ rate: string; project: string }[]> =>
+    inTenant((client) =>
+      client
+        .query<{ rate: string; project: string }>(
+          `SELECT tax_rate_source_id AS rate, project_source_id AS project
+             FROM get.get_tax_rate_project ORDER BY tax_rate_source_id`
+        )
+        .then((result) => result.rows)
+    );
+
+  const forcedFlags = async (tables: readonly string[]): Promise<boolean[]> =>
+    (
+      await rows<{ relname: string; forced: boolean }>(
+        `SELECT c.relname, c.relforcerowsecurity AS forced
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'get' AND c.relname = ANY($1::text[]) ORDER BY c.relname`,
+        [[...tables]]
+      )
+    ).map((table) => table.forced);
+
+  const deleteTaxRateLinks = async (): Promise<void> => {
+    await runAsOwner(
+      `ALTER TABLE get.get_tax_rate_project NO FORCE ROW LEVEL SECURITY;
+       DELETE FROM get.get_tax_rate_project;
+       ALTER TABLE get.get_tax_rate_project FORCE ROW LEVEL SECURITY`
+    );
+  };
+
+  it("keeps the project of every tax rate when 0007 runs for an owner without BYPASSRLS (audit M2)", async () => {
+    // The rates were written before 0007 with a project column. Under forced
+    // RLS the owner sees no rows, so a backfill that does not lift FORCE would
+    // copy nothing and 0007 would then drop the column.
+    expect(await taxRateLinks()).toEqual([
+      { rate: "66666666-6666-4666-8666-666666666601", project: PROJECT },
+      { rate: "66666666-6666-4666-8666-666666666602", project: PROJECT }
+    ]);
+    expect(
+      await rows(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'get' AND table_name = 'get_tax_rate'
+            AND column_name IN ('project_row_id', 'project_source_id')`
+      )
+    ).toEqual([]);
+    expect(await forcedFlags(["get_project", "get_tax_rate", "get_tax_rate_project"])).toEqual([
+      true,
+      true,
+      true
+    ]);
+  });
+
+  it("repairs a store whose 0007 ran without lifting FORCE (forward-only 0009)", async () => {
+    const repair = await readFile(
+      resolve(packages, "get-store", "migrations", "0009_tax_rate_project_backfill_repair.sql"),
+      "utf8"
+    );
+
+    // A healthy store: nothing changes and nothing is reported.
+    expect(await runAsOwner(repair)).toEqual([]);
+    expect(await taxRateLinks()).toHaveLength(2);
+
+    // What 0007 left behind under forced RLS: rates without links. One
+    // project in the tenant, so the links are restored exactly.
+    await deleteTaxRateLinks();
+    expect(await taxRateLinks()).toEqual([]);
+    expect(await runAsOwner(repair)).toEqual([]);
+    expect(await taxRateLinks()).toEqual([
+      { rate: "66666666-6666-4666-8666-666666666601", project: PROJECT },
+      { rate: "66666666-6666-4666-8666-666666666602", project: PROJECT }
+    ]);
+
+    // Several projects: the lost column cannot be recovered. Nothing is
+    // guessed; the rates are reported and the next load links them.
+    await deleteTaxRateLinks();
+    await writeLegacy(getStoreLayout, [
+      ["projects", "get.get_project", legacyRow("110b2730-762f-4858-9758-e7c267ae0190", {})]
+    ]);
+    const notices = await runAsOwner(repair);
+    expect(await taxRateLinks()).toEqual([]);
+    expect(notices).toEqual([
+      "GET store: 2 tax rate(s) have no project link; the next load restores it"
+    ]);
+    expect(await forcedFlags(["get_project", "get_tax_rate", "get_tax_rate_project"])).toEqual([
+      true,
+      true,
+      true
+    ]);
   });
 });

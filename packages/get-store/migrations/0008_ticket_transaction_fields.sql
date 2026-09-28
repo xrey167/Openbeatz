@@ -1,3 +1,6 @@
+-- Fail fast instead of queueing an ACCESS EXCLUSIVE lock request behind a running
+-- loader (it would block every later reader). Applies to this transaction only.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "get"."get_ticket" ADD COLUMN "ticket_type_name_hmac" text;--> statement-breakpoint
 ALTER TABLE "get"."get_ticket" ADD COLUMN "ticket_type_alias" text;--> statement-breakpoint
 ALTER TABLE "get"."get_ticket" ADD COLUMN "has_company_name" boolean;--> statement-breakpoint
