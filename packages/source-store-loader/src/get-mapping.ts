@@ -62,6 +62,17 @@ export const getTaxRateRow = (
   };
 };
 
+/**
+ * GET's `sourceName` names the importing integration (`TicketpayNewApi_<event>`)
+ * or, for tickets created by hand, the staff member ("Added by <name>"). Only
+ * the integration name is kept; manual entries are stored as `manual`.
+ */
+export const ticketSourceName = (value: unknown): string | null => {
+  const name = text(value);
+  if (name === null) return null;
+  return /^[A-Za-z]+Api_\d+$/.test(name) ? name : "manual";
+};
+
 export const getTicketRow = (
   record: GetTicket,
   pseudonyms: Pseudonymizer,
@@ -78,7 +89,7 @@ export const getTicketRow = (
       ticket_type_name: text(record.ticketTypeName),
       cancelled: record.cancelled,
       holder_company_name: text(record.companyName),
-      source_name: text(record.sourceName)
+      source_name: ticketSourceName(record.sourceName)
     },
     requiredParents: scope.requiredParents
   };

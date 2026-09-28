@@ -10,6 +10,7 @@ import {
   getTicketRow,
   getTransactionItemRow,
   getTransactionRow,
+  ticketSourceName,
   parseLoaderConfig,
   projectionHash,
   ticketpayBarcodeHmac,
@@ -221,6 +222,15 @@ describe("GET store projections", () => {
       ]
     });
     for (const row of [ticket, assignment, transactionRow, item]) expectNoPersonalData(row);
+  });
+});
+
+describe("GET ticket source name", () => {
+  it("keeps integration names and hides who created a ticket by hand", () => {
+    expect(ticketSourceName("TicketpayNewApi_118605")).toBe("TicketpayNewApi_118605");
+    expect(ticketSourceName("Added by Erika Musterfrau (TL)")).toBe("manual");
+    expect(ticketSourceName("Added by user")).toBe("manual");
+    expect(ticketSourceName(null)).toBeNull();
   });
 });
 
