@@ -39,7 +39,9 @@ describe("independent OpenBeatz Store migrations", () => {
         "0003_source_relationships.sql",
         "0004_null_distinct_keys.sql",
         "0005_source_bridge.sql",
-        "0006_identity_resolution.sql"
+        "0006_identity_resolution.sql",
+        "0007_event_master.sql",
+        "0008_item_catalog.sql"
       ].map((name) => readFile(migrationPath(name), "utf8"))
     );
     const migrationSql = allMigrations.join("\n");
@@ -158,5 +160,114 @@ describe("independent OpenBeatz Store migrations", () => {
       "GRANT SELECT ON ALL TABLES IN SCHEMA openbeatz TO openbeatz_store_reader"
     );
     expect(readerViews).toContain("security_invoker = false");
+  });
+
+  it("keeps the migration journal and snapshots consistent", async () => {
+    const journal = JSON.parse(
+      await readFile(resolve(packageRoot, "migrations/meta/_journal.json"), "utf8")
+    ) as { entries: { idx: number; tag: string; when: number }[] };
+    expect(journal.entries.map((entry) => entry.idx)).toEqual(
+      journal.entries.map((_, index) => index)
+    );
+    expect(journal.entries.slice(-2).map((entry) => entry.tag)).toEqual([
+      "0007_event_master",
+      "0008_item_catalog"
+    ]);
+    const whens = journal.entries.map((entry) => entry.when);
+    expect([...whens].sort((a, b) => a - b)).toEqual(whens);
+    for (const entry of journal.entries)
+      await expect(readFile(migrationPath(`${entry.tag}.sql`), "utf8")).resolves.toBeTruthy();
+
+    const snapshot = async (tag: string) =>
+      JSON.parse(await readFile(migrationPath(`meta/${tag}_snapshot.json`), "utf8")) as {
+        id: string;
+        prevId: string;
+        tables: Record<string, { columns: Record<string, unknown> }>;
+      };
+    const [identity, eventMaster, itemCatalog] = await Promise.all(
+      ["0006", "0007", "0008"].map(snapshot)
+    );
+    expect(eventMaster?.prevId).toBe(identity?.id);
+    expect(itemCatalog?.prevId).toBe(eventMaster?.id);
+    expect(Object.keys(itemCatalog?.tables["openbeatz.ob_item"]?.columns ?? {})).not.toContain(
+      "base_unit"
+    );
+  });
+
+  it("adds the event master with edition checks and a GiST exclusion (0007)", async () => {
+    const events = await readFile(migrationPath("0007_event_master.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    for (const table of ["ob_festival", "ob_venue", "ob_event_day"])
+      expect(events).toContain(`"openbeatz"."${table}"`);
+    expect(events).toContain('"openbeatz_link"."ob_event_reference"');
+    expect(events).toContain("CREATE EXTENSION IF NOT EXISTS btree_gist");
+    expect(events).toContain("ob_event_reference_active_window_excl");
+    expect(events).toContain("ob_event_festival_edition_valid");
+    expect(events).toContain("ob_event_edition_code_unique");
+    expect(events).toContain("ob_event_reference_rule_evidence_valid");
+    expect(events).toContain("'^rule:[^[:space:]]'");
+    expect(events).toMatch(/\('openbeatz_link', 'ob_event_reference'\)/);
+    expect(events).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    expect(roles).toContain("openbeatz_analytics.v_openbeatz_event_reference");
+  });
+
+  it("adds the item catalog with reference rules, split resolution and posting matrices (0008)", async () => {
+    const catalog = await readFile(migrationPath("0008_item_catalog.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    for (const table of [
+      "ob_item_variant",
+      "ob_item_category",
+      "ob_item_attribute",
+      "ob_item_attribute_value",
+      "ob_item_variant_attribute",
+      "ob_item_sales_price",
+      "ob_item_package_component",
+      "ob_price_phase",
+      "ob_allotment",
+      "ob_unit_of_measure",
+      "ob_issue_type"
+    ])
+      expect(catalog).toContain(`"openbeatz"."${table}"`);
+    for (const table of [
+      "ob_item_reference",
+      "ob_item_mapping_rule",
+      "ob_item_mapping_review",
+      "ob_source_category_map"
+    ])
+      expect(catalog).toContain(`"openbeatz_link"."${table}"`);
+    for (const table of [
+      "ob_product_posting_group",
+      "ob_vat_product_posting_group",
+      "ob_business_posting_group",
+      "ob_vat_business_posting_group",
+      "ob_general_posting_setup",
+      "ob_vat_posting_setup"
+    ])
+      expect(catalog).toContain(`"openbeatz_ledger"."${table}"`);
+    // Plan corrections: separate item resolution, rule_verified, reference path, review status.
+    expect(catalog).toContain("ob_posting_line_item_resolution_valid");
+    expect(catalog).toContain(
+      "ob_item_status_valid CHECK (status IN ('active', 'inactive', 'archived', 'review'))"
+    );
+    expect(catalog).toContain("ob_item_mapping_rule_auto_link_valid");
+    expect(catalog).toContain("ob_item_reference_rule_evidence_valid");
+    expect(catalog).toContain("ob_item_reference_live_key_unique");
+    expect(catalog).toContain("openbeatz_ledger.item_reference_proves_line");
+    expect(catalog).toContain("CREATE FUNCTION openbeatz_link.has_master_link(");
+    expect(catalog).toContain("'get:position_keys', 'get:ticket_types'");
+    expect(catalog).toContain("CREATE CONSTRAINT TRIGGER ob_item_variant_rules");
+    expect(catalog).toContain("openbeatz.category_allows_admission");
+    // The strict source_verified tier of the master-link check stays unchanged.
+    expect(catalog).toContain(
+      "($3 = ''source_verified'' AND relation.relation_method = ''source_verified'' AND link.link_method = ''source_verified'')"
+    );
+    expect(catalog).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    expect(roles).toContain("openbeatz_ledger.ob_general_posting_setup");
+    expect(roles).toContain("openbeatz_analytics.v_openbeatz_item_catalog");
+    expect(roles).not.toMatch(
+      /ON ALL TABLES IN SCHEMA openbeatz(_link|_ledger)? TO openbeatz_store_reader/
+    );
   });
 });

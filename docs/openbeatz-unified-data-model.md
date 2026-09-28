@@ -27,19 +27,21 @@ die Verknüpfungsschicht (`ob_source_record`, `ob_source_observation`,
 `ob_source_relation`, `ob_*_source_link`) und das universelle Posten-Ledger
 `openbeatz_ledger.ob_posting_line`. Dieses Modell baut darauf auf:
 
-| NAV-Tabelle in diesem Modell   | Umsetzung im `openbeatz-store`                                           |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| 50001 OB Source Record         | `openbeatz_link.ob_source_record` (unverändert)                          |
-| 50002 OB Source Link           | `ob_customer_source_link`, `ob_item_source_link`, `ob_event_source_link` |
-| 50003 OB Source Bridge         | **umgesetzt**: `openbeatz_link.ob_source_bridge` (Migration 0005)        |
-| 50004 OB Import Run            | `openbeatz_sync.ob_import_run`                                           |
-| 50010 OB Customer              | `openbeatz.ob_customer`                                                  |
-| 50011 OB Customer Identity     | **neu**: SSO- und E-Mail-HMAC-Identitäten je Debitor                     |
-| 50020 OB Event                 | `openbeatz.ob_event`                                                     |
-| 50030 OB Item                  | `openbeatz.ob_item`                                                      |
-| 50031/50032 Variante, Referenz | **neu**: bisher nur über `ob_item_source_link`                           |
-| 50100–50121 Belege             | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten     |
-| 50200–50203 Posten             | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`    |
+| NAV-Tabelle in diesem Modell | Umsetzung im `openbeatz-store`                                           |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| 50001 OB Source Record       | `openbeatz_link.ob_source_record` (unverändert)                          |
+| 50002 OB Source Link         | `ob_customer_source_link`, `ob_item_source_link`, `ob_event_source_link` |
+| 50003 OB Source Bridge       | **umgesetzt**: `openbeatz_link.ob_source_bridge` (Migration 0005)        |
+| 50004 OB Import Run          | `openbeatz_sync.ob_import_run`                                           |
+| 50010 OB Customer            | `openbeatz.ob_customer`                                                  |
+| 50011 OB Customer Identity   | **neu**: SSO- und E-Mail-HMAC-Identitäten je Debitor                     |
+| 50020 OB Event               | `openbeatz.ob_event`, Editionsfelder seit Migration 0007                 |
+| 50021–50024 Veranstaltung    | **umgesetzt**: Festival, Ort, Tag, Referenz (Migration 0007)             |
+| 50030 OB Item                | `openbeatz.ob_item`, erweitert in Migration 0008                         |
+| 50031–50046 Artikelkatalog   | **umgesetzt**: Variante, Referenz, Kategorie usw. (Migration 0008)       |
+| 50055–50060 Buchungsgruppen  | **umgesetzt**: `openbeatz_ledger`, Status `pruefung` (Migration 0008)    |
+| 50100–50121 Belege           | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten     |
+| 50200–50203 Posten           | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`    |
 
 **Systembrücke (umgesetzt):** `openbeatz_link.validate_source_relation_origin`
 verbietet weiterhin jede `ob_source_relation`, die GET und TicketPAY direkt
@@ -135,14 +137,15 @@ erDiagram
     text64 Identity_HMAC UK
   }
   OB_ITEM {
-    code20 No PK "Nummernserie AR"
+    code20 No PK "Nummernserie AR (item_code)"
     text100 Description
-    option Item_Type "Admission, Upgrade, Camping, F&B, Merchandise, Credit, Fee"
-    code20 Event_No FK
+    option Item_Kind "admission, camping, upgrade, food_beverage, merchandise, credit, fee_customer, ..."
+    code20 Item_Category_Code FK
+    code20 Edition_Event_No FK "nur Pakete"
   }
   OB_ITEM_VARIANT {
     code20 Item_No PK,FK
-    code10 Code PK
+    code20 Code PK
   }
   OB_ITEM_REFERENCE {
     code20 Item_No PK,FK
@@ -217,39 +220,67 @@ Die vollständigen Feldlisten mit Feldnummer, Datentyp, Länge und Tabellenrelat
 stehen im interaktiven Objekt-Designer (Artifact „OpenBeatz Objekt-Designer“). Die
 Kurzfassung:
 
-| Nr.   | Name                       | Caption                | Bereich     | Quelle                                      |
-| ----- | -------------------------- | ---------------------- | ----------- | ------------------------------------------- |
-| 50000 | OB Source System           | Herkunftssystem        | Einrichtung | GET, TICKETPAY, SSO                         |
-| 50001 | OB Source Record           | Herkunftsdatensatz     | Integration | jede Quellzeile als HMAC                    |
-| 50002 | OB Source Link             | Stammdatenverknüpfung  | Integration | Quelle → Debitor/Artikel/Veranstaltung      |
-| 50003 | OB Source Bridge           | Systembrücke           | Integration | TicketPAY-Ticket ↔ GET-Ticket               |
-| 50004 | OB Import Run              | Importlauf             | Integration | Sync-Läufe mit Fence                        |
-| 50010 | OB Customer                | Debitor                | Stammdaten  | SSO, GET-Firma, manuell                     |
-| 50011 | OB Customer Identity       | Debitoridentität       | Stammdaten  | SSO-ID-HMAC (Migration 0006)                |
-| 50018 | OB Identity Edge           | Match-Kandidat         | Identität   | Regel-/Review-Entscheidung, append-only     |
-| 50019 | OB Customer Merge Log      | Zusammenführungsposten | Identität   | Merge, Split, SSO-Zuordnung                 |
-| 50020 | OB Event                   | Veranstaltung          | Stammdaten  | TicketPAY-Event, GET-Projekt                |
-| 50030 | OB Item                    | Artikel                | Stammdaten  | TicketPAY-Produkt, GET-Produkt              |
-| 50031 | OB Item Variant            | Artikelvariante        | Stammdaten  | TicketPAY-Variante, GET-Variante            |
-| 50032 | OB Item Reference          | Artikelreferenz        | Stammdaten  | externe Produkt-IDs                         |
-| 50040 | OB Location                | Verkaufsstelle         | Stammdaten  | GET-Site/-Unit                              |
-| 50061 | OB Identity Observation    | Identitätsbeobachtung  | Identität   | Käufer, Inhaber, GET-Inhaber, Chip, SSO     |
-| 50062 | OB Identity Key            | Identitätsschlüssel    | Identität   | HMAC-Schlüssel je Beobachtung               |
-| 50063 | OB Identity Key Stat       | Schlüsselstatistik     | Identität   | E-Mail-/Telefon-Schlüssel je Lauf           |
-| 50064 | OB Identity Cannot-Link    | Trennvermerk           | Identität   | Review-Ablehnung, SSO-Konflikt              |
-| 50065 | OB Identity Cluster        | Identitätscluster      | Identität   | Person je Generation → Debitor              |
-| 50066 | OB Identity Cluster Member | Clustermitglied        | Identität   | Nachweis der `rule_verified`-Verknüpfung    |
-| 50100 | OB Sales Header            | Verkaufskopf           | Beleg       | TicketPAY `shop_orders`                     |
-| 50101 | OB Sales Line              | Verkaufszeile          | Beleg       | TicketPAY Tickets/Artikel/Gebühren          |
-| 50102 | OB Payment                 | Zahlung                | Beleg       | TicketPAY `transactions`                    |
-| 50110 | OB Admission Ticket        | Eintrittskarte         | Beleg       | TicketPAY `tickets` + GET `tickets`         |
-| 50111 | OB Chip Session            | Chip-Session           | Beleg       | GET `tag-assignments`                       |
-| 50120 | OB POS Entry               | Kassenbeleg            | Beleg       | GET `transactions`                          |
-| 50121 | OB POS Entry Line          | Kassenbelegzeile       | Beleg       | GET `finances` → `get.get_transaction_item` |
-| 50200 | OB Cust. Ledger Entry      | Debitorenposten        | Posten      | aus 50100, 50102, 50120                     |
-| 50201 | OB Item Ledger Entry       | Artikelposten          | Posten      | aus 50101, 50110, 50121                     |
-| 50202 | OB Value Entry             | Wertposten             | Posten      | Beträge zu 50201                            |
-| 50203 | OB Credit Ledger Entry     | Guthabenposten         | Posten      | aus 50120                                   |
+| Nr.   | Name                          | Caption                      | Bereich     | Quelle                                                  |
+| ----- | ----------------------------- | ---------------------------- | ----------- | ------------------------------------------------------- |
+| 50000 | OB Source System              | Herkunftssystem              | Einrichtung | GET, TICKETPAY, SSO                                     |
+| 50001 | OB Source Record              | Herkunftsdatensatz           | Integration | jede Quellzeile als HMAC                                |
+| 50002 | OB Source Link                | Stammdatenverknüpfung        | Integration | Quelle → Debitor/Artikel/Veranstaltung                  |
+| 50003 | OB Source Bridge              | Systembrücke                 | Integration | TicketPAY-Ticket ↔ GET-Ticket                           |
+| 50004 | OB Import Run                 | Importlauf                   | Integration | Sync-Läufe mit Fence                                    |
+| 50010 | OB Customer                   | Debitor                      | Stammdaten  | SSO, GET-Firma, manuell                                 |
+| 50011 | OB Customer Identity          | Debitoridentität             | Stammdaten  | SSO-ID-HMAC (Migration 0006)                            |
+| 50018 | OB Identity Edge              | Match-Kandidat               | Identität   | Regel-/Review-Entscheidung, append-only                 |
+| 50019 | OB Customer Merge Log         | Zusammenführungsposten       | Identität   | Merge, Split, SSO-Zuordnung                             |
+| 50020 | OB Event                      | Veranstaltung                | Stammdaten  | Festival-Edition, Test-, Neben-, sonstiges Event (0007) |
+| 50021 | OB Festival                   | Festival                     | Stammdaten  | manuell (0007)                                          |
+| 50022 | OB Venue                      | Veranstaltungsort            | Stammdaten  | manuell, Geschäftsadresse (0007)                        |
+| 50023 | OB Event Day                  | Veranstaltungstag            | Stammdaten  | Festivaltage, Anreise, Abreise (0007)                   |
+| 50024 | OB Event Reference            | Veranstaltungsreferenz       | Integration | TicketPAY-Event/-Shop, GET-Projekt, Odoo (0007)         |
+| 50030 | OB Item                       | Artikel                      | Stammdaten  | ein Artikelstamm über alle Quellen (0008)               |
+| 50031 | OB Item Variant               | Artikelvariante              | Stammdaten  | finanzneutrale Merkmale, Code 20 (0008)                 |
+| 50032 | OB Item Reference             | Artikelreferenz              | Integration | Quellschlüssel je Edition (0008)                        |
+| 50033 | OB Item Category              | Artikelkategorie             | Stammdaten  | Kategoriebaum ERL, GEB, DUR, MIN, TEC (0008)            |
+| 50034 | OB Item Attribute             | Merkmal                      | Stammdaten  | geschlossene Wertelisten (0008)                         |
+| 50035 | OB Item Attribute Value       | Merkmalswert                 | Stammdaten  | (0008)                                                  |
+| 50036 | OB Item Mapping Rule          | Zuordnungsregel              | Integration | versioniert, Vier-Augen-Freigabe (0008)                 |
+| 50037 | OB Item Mapping Review        | Prüfliste                    | Integration | Nummernserie AP (0008)                                  |
+| 50038 | OB Source Category Mapping    | Quellkategoriezuordnung      | Integration | Artikelgruppe, Buchungskategorie (0008)                 |
+| 50039 | OB Item Variant Attribute     | Merkmal der Variante         | Stammdaten  | (0008)                                                  |
+| 50040 | OB Location                   | Verkaufsstelle               | Stammdaten  | GET-Site/-Unit (noch nicht umgesetzt)                   |
+| 50041 | OB Item Sales Price           | Verkaufspreis                | Stammdaten  | Listenwerte je Edition, Kanal, Preisstufe (0008)        |
+| 50042 | OB Item Package Component     | Paketbestandteil             | Stammdaten  | (0008)                                                  |
+| 50043 | OB Price Phase                | Preisphase                   | Stammdaten  | Phasenklasse berechnet (0008)                           |
+| 50044 | OB Allotment                  | Kontingent                   | Stammdaten  | manuell (0008)                                          |
+| 50045 | OB Unit of Measure            | Einheit                      | Einrichtung | (0008)                                                  |
+| 50046 | OB Issue Type                 | Ausgabeart                   | Einrichtung | (0008)                                                  |
+| 50055 | OB Product Posting Group      | Produktbuchungsgruppe        | Finanzen    | Finanzbehandlung, Freigabe (0008)                       |
+| 50056 | OB VAT Product Posting Group  | Umsatzsteuer-Produktgruppe   | Finanzen    | (0008)                                                  |
+| 50057 | OB Business Posting Group     | Geschäftsbuchungsgruppe      | Finanzen    | Kanal und Ausgabeart (0008)                             |
+| 50058 | OB VAT Business Posting Group | Geschäfts-Umsatzsteuergruppe | Finanzen    | INLAND, UNENTGELTLICH (0008)                            |
+| 50059 | OB General Posting Setup      | Buchungsmatrix               | Finanzen    | Edition vor Vorgabe (0008)                              |
+| 50060 | OB VAT Posting Setup          | Umsatzsteuer-Buchungsmatrix  | Finanzen    | (0008)                                                  |
+| 50061 | OB Identity Observation       | Identitätsbeobachtung        | Identität   | Käufer, Inhaber, GET-Inhaber, Chip, SSO                 |
+| 50062 | OB Identity Key               | Identitätsschlüssel          | Identität   | HMAC-Schlüssel je Beobachtung                           |
+| 50063 | OB Identity Key Stat          | Schlüsselstatistik           | Identität   | E-Mail-/Telefon-Schlüssel je Lauf                       |
+| 50064 | OB Identity Cannot-Link       | Trennvermerk                 | Identität   | Review-Ablehnung, SSO-Konflikt                          |
+| 50065 | OB Identity Cluster           | Identitätscluster            | Identität   | Person je Generation → Debitor                          |
+| 50066 | OB Identity Cluster Member    | Clustermitglied              | Identität   | Nachweis der `rule_verified`-Verknüpfung                |
+| 50100 | OB Sales Header               | Verkaufskopf                 | Beleg       | TicketPAY `shop_orders`                                 |
+| 50101 | OB Sales Line                 | Verkaufszeile                | Beleg       | TicketPAY Tickets/Artikel/Gebühren                      |
+| 50102 | OB Payment                    | Zahlung                      | Beleg       | TicketPAY `transactions`                                |
+| 50110 | OB Admission Ticket           | Eintrittskarte               | Beleg       | TicketPAY `tickets` + GET `tickets`                     |
+| 50111 | OB Chip Session               | Chip-Session                 | Beleg       | GET `tag-assignments`                                   |
+| 50120 | OB POS Entry                  | Kassenbeleg                  | Beleg       | GET `transactions`                                      |
+| 50121 | OB POS Entry Line             | Kassenbelegzeile             | Beleg       | GET `finances` → `get.get_transaction_item`             |
+| 50200 | OB Cust. Ledger Entry         | Debitorenposten              | Posten      | aus 50100, 50102, 50120                                 |
+| 50201 | OB Item Ledger Entry          | Artikelposten                | Posten      | aus 50101, 50110, 50121                                 |
+| 50202 | OB Value Entry                | Wertposten                   | Posten      | Beträge zu 50201                                        |
+| 50203 | OB Credit Ledger Entry        | Guthabenposten               | Posten      | aus 50120                                               |
+
+Reserviert: 50005–50009 und 50012–50017 (Debitor, Segmentplan), 50050–50054
+(Segmente). Die Nummern 50021–50046 und 50055–50060 folgen dem Artikelplan
+(`docs/openbeatz-article-structure-plan.md` §3.1); 50040 (Verkaufsstelle) ist
+noch nicht umgesetzt.
 
 ## Konsistenzregeln
 
@@ -282,8 +313,8 @@ Variance`. Es gibt keine Hauptbuchbuchung, bevor die Buchhaltung abgestimmt hat.
 
 1. Erledigt: `openbeatz-store/0005_source_bridge.sql` (Systembrücke) und
    `get-store/0005_transaction_items.sql` (Transaktionspositionen, Chip-HMAC).
-2. Tabelle `ob_customer_identity` und die Stammtabellen für Variante, Artikelreferenz
-   und Verkaufsstelle.
+2. Erledigt: `ob_customer_identity` (0006), Veranstaltungsstamm (0007) und
+   Artikelkatalog mit Buchungsgruppen (0008). Offen: Verkaufsstelle (50040).
 3. Belegtabellen 50100–50120 als typisierte Projektionen aus TicketPAY- und
    GET-Store.
 4. Postensichten 50200–50203 über `openbeatz_ledger.ob_posting_line`.

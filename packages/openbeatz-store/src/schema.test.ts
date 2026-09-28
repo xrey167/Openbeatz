@@ -10,9 +10,17 @@ import {
   identityEdge,
   identityKey,
   identityObservation,
+  eventDay,
+  eventReference,
   item,
+  itemReference,
   itemSourceLink,
+  itemVariant,
+  openbeatzEventMasterTables,
   openbeatzIdentityTables,
+  openbeatzItemCatalogTables,
+  openbeatzItemKindValues,
+  openbeatzSourceResourceValues,
   openbeatzStoreSchema,
   postingLine,
   sourceBridge,
@@ -185,6 +193,117 @@ describe("independent OpenBeatz canonical Store Drizzle schema", () => {
         "tenant_key,event_row_id->tenant_key,row_id",
         "tenant_key,source_observation_row_id->tenant_key,row_id"
       ])
+    );
+  });
+
+  it("adds the event master with editions, days and references (0007)", () => {
+    expect(
+      Object.values(openbeatzEventMasterTables)
+        .map((table) => `${getTableConfig(table).schema}.${getTableConfig(table).name}`)
+        .sort()
+    ).toEqual([
+      "openbeatz.ob_event",
+      "openbeatz.ob_event_day",
+      "openbeatz.ob_festival",
+      "openbeatz.ob_venue",
+      "openbeatz_link.ob_event_reference"
+    ]);
+    expect(columnNames(event)).toEqual(
+      expect.arrayContaining([
+        "festival_code",
+        "edition_year",
+        "edition_code",
+        "event_kind",
+        "venue_code",
+        "timezone",
+        "presale_starts_at",
+        "presale_ends_at"
+      ])
+    );
+    expect(columnNames(eventDay)).toEqual(
+      expect.arrayContaining(["day_date", "day_code", "day_no", "weekday", "is_festival_day"])
+    );
+    expect(columnNames(eventReference)).toEqual(
+      expect.arrayContaining([
+        "reference_system",
+        "reference_no",
+        "role",
+        "is_primary",
+        "valid_from",
+        "valid_to",
+        "link_method",
+        "evidence_reference"
+      ])
+    );
+    expect(foreignKeyPairs(eventReference)).toEqual(
+      expect.arrayContaining(["tenant_key,event_row_id->tenant_key,row_id"])
+    );
+  });
+
+  it("adds the item catalog with tenant-safe composite keys (0008)", () => {
+    const tables = Object.values(openbeatzItemCatalogTables).map(
+      (table) => `${getTableConfig(table).schema}.${getTableConfig(table).name}`
+    );
+    expect(tables).toHaveLength(23);
+    expect(tables).toEqual(
+      expect.arrayContaining([
+        "openbeatz.ob_item_variant",
+        "openbeatz_link.ob_item_reference",
+        "openbeatz.ob_item_category",
+        "openbeatz_link.ob_item_mapping_rule",
+        "openbeatz_link.ob_item_mapping_review",
+        "openbeatz_link.ob_source_category_map",
+        "openbeatz.ob_item_sales_price",
+        "openbeatz_ledger.ob_general_posting_setup",
+        "openbeatz_ledger.ob_vat_posting_setup"
+      ])
+    );
+    for (const table of Object.values(openbeatzItemCatalogTables)) {
+      expect(columnNames(table)).toContain("tenant_key");
+      for (const pair of foreignKeyPairs(table)) expect(pair.startsWith("tenant_key,")).toBe(true);
+    }
+    expect(columnNames(item)).toEqual(
+      expect.arrayContaining([
+        "item_code",
+        "item_category_row_id",
+        "product_posting_group_code",
+        "vat_product_posting_group_code",
+        "base_unit_code",
+        "admission_relevant",
+        "odoo_sync_level",
+        "edition_event_row_id",
+        "blocked"
+      ])
+    );
+    expect(columnNames(item)).not.toContain("base_unit");
+    expect(openbeatzItemKindValues).toEqual(
+      expect.arrayContaining(["admission", "accreditation", "fee_customer"])
+    );
+    expect(foreignKeyPairs(itemReference)).toEqual(
+      expect.arrayContaining([
+        "tenant_key,item_row_id,item_variant_row_id->tenant_key,item_row_id,row_id"
+      ])
+    );
+    expect(columnNames(itemVariant)).toEqual(
+      expect.arrayContaining(["variant_code", "festival_day_mask", "status"])
+    );
+    expect(columnNames(itemSourceLink)).toEqual(
+      expect.arrayContaining(["item_variant_row_id", "item_reference_row_id"])
+    );
+    expect(columnNames(postingLine)).toEqual(
+      expect.arrayContaining([
+        "item_resolution",
+        "item_variant_row_id",
+        "item_reference_row_id",
+        "issue_type_code",
+        "business_posting_group_code",
+        "item_category_code_snapshot",
+        "applies_to_posting_line_row_id",
+        "value_reason_code"
+      ])
+    );
+    expect(openbeatzSourceResourceValues).toEqual(
+      expect.arrayContaining(["get:position_keys", "get:ticket_types"])
     );
   });
 });

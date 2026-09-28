@@ -27,7 +27,7 @@ import { decideReview } from "./review.js";
 /**
  * SQL cases against PostgreSQL 16 (§8, T21–T23 and the persistence round
  * trip). Set OPENBEATZ_IDENTITY_TEST_DATABASE_URL to an empty scratch
- * database; the test applies migrations 0000–0006 and bootstrap-roles.sql.
+ * database; the test applies all OpenBeatz Store migrations and bootstrap-roles.sql.
  */
 const databaseUrl = process.env.OPENBEATZ_IDENTITY_TEST_DATABASE_URL;
 /** A fresh tenant per run, so the suite can run again on the same database. */
@@ -36,15 +36,13 @@ const migrations = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../openbeatz-store/migrations"
 );
-const MIGRATION_FILES = [
-  "0000_openbeatz_store.sql",
-  "0001_openbeatz_store_operational_guards.sql",
-  "0002_openbeatz_store_reader_view_permissions.sql",
-  "0003_source_relationships.sql",
-  "0004_null_distinct_keys.sql",
-  "0005_source_bridge.sql",
-  "0006_identity_resolution.sql"
-];
+/** All OpenBeatz Store migrations in journal order (0000 onwards). */
+const migrationFiles = async (): Promise<string[]> => {
+  const journal = JSON.parse(await readFile(resolve(migrations, "meta/_journal.json"), "utf8")) as {
+    entries: { tag: string }[];
+  };
+  return journal.entries.map((entry) => `${entry.tag}.sql`);
+};
 
 describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (PostgreSQL)", () => {
   let pool: pg.Pool;
@@ -111,7 +109,7 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (Pos
       "SELECT to_regnamespace('openbeatz_identity') IS NOT NULL AS present"
     );
     if (installed.rows[0]?.present !== true)
-      for (const file of MIGRATION_FILES)
+      for (const file of await migrationFiles())
         await pool.query(await readFile(resolve(migrations, file), "utf8"));
     await pool.query(await readFile(resolve(migrations, "../bootstrap-roles.sql"), "utf8"));
   });

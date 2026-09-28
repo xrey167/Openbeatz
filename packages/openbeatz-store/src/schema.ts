@@ -2,13 +2,16 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  customType,
   date,
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   type AnyPgColumn,
@@ -67,6 +70,10 @@ export const openbeatzSourceResourceValues = [
   "get:ticket_validations",
   "get:tag_states",
   "get:tag_overviews",
+  /** Derived master record per GET position key (`product_key`), migration 0008. */
+  "get:position_keys",
+  /** GET ticket type per project (type HMAC), migration 0008. */
+  "get:ticket_types",
   "ticketpay:shops",
   "ticketpay:events",
   "ticketpay:products",
@@ -167,6 +174,299 @@ export const openbeatzFinanceApprovalStatusValues = [
   "submitted",
   "approved",
   "rejected"
+] as const;
+
+/** Lifecycle of small master catalogs (festival, …). */
+export const openbeatzMasterStatusValues = ["active", "inactive"] as const;
+
+/** Verified link methods; `rule_verified` needs a stored rule decision as evidence. */
+export const openbeatzLinkMethodValues = [
+  "source_verified",
+  "manual_verified",
+  "rule_verified"
+] as const;
+export const openbeatzLinkStatusValues = ["active", "superseded", "rejected"] as const;
+
+/** 50020 `event_kind`: only festival editions take part in edition comparisons. */
+export const openbeatzEventKindValues = [
+  "festival_edition",
+  "test",
+  "side_event",
+  "other"
+] as const;
+
+/** 50023 `day_code`: festival weekdays plus arrival and departure days. */
+export const openbeatzEventDayCodeValues = ["DO", "FR", "SA", "SO", "ANREISE", "ABREISE"] as const;
+
+/** 50024 `reference_system`: external identifiers of one canonical event. */
+export const openbeatzEventReferenceSystemValues = [
+  "ticketpay_event",
+  "ticketpay_shop",
+  "get_project",
+  "odoo_event",
+  "odoo_analytic_account",
+  "odoo_project",
+  "odoo_budget",
+  "analytics_tp_event_dim"
+] as const;
+
+/** 50024 `role` of a reference for its event. */
+export const openbeatzEventReferenceRoleValues = [
+  "primary_ticketing",
+  "secondary_ticketing",
+  "cashless_access",
+  "accreditation",
+  "finance",
+  "marketing",
+  "test"
+] as const;
+
+// ─── Item catalog values (migration 0008, docs/openbeatz-article-structure-plan.md §3) ───
+
+/**
+ * 50030 `item_kind`. `product` is deprecated (kept for compatibility, never
+ * assigned again); the finer plan list replaces the segment plan's kinds.
+ */
+export const openbeatzItemKindValues = [
+  "product",
+  "admission",
+  "service",
+  "credit",
+  "unknown",
+  "accreditation",
+  "camping",
+  "accommodation",
+  "rental",
+  "add_on",
+  "upgrade",
+  "package",
+  "food_beverage",
+  "merchandise",
+  "goods",
+  "gift_credit",
+  "deposit",
+  "security_deposit",
+  "voucher",
+  "tip",
+  "donation",
+  "fee_customer",
+  "fee_provider",
+  "discount"
+] as const;
+export const openbeatzItemStatusValues = ["active", "inactive", "archived", "review"] as const;
+/** `item`: own Odoo template; `collective`: via a collective item; `none`: not synced. */
+export const openbeatzOdooSyncLevelValues = ["item", "collective", "none"] as const;
+export const openbeatzItemVariantStatusValues = ["active", "blocked"] as const;
+export const openbeatzOdooCreateVariantValues = ["always", "dynamic", "no_variant"] as const;
+/** Release status of posting groups and matrices (Buchhaltung). */
+export const openbeatzReleaseStatusValues = ["pruefung", "freigegeben"] as const;
+
+/** 50033 `revenue_class` (segment plan §4.2), used by the customer KPIs. */
+export const openbeatzRevenueClassValues = [
+  "TICKET_ADMISSION",
+  "TICKET_CAMPING",
+  "TICKET_VIP",
+  "TICKET_UPGRADE",
+  "TICKET_ADDON",
+  "EXPERIENCE",
+  "PARKING",
+  "MERCH",
+  "FNB_BEVERAGE",
+  "FNB_FOOD",
+  "FNB_OTHER",
+  "SERVICE",
+  "DEPOSIT",
+  "CASHLESS_TOPUP",
+  "CASHLESS_PAYOUT",
+  "CASHLESS_PRELOAD",
+  "FEE",
+  "TIP",
+  "DONATION",
+  "VOUCHER",
+  "DISCOUNT",
+  "ACCREDITATION",
+  "TECHNICAL"
+] as const;
+
+/** 50055 `financial_treatment`: nothing but `revenue*` is ever treated as revenue automatically. */
+export const openbeatzFinancialTreatmentValues = [
+  "revenue",
+  "revenue_split",
+  "revenue_ancillary",
+  "expense",
+  "liability_passthrough",
+  "revenue_reduction_or_marketing",
+  "deposit_follows_supply",
+  "security_deposit_liability",
+  "voucher_undecided",
+  "passthrough",
+  "passthrough_after_reconciliation",
+  "revenue_reduction",
+  "none"
+] as const;
+export const openbeatzVatCalculationTypeValues = ["normal", "none", "follow_main_line"] as const;
+
+/** 50041 `sales_channel`. */
+export const openbeatzSalesChannelValues = [
+  "presale_online",
+  "box_office",
+  "pos_onsite",
+  "manager",
+  "addon",
+  "resale"
+] as const;
+/** 50042 `allocation_basis` of a package component. */
+export const openbeatzAllocationBasisValues = [
+  "fixed_amount",
+  "share_basis_points",
+  "standalone_price"
+] as const;
+/** 50043 `phase_class`, derived from the relative position of the phase. */
+export const openbeatzPricePhaseClassValues = [
+  "FRUEHBUCHER",
+  "FRUEH",
+  "MITTE",
+  "SPAET",
+  "LETZTE",
+  "TAGESKASSE"
+] as const;
+/** 50044 `allotment_type`. */
+export const openbeatzAllotmentTypeValues = [
+  "PREISPHASE",
+  "KAPAZITAET",
+  "FREI-ALLGEMEIN",
+  "GAESTELISTE",
+  "GEWINNSPIEL",
+  "INKLUSION",
+  "AKKREDITIERUNG"
+] as const;
+
+/** 50032 `source_system_code`. */
+export const openbeatzItemReferenceSystemValues = ["ticketpay", "get", "odoo", "manual"] as const;
+/** 50032 `reference_type` (plan §5.1); category-level keys live in 50038. */
+export const openbeatzItemReferenceTypeValues = [
+  "tp_product",
+  "tp_ticket",
+  "tp_fee_type",
+  "tp_voucher_pool",
+  "tp_donation",
+  "tp_sold_article",
+  "get_product",
+  "get_product_variant",
+  "get_system_key",
+  "get_item_type",
+  "get_ticket_type",
+  "odoo_template",
+  "odoo_product",
+  "manual"
+] as const;
+/** Reference types with a deterministic key: the only ones a rule may auto-link. */
+export const openbeatzDeterministicItemReferenceTypeValues = [
+  "tp_fee_type",
+  "tp_voucher_pool",
+  "tp_donation",
+  "get_system_key",
+  "get_item_type"
+] as const;
+export const openbeatzItemReferenceLinkMethodValues = [
+  "source_verified",
+  "manual_verified",
+  "rule_verified",
+  "rule_proposed"
+] as const;
+export const openbeatzItemReferenceStatusValues = [
+  "proposed",
+  "active",
+  "rejected",
+  "superseded"
+] as const;
+
+/** 50036 `match_field`; only the four deterministic fields may `auto_link`. */
+export const openbeatzMappingMatchFieldValues = [
+  "name_de",
+  "article_group_id",
+  "product_type",
+  "fee_type_sign",
+  "product_key",
+  "product_variant_key",
+  "item_type",
+  "accounting_category_key",
+  "ticket_type_name"
+] as const;
+export const openbeatzAutoLinkMatchFieldValues = [
+  "fee_type_sign",
+  "product_key",
+  "product_variant_key",
+  "item_type"
+] as const;
+export const openbeatzMappingMatchOperatorValues = ["equals", "regex"] as const;
+export const openbeatzMappingResultModeValues = ["auto_link", "propose"] as const;
+export const openbeatzMappingRuleStatusValues = ["draft", "approved", "retired"] as const;
+export const openbeatzNormalizerCodeValues = ["N1", "N2"] as const;
+
+/** 50037 `reason_code` (plan §5.5). */
+export const openbeatzItemReviewReasonValues = [
+  "new_proposal",
+  "no_rule",
+  "rule_conflict",
+  "unknown_attribute_value",
+  "vat_mismatch",
+  "vat_review",
+  "bundled_credit",
+  "fee_vat_ambiguous",
+  "zero_price_paid_item",
+  "priced_free_item",
+  "unpaid_checked_in",
+  "pos_price_mismatch",
+  "name_changed",
+  "category_conflict",
+  "new_source_key",
+  "new_edition",
+  "package_without_components",
+  "missing_event",
+  "missing_master",
+  "privacy_block",
+  "unresolved_amount",
+  "no_sales"
+] as const;
+/** Reasons that always block the reconciliation of an edition. */
+export const openbeatzBlockingItemReviewReasonValues = [
+  "vat_mismatch",
+  "vat_review",
+  "bundled_credit",
+  "privacy_block"
+] as const;
+export const openbeatzItemReviewStatusValues = [
+  "open",
+  "in_review",
+  "accepted",
+  "rejected",
+  "deferred",
+  "reopened"
+] as const;
+/** A role, never a person. */
+export const openbeatzItemReviewRoleValues = ["TICKETING", "GASTRONOMIE", "BUCHHALTUNG"] as const;
+
+/** 50038 `source_kind`. */
+export const openbeatzSourceCategoryKindValues = [
+  "tp_article_group",
+  "get_accounting_category",
+  "get_item_type",
+  "tp_fee_type"
+] as const;
+export const openbeatzSourceCategoryStatusValues = [
+  "proposed",
+  "active",
+  "superseded",
+  "rejected"
+] as const;
+
+/** Item resolution of a posting line, separate from customer/event resolution. */
+export const openbeatzItemResolutionValues = [
+  "source_verified",
+  "manual_verified",
+  "rule_verified",
+  "unresolved"
 ] as const;
 
 export const importRun = openbeatzSyncSchema.table(
@@ -477,39 +777,69 @@ export const customer = openbeatzSchema.table(
   ]
 );
 
-/** Canonical item master: products, admissions, services, or controlled unknowns. */
-export const item = openbeatzSchema.table(
-  "ob_item",
+/** 50022 OB Venue (Veranstaltungsort): business address only, maintained manually. */
+export const venue = openbeatzSchema.table(
+  "ob_venue",
   {
     rowId: uuid("row_id").defaultRandom().primaryKey(),
     tenantKey: text("tenant_key").notNull(),
-    itemNo: bigintExact("item_no")
+    venueCode: text("venue_code").notNull(),
+    description: text("description").notNull(),
+    addressLine: text("address_line"),
+    postalCode: text("postal_code"),
+    city: text("city"),
+    countryCode: text("country_code"),
+    latitude: numeric("latitude", { precision: 9, scale: 6 }),
+    longitude: numeric("longitude", { precision: 9, scale: 6 }),
+    sourceReference: text("source_reference"),
+    createdAt: timestamptz("created_at")
       .notNull()
-      .default(sql`nextval('openbeatz.ob_item_no_seq'::regclass)`),
-    displayName: text("display_name").notNull(),
-    itemKind: text("item_kind", { enum: ["product", "admission", "service", "credit", "unknown"] })
-      .notNull()
-      .default("unknown"),
-    status: text("status", { enum: ["active", "inactive", "archived"] })
-      .notNull()
-      .default("active"),
-    baseUnit: text("base_unit"),
-    sourceOfTruth: text("source_of_truth", { enum: ["manual", "get", "ticketpay", "mixed"] })
-      .notNull()
-      .default("manual"),
-    observedAt: timestamptz("observed_at")
+      .default(sql`clock_timestamp()`),
+    updatedAt: timestamptz("updated_at")
       .notNull()
       .default(sql`clock_timestamp()`),
     mappingVersion: integer("mapping_version").notNull().default(1)
   },
   (table) => [
-    unique("ob_item_tenant_row_unique").on(table.tenantKey, table.rowId),
-    unique("ob_item_tenant_no_unique").on(table.tenantKey, table.itemNo),
-    index("ob_item_tenant_display_name_idx").on(table.tenantKey, table.displayName)
+    unique("ob_venue_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_venue_tenant_code_unique").on(table.tenantKey, table.venueCode)
   ]
 );
 
-/** A canonical event can be explicitly linked to a GET project and/or TicketPAY event. */
+/** 50021 OB Festival: the brand whose yearly editions are `ob_event` rows. */
+export const festival = openbeatzSchema.table(
+  "ob_festival",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    festivalCode: text("festival_code").notNull(),
+    description: text("description").notNull(),
+    defaultVenueCode: text("default_venue_code"),
+    status: text("status", { enum: openbeatzMasterStatusValues }).notNull().default("active"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_festival_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_festival_tenant_code_unique").on(table.tenantKey, table.festivalCode),
+    foreignKey({
+      name: "ob_festival_default_venue_tenant_fk",
+      columns: [table.tenantKey, table.defaultVenueCode],
+      foreignColumns: [venue.tenantKey, venue.venueCode]
+    })
+  ]
+);
+
+/**
+ * 50020 OB Event: one festival edition (or a test, side or other event). A
+ * canonical event is linked to a GET project and/or TicketPAY event only by an
+ * explicit reference (50024) and source link.
+ */
 export const event = openbeatzSchema.table(
   "ob_event",
   {
@@ -530,12 +860,1128 @@ export const event = openbeatzSchema.table(
     observedAt: timestamptz("observed_at")
       .notNull()
       .default(sql`clock_timestamp()`),
-    mappingVersion: integer("mapping_version").notNull().default(1)
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    /** Required for, and only allowed on, `festival_edition` events. */
+    festivalCode: text("festival_code"),
+    editionYear: smallint("edition_year"),
+    /** Tenant-wide unique edition code, e.g. `OB26` or `TEST-2024`. */
+    editionCode: text("edition_code"),
+    eventKind: text("event_kind", { enum: openbeatzEventKindValues }).notNull().default("other"),
+    venueCode: text("venue_code"),
+    timezone: text("timezone").notNull().default("Europe/Berlin"),
+    presaleStartsAt: timestamptz("presale_starts_at"),
+    presaleEndsAt: timestamptz("presale_ends_at")
   },
   (table) => [
     unique("ob_event_tenant_row_unique").on(table.tenantKey, table.rowId),
     unique("ob_event_tenant_no_unique").on(table.tenantKey, table.eventNo),
-    index("ob_event_tenant_starts_idx").on(table.tenantKey, table.startsAt.desc())
+    index("ob_event_tenant_starts_idx").on(table.tenantKey, table.startsAt.desc()),
+    foreignKey({
+      name: "ob_event_festival_tenant_fk",
+      columns: [table.tenantKey, table.festivalCode],
+      foreignColumns: [festival.tenantKey, festival.festivalCode]
+    }),
+    foreignKey({
+      name: "ob_event_venue_tenant_fk",
+      columns: [table.tenantKey, table.venueCode],
+      foreignColumns: [venue.tenantKey, venue.venueCode]
+    })
+  ]
+);
+
+/** 50023 OB Event Day: translates day-of-validity attributes into real dates. */
+export const eventDay = openbeatzSchema.table(
+  "ob_event_day",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    eventRowId: uuid("event_row_id").notNull(),
+    dayDate: date("day_date").notNull(),
+    dayCode: text("day_code", { enum: openbeatzEventDayCodeValues }).notNull(),
+    /** Days relative to the first festival day (0); arrival is negative. */
+    dayNo: smallint("day_no").notNull(),
+    /** ISO weekday, 1 = Monday. */
+    weekday: smallint("weekday").notNull(),
+    isFestivalDay: boolean("is_festival_day").notNull(),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_event_day_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_event_day_tenant_event_date_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.dayDate
+    ),
+    unique("ob_event_day_tenant_event_day_no_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.dayNo
+    ),
+    foreignKey({
+      name: "ob_event_day_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+// ─── Item catalog (migration 0008, docs/openbeatz-article-structure-plan.md §3) ───
+
+const auditColumns = () => ({
+  createdAt: timestamptz("created_at")
+    .notNull()
+    .default(sql`clock_timestamp()`),
+  updatedAt: timestamptz("updated_at")
+    .notNull()
+    .default(sql`clock_timestamp()`),
+  mappingVersion: integer("mapping_version").notNull().default(1)
+});
+
+/** Days relative to the festival start, e.g. `0110000` (bit(7)). */
+const bit7 = customType<{ data: string; driverData: string }>({
+  dataType: () => "bit(7)"
+});
+
+/** 50045 OB Unit of Measure (Einheit). */
+export const unitOfMeasure = openbeatzSchema.table(
+  "ob_unit_of_measure",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    unitCode: text("unit_code").notNull(),
+    description: text("description").notNull(),
+    descriptionEn: text("description_en"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_unit_of_measure_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_unit_of_measure_tenant_code_unique").on(table.tenantKey, table.unitCode)
+  ]
+);
+
+/** 50057 OB Business Posting Group (Geschäftsbuchungsgruppe), from channel and issue type. */
+export const businessPostingGroup = openbeatzLedgerSchema.table(
+  "ob_business_posting_group",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    businessPostingGroupCode: text("business_posting_group_code").notNull(),
+    description: text("description").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_business_posting_group_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_business_posting_group_tenant_code_unique").on(
+      table.tenantKey,
+      table.businessPostingGroupCode
+    )
+  ]
+);
+
+/** 50058 OB VAT Business Posting Group (Geschäfts-Umsatzsteuergruppe): INLAND, UNENTGELTLICH. */
+export const vatBusinessPostingGroup = openbeatzLedgerSchema.table(
+  "ob_vat_business_posting_group",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    vatBusinessPostingGroupCode: text("vat_business_posting_group_code").notNull(),
+    description: text("description").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_vat_business_posting_group_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_vat_business_posting_group_tenant_code_unique").on(
+      table.tenantKey,
+      table.vatBusinessPostingGroupCode
+    )
+  ]
+);
+
+/** 50055 OB Product Posting Group (Produktbuchungsgruppe) with its financial treatment. */
+export const productPostingGroup = openbeatzLedgerSchema.table(
+  "ob_product_posting_group",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    productPostingGroupCode: text("product_posting_group_code").notNull(),
+    description: text("description").notNull(),
+    financialTreatment: text("financial_treatment", {
+      enum: openbeatzFinancialTreatmentValues
+    }).notNull(),
+    requiresFinanceApproval: boolean("requires_finance_approval").notNull().default(true),
+    releaseStatus: text("release_status", { enum: openbeatzReleaseStatusValues })
+      .notNull()
+      .default("pruefung"),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_product_posting_group_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_product_posting_group_tenant_code_unique").on(
+      table.tenantKey,
+      table.productPostingGroupCode
+    )
+  ]
+);
+
+/** 50056 OB VAT Product Posting Group (Umsatzsteuer-Produktgruppe). */
+export const vatProductPostingGroup = openbeatzLedgerSchema.table(
+  "ob_vat_product_posting_group",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    vatProductPostingGroupCode: text("vat_product_posting_group_code").notNull(),
+    description: text("description").notNull(),
+    /** Empty for groups resolved per line (UST-HL) or still open (UST-OFFEN). */
+    rateBasisPoints: integer("rate_basis_points"),
+    /** Source rate spellings, e.g. TicketPAY 0.07 and GET "MwSt. 7%". */
+    sourceRateValues: jsonb("source_rate_values")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Source rates in basis points accepted without a `vat_mismatch` (e.g. 0 for deposits). */
+    acceptedSourceRates: jsonb("accepted_source_rates")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Blocked groups never post (UST-OFFEN, UST078). */
+    postingBlocked: boolean("posting_blocked").notNull().default(false),
+    releaseStatus: text("release_status", { enum: openbeatzReleaseStatusValues })
+      .notNull()
+      .default("pruefung"),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_vat_product_posting_group_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_vat_product_posting_group_tenant_code_unique").on(
+      table.tenantKey,
+      table.vatProductPostingGroupCode
+    )
+  ]
+);
+
+/** 50046 OB Issue Type (Ausgabeart), each with default business and VAT business groups. */
+export const issueType = openbeatzSchema.table(
+  "ob_issue_type",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    issueTypeCode: text("issue_type_code").notNull(),
+    description: text("description").notNull(),
+    descriptionEn: text("description_en"),
+    /** True for issue types without payment (FREI, GEWINNSPIEL, …). */
+    isFreeIssue: boolean("is_free_issue").notNull().default(false),
+    defaultBusinessPostingGroupCode: text("default_business_posting_group_code").notNull(),
+    defaultVatBusinessPostingGroupCode: text("default_vat_business_posting_group_code").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_issue_type_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_issue_type_tenant_code_unique").on(table.tenantKey, table.issueTypeCode),
+    foreignKey({
+      name: "ob_issue_type_business_group_tenant_fk",
+      columns: [table.tenantKey, table.defaultBusinessPostingGroupCode],
+      foreignColumns: [
+        businessPostingGroup.tenantKey,
+        businessPostingGroup.businessPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_issue_type_vat_business_group_tenant_fk",
+      columns: [table.tenantKey, table.defaultVatBusinessPostingGroupCode],
+      foreignColumns: [
+        vatBusinessPostingGroup.tenantKey,
+        vatBusinessPostingGroup.vatBusinessPostingGroupCode
+      ]
+    })
+  ]
+);
+
+/**
+ * 50033 OB Item Category: a tree by accounting nature (level 1 to 4, level 3
+ * is the leaf used by items). Defaults only pre-fill new items.
+ */
+export const itemCategory = openbeatzSchema.table(
+  "ob_item_category",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    categoryCode: text("category_code").notNull(),
+    parentCategoryRowId: uuid("parent_category_row_id"),
+    level: smallint("level").notNull(),
+    description: text("description").notNull(),
+    descriptionEn: text("description_en"),
+    defaultItemKind: text("default_item_kind", { enum: openbeatzItemKindValues }),
+    defaultProductPostingGroupCode: text("default_product_posting_group_code"),
+    defaultVatProductPostingGroupCode: text("default_vat_product_posting_group_code"),
+    defaultBaseUnitCode: text("default_base_unit_code"),
+    admissionRelevantDefault: boolean("admission_relevant_default").notNull().default(false),
+    revenueClass: text("revenue_class", { enum: openbeatzRevenueClassValues }),
+    odooCategoryPath: text("odoo_category_path"),
+    requiresAnalytic: boolean("requires_analytic").notNull().default(false),
+    segmentable: boolean("segmentable").notNull().default(true),
+    validFrom: date("valid_from"),
+    validUntil: date("valid_until"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_category_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_category_tenant_code_unique").on(table.tenantKey, table.categoryCode),
+    foreignKey({
+      name: "ob_item_category_parent_tenant_fk",
+      columns: [table.tenantKey, table.parentCategoryRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_category_product_group_tenant_fk",
+      columns: [table.tenantKey, table.defaultProductPostingGroupCode],
+      foreignColumns: [productPostingGroup.tenantKey, productPostingGroup.productPostingGroupCode]
+    }),
+    foreignKey({
+      name: "ob_item_category_vat_product_group_tenant_fk",
+      columns: [table.tenantKey, table.defaultVatProductPostingGroupCode],
+      foreignColumns: [
+        vatProductPostingGroup.tenantKey,
+        vatProductPostingGroup.vatProductPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_item_category_base_unit_tenant_fk",
+      columns: [table.tenantKey, table.defaultBaseUnitCode],
+      foreignColumns: [unitOfMeasure.tenantKey, unitOfMeasure.unitCode]
+    }),
+    index("ob_item_category_tenant_parent_idx").on(table.tenantKey, table.parentCategoryRowId)
+  ]
+);
+
+/**
+ * 50030 OB Item (Artikel): one business service across all sources and
+ * editions. `item_no` stays the technical number; `item_code` is the readable
+ * code (`AR-…`, automatic `AR-G000123`). Only packages are edition-bound.
+ */
+export const item = openbeatzSchema.table(
+  "ob_item",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    itemNo: bigintExact("item_no")
+      .notNull()
+      .default(sql`nextval('openbeatz.ob_item_no_seq'::regclass)`),
+    displayName: text("display_name").notNull(),
+    itemKind: text("item_kind", { enum: openbeatzItemKindValues }).notNull().default("unknown"),
+    /** New items start in `review`; `active` needs a released posting matrix. */
+    status: text("status", { enum: openbeatzItemStatusValues }).notNull().default("review"),
+    sourceOfTruth: text("source_of_truth", { enum: ["manual", "get", "ticketpay", "mixed"] })
+      .notNull()
+      .default("manual"),
+    observedAt: timestamptz("observed_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    /** Set by a trigger to `AR-G` + item_no when not given. */
+    itemCode: text("item_code").notNull(),
+    displayNameEn: text("display_name_en"),
+    itemCategoryRowId: uuid("item_category_row_id").notNull(),
+    productPostingGroupCode: text("product_posting_group_code").notNull(),
+    vatProductPostingGroupCode: text("vat_product_posting_group_code").notNull(),
+    baseUnitCode: text("base_unit_code").notNull(),
+    admissionRelevant: boolean("admission_relevant").notNull().default(false),
+    excludedFromCustomerKpi: boolean("excluded_from_customer_kpi").notNull().default(false),
+    isSystemItem: boolean("is_system_item").notNull().default(false),
+    /** Items with included components (packages, VIP tables with credit) split via 50042. */
+    hasComponents: boolean("has_components").notNull().default(false),
+    saleAllowed: boolean("sale_allowed").notNull().default(false),
+    purchaseAllowed: boolean("purchase_allowed").notNull().default(false),
+    odooSyncLevel: text("odoo_sync_level", { enum: openbeatzOdooSyncLevelValues })
+      .notNull()
+      .default("none"),
+    collectiveItemRowId: uuid("collective_item_row_id"),
+    editionEventRowId: uuid("edition_event_row_id"),
+    predecessorItemRowId: uuid("predecessor_item_row_id"),
+    blocked: boolean("blocked").notNull().default(false),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_item_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_tenant_no_unique").on(table.tenantKey, table.itemNo),
+    unique("ob_item_tenant_code_unique").on(table.tenantKey, table.itemCode),
+    index("ob_item_tenant_display_name_idx").on(table.tenantKey, table.displayName),
+    index("ob_item_tenant_category_idx").on(table.tenantKey, table.itemCategoryRowId),
+    foreignKey({
+      name: "ob_item_category_tenant_fk",
+      columns: [table.tenantKey, table.itemCategoryRowId],
+      foreignColumns: [itemCategory.tenantKey, itemCategory.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_product_group_tenant_fk",
+      columns: [table.tenantKey, table.productPostingGroupCode],
+      foreignColumns: [productPostingGroup.tenantKey, productPostingGroup.productPostingGroupCode]
+    }),
+    foreignKey({
+      name: "ob_item_vat_product_group_tenant_fk",
+      columns: [table.tenantKey, table.vatProductPostingGroupCode],
+      foreignColumns: [
+        vatProductPostingGroup.tenantKey,
+        vatProductPostingGroup.vatProductPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_item_base_unit_tenant_fk",
+      columns: [table.tenantKey, table.baseUnitCode],
+      foreignColumns: [unitOfMeasure.tenantKey, unitOfMeasure.unitCode]
+    }),
+    foreignKey({
+      name: "ob_item_collective_tenant_fk",
+      columns: [table.tenantKey, table.collectiveItemRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_edition_event_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_predecessor_tenant_fk",
+      columns: [table.tenantKey, table.predecessorItemRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    })
+  ]
+);
+
+/**
+ * 50031 OB Item Variant: finance-neutral characteristics (area, day, size, …).
+ * Every item has at least one variant; items without variant-forming
+ * attributes have exactly `STANDARD`. Edition and price stage are no variant.
+ */
+export const itemVariant = openbeatzSchema.table(
+  "ob_item_variant",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    itemRowId: uuid("item_row_id").notNull(),
+    variantCode: text("variant_code").notNull(),
+    description: text("description"),
+    descriptionEn: text("description_en"),
+    /** Later a reference to 50040 OB Location (e.g. INFIELD, CAMPGROUND). */
+    defaultLocationCode: text("default_location_code"),
+    festivalDayMask: bit7("festival_day_mask"),
+    status: text("status", { enum: openbeatzItemVariantStatusValues }).notNull().default("active"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_variant_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_variant_tenant_item_row_unique").on(
+      table.tenantKey,
+      table.itemRowId,
+      table.rowId
+    ),
+    unique("ob_item_variant_tenant_item_code_unique").on(
+      table.tenantKey,
+      table.itemRowId,
+      table.variantCode
+    ),
+    foreignKey({
+      name: "ob_item_variant_item_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    })
+  ]
+);
+
+/** 50034 OB Item Attribute (Merkmal) with its Odoo variant creation mode. */
+export const itemAttribute = openbeatzSchema.table(
+  "ob_item_attribute",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    description: text("description").notNull(),
+    descriptionEn: text("description_en"),
+    odooCreateVariant: text("odoo_create_variant", { enum: openbeatzOdooCreateVariantValues })
+      .notNull()
+      .default("dynamic"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_attribute_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_attribute_tenant_code_unique").on(table.tenantKey, table.attributeCode)
+  ]
+);
+
+/** 50035 OB Item Attribute Value: the closed value list of an attribute. */
+export const itemAttributeValue = openbeatzSchema.table(
+  "ob_item_attribute_value",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    valueCode: text("value_code").notNull(),
+    description: text("description").notNull(),
+    descriptionEn: text("description_en"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_attribute_value_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_attribute_value_tenant_code_unique").on(
+      table.tenantKey,
+      table.attributeCode,
+      table.valueCode
+    ),
+    foreignKey({
+      name: "ob_item_attribute_value_attribute_tenant_fk",
+      columns: [table.tenantKey, table.attributeCode],
+      foreignColumns: [itemAttribute.tenantKey, itemAttribute.attributeCode]
+    })
+  ]
+);
+
+/** 50039 OB Item Variant Attribute: one value per attribute and variant. */
+export const itemVariantAttribute = openbeatzSchema.table(
+  "ob_item_variant_attribute",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    itemRowId: uuid("item_row_id").notNull(),
+    itemVariantRowId: uuid("item_variant_row_id").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    valueCode: text("value_code").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_variant_attribute_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_variant_attribute_tenant_variant_attribute_unique").on(
+      table.tenantKey,
+      table.itemVariantRowId,
+      table.attributeCode
+    ),
+    foreignKey({
+      name: "ob_item_variant_attribute_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_variant_attribute_value_tenant_fk",
+      columns: [table.tenantKey, table.attributeCode, table.valueCode],
+      foreignColumns: [
+        itemAttributeValue.tenantKey,
+        itemAttributeValue.attributeCode,
+        itemAttributeValue.valueCode
+      ]
+    }),
+    index("ob_item_variant_attribute_tenant_item_idx").on(table.tenantKey, table.itemRowId)
+  ]
+);
+
+/**
+ * 50043 OB Price Phase: phase n of N of a price schema per edition. The
+ * relative position (n − 1) / (N − 1) and the phase class are derived.
+ */
+export const pricePhase = openbeatzSchema.table(
+  "ob_price_phase",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    eventRowId: uuid("event_row_id").notNull(),
+    schemaCode: text("schema_code").notNull(),
+    phaseNo: smallint("phase_no").notNull(),
+    phaseCount: smallint("phase_count").notNull(),
+    /** The box office (Tageskasse) follows the last phase: phase_no = phase_count + 1. */
+    isBoxOffice: boolean("is_box_office").notNull().default(false),
+    relativePosition: numeric("relative_position", { precision: 4, scale: 3 }).notNull(),
+    phaseClass: text("phase_class", { enum: openbeatzPricePhaseClassValues }).notNull(),
+    firstSalesStart: timestamptz("first_sales_start"),
+    lastSalesEnd: timestamptz("last_sales_end"),
+    daysBeforeFestivalStart: integer("days_before_festival_start"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_price_phase_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_price_phase_tenant_event_row_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.rowId
+    ),
+    unique("ob_price_phase_tenant_event_schema_phase_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.schemaCode,
+      table.phaseNo
+    ),
+    foreignKey({
+      name: "ob_price_phase_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/** 50044 OB Allotment (Kontingent): planned quantities are maintained manually. */
+export const allotment = openbeatzSchema.table(
+  "ob_allotment",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    eventRowId: uuid("event_row_id").notNull(),
+    allotmentCode: text("allotment_code").notNull(),
+    allotmentType: text("allotment_type", { enum: openbeatzAllotmentTypeValues }).notNull(),
+    description: text("description"),
+    parentAllotmentRowId: uuid("parent_allotment_row_id"),
+    plannedQuantity: numeric("planned_quantity"),
+    unitCode: text("unit_code").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_allotment_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_allotment_tenant_event_row_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.rowId
+    ),
+    unique("ob_allotment_tenant_event_code_unique").on(
+      table.tenantKey,
+      table.eventRowId,
+      table.allotmentCode
+    ),
+    foreignKey({
+      name: "ob_allotment_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_allotment_parent_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId, table.parentAllotmentRowId],
+      foreignColumns: [table.tenantKey, table.eventRowId, table.rowId]
+    }),
+    foreignKey({
+      name: "ob_allotment_unit_tenant_fk",
+      columns: [table.tenantKey, table.unitCode],
+      foreignColumns: [unitOfMeasure.tenantKey, unitOfMeasure.unitCode]
+    })
+  ]
+);
+
+/** 50042 OB Item Package Component: splits packages into components with own tax. */
+export const itemPackageComponent = openbeatzSchema.table(
+  "ob_item_package_component",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    packageItemRowId: uuid("package_item_row_id").notNull(),
+    componentItemRowId: uuid("component_item_row_id").notNull(),
+    componentVariantRowId: uuid("component_variant_row_id"),
+    quantity: numeric("quantity")
+      .notNull()
+      .default(sql`1`),
+    allocationBasis: text("allocation_basis", { enum: openbeatzAllocationBasisValues }).notNull(),
+    /** Cents for `fixed_amount`, basis points for `share_basis_points`, empty for `standalone_price`. */
+    allocationValue: bigintExact("allocation_value"),
+    eventRowId: uuid("event_row_id"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_package_component_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_package_component_tenant_line_unique")
+      .on(
+        table.tenantKey,
+        table.packageItemRowId,
+        table.componentItemRowId,
+        table.componentVariantRowId,
+        table.eventRowId
+      )
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "ob_item_package_component_package_tenant_fk",
+      columns: [table.tenantKey, table.packageItemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_package_component_component_tenant_fk",
+      columns: [table.tenantKey, table.componentItemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_package_component_variant_tenant_fk",
+      columns: [table.tenantKey, table.componentItemRowId, table.componentVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_package_component_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/**
+ * 50059 OB General Posting Setup (Buchungsmatrix): business group × product
+ * group × edition (empty = default for all editions).
+ */
+export const generalPostingSetup = openbeatzLedgerSchema.table(
+  "ob_general_posting_setup",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    businessPostingGroupCode: text("business_posting_group_code").notNull(),
+    productPostingGroupCode: text("product_posting_group_code").notNull(),
+    eventRowId: uuid("event_row_id"),
+    odooIncomeAccountCode: text("odoo_income_account_code"),
+    odooExpenseAccountCode: text("odoo_expense_account_code"),
+    odooLiabilityAccountCode: text("odoo_liability_account_code"),
+    analyticPlanCode: text("analytic_plan_code"),
+    revenuePositionCode: text("revenue_position_code"),
+    releaseStatus: text("release_status", { enum: openbeatzReleaseStatusValues })
+      .notNull()
+      .default("pruefung"),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_general_posting_setup_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_general_posting_setup_tenant_key_unique")
+      .on(
+        table.tenantKey,
+        table.businessPostingGroupCode,
+        table.productPostingGroupCode,
+        table.eventRowId
+      )
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "ob_general_posting_setup_business_group_tenant_fk",
+      columns: [table.tenantKey, table.businessPostingGroupCode],
+      foreignColumns: [
+        businessPostingGroup.tenantKey,
+        businessPostingGroup.businessPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_general_posting_setup_product_group_tenant_fk",
+      columns: [table.tenantKey, table.productPostingGroupCode],
+      foreignColumns: [productPostingGroup.tenantKey, productPostingGroup.productPostingGroupCode]
+    }),
+    foreignKey({
+      name: "ob_general_posting_setup_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/** 50060 OB VAT Posting Setup (Umsatzsteuer-Buchungsmatrix). */
+export const vatPostingSetup = openbeatzLedgerSchema.table(
+  "ob_vat_posting_setup",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    vatBusinessPostingGroupCode: text("vat_business_posting_group_code").notNull(),
+    vatProductPostingGroupCode: text("vat_product_posting_group_code").notNull(),
+    vatPercent: numeric("vat_percent", { precision: 5, scale: 2 }),
+    vatCalculationType: text("vat_calculation_type", {
+      enum: openbeatzVatCalculationTypeValues
+    }).notNull(),
+    odooSaleTaxXmlid: text("odoo_sale_tax_xmlid"),
+    odooPurchaseTaxXmlid: text("odoo_purchase_tax_xmlid"),
+    odooFiscalPositionXmlid: text("odoo_fiscal_position_xmlid"),
+    releaseStatus: text("release_status", { enum: openbeatzReleaseStatusValues })
+      .notNull()
+      .default("pruefung"),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_vat_posting_setup_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_vat_posting_setup_tenant_key_unique").on(
+      table.tenantKey,
+      table.vatBusinessPostingGroupCode,
+      table.vatProductPostingGroupCode
+    ),
+    foreignKey({
+      name: "ob_vat_posting_setup_vat_business_group_tenant_fk",
+      columns: [table.tenantKey, table.vatBusinessPostingGroupCode],
+      foreignColumns: [
+        vatBusinessPostingGroup.tenantKey,
+        vatBusinessPostingGroup.vatBusinessPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_vat_posting_setup_vat_product_group_tenant_fk",
+      columns: [table.tenantKey, table.vatProductPostingGroupCode],
+      foreignColumns: [
+        vatProductPostingGroup.tenantKey,
+        vatProductPostingGroup.vatProductPostingGroupCode
+      ]
+    })
+  ]
+);
+
+/**
+ * 50036 OB Item Mapping Rule: rules are data, versioned and released per
+ * edition under the four-eyes principle. Only deterministic keys may auto-link.
+ */
+export const itemMappingRule = openbeatzLinkSchema.table(
+  "ob_item_mapping_rule",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    ruleCode: text("rule_code").notNull(),
+    version: integer("version").notNull().default(1),
+    priority: integer("priority").notNull(),
+    sourceSystemCode: text("source_system_code", { enum: ["ticketpay", "get"] }).notNull(),
+    referenceType: text("reference_type", { enum: openbeatzItemReferenceTypeValues }).notNull(),
+    eventScopeRowId: uuid("event_scope_row_id"),
+    matchField: text("match_field", { enum: openbeatzMappingMatchFieldValues }).notNull(),
+    matchOperator: text("match_operator", { enum: openbeatzMappingMatchOperatorValues }).notNull(),
+    matchPattern: text("match_pattern").notNull(),
+    normalizerCode: text("normalizer_code", { enum: openbeatzNormalizerCodeValues }),
+    guard: jsonb("guard")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    expectedVatBasisPoints: integer("expected_vat_basis_points"),
+    targetItemRowId: uuid("target_item_row_id"),
+    variantTemplate: text("variant_template"),
+    attributeExtraction: jsonb("attribute_extraction")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    priceStageExtraction: jsonb("price_stage_extraction"),
+    issueTypeExtraction: jsonb("issue_type_extraction"),
+    salesChannelExtraction: jsonb("sales_channel_extraction"),
+    resultMode: text("result_mode", { enum: openbeatzMappingResultModeValues }).notNull(),
+    status: text("status", { enum: openbeatzMappingRuleStatusValues }).notNull().default("draft"),
+    createdBy: text("created_by").notNull(),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    validFromMappingVersion: integer("valid_from_mapping_version").notNull().default(1),
+    validUntilMappingVersion: integer("valid_until_mapping_version"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_mapping_rule_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_mapping_rule_tenant_code_version_unique").on(
+      table.tenantKey,
+      table.ruleCode,
+      table.version
+    ),
+    foreignKey({
+      name: "ob_item_mapping_rule_event_tenant_fk",
+      columns: [table.tenantKey, table.eventScopeRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_rule_target_item_tenant_fk",
+      columns: [table.tenantKey, table.targetItemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    })
+  ]
+);
+
+/**
+ * 50032 OB Item Reference: one source key (TicketPAY product, fee type, GET
+ * product, system key, …) mapped to an item and, for priced products, its
+ * variant, per edition. Never a barcode, chip id, voucher code or e-mail.
+ */
+export const itemReference = openbeatzLinkSchema.table(
+  "ob_item_reference",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    itemRowId: uuid("item_row_id").notNull(),
+    itemVariantRowId: uuid("item_variant_row_id"),
+    sourceSystemCode: text("source_system_code", {
+      enum: openbeatzItemReferenceSystemValues
+    }).notNull(),
+    referenceType: text("reference_type", { enum: openbeatzItemReferenceTypeValues }).notNull(),
+    referenceNo: text("reference_no").notNull(),
+    referenceQualifier: text("reference_qualifier"),
+    eventRowId: uuid("event_row_id"),
+    sourceRecordRowId: uuid("source_record_row_id"),
+    issueTypeCode: text("issue_type_code"),
+    sourceNameSnapshot: text("source_name_snapshot"),
+    observedNameHash: text("observed_name_hash"),
+    linkMethod: text("link_method", { enum: openbeatzItemReferenceLinkMethodValues }).notNull(),
+    mappingRuleRowId: uuid("mapping_rule_row_id"),
+    status: text("status", { enum: openbeatzItemReferenceStatusValues })
+      .notNull()
+      .default("proposed"),
+    validFrom: timestamptz("valid_from"),
+    supersededAt: timestamptz("superseded_at"),
+    evidenceReference: text("evidence_reference"),
+    linkedBy: text("linked_by"),
+    linkedAt: timestamptz("linked_at").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_reference_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_item_reference_item_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_reference_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_reference_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_reference_source_record_tenant_fk",
+      columns: [table.tenantKey, table.sourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_reference_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.issueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    }),
+    foreignKey({
+      name: "ob_item_reference_rule_tenant_fk",
+      columns: [table.tenantKey, table.mappingRuleRowId],
+      foreignColumns: [itemMappingRule.tenantKey, itemMappingRule.rowId]
+    }),
+    index("ob_item_reference_tenant_item_idx").on(table.tenantKey, table.itemRowId),
+    index("ob_item_reference_tenant_key_idx").on(
+      table.tenantKey,
+      table.sourceSystemCode,
+      table.referenceType,
+      table.referenceNo
+    )
+  ]
+);
+
+/**
+ * 50041 OB Item Sales Price: list values per item variant, edition, channel,
+ * issue type and price stage. Never revenue: postings take prices from the source.
+ */
+export const itemSalesPrice = openbeatzSchema.table(
+  "ob_item_sales_price",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    itemRowId: uuid("item_row_id").notNull(),
+    itemVariantRowId: uuid("item_variant_row_id").notNull(),
+    eventRowId: uuid("event_row_id").notNull(),
+    salesChannel: text("sales_channel", { enum: openbeatzSalesChannelValues }).notNull(),
+    issueTypeCode: text("issue_type_code").notNull(),
+    customerPriceGroupCode: text("customer_price_group_code"),
+    pricePhaseRowId: uuid("price_phase_row_id"),
+    priceStageNo: smallint("price_stage_no"),
+    priceStageCount: smallint("price_stage_count"),
+    priceStageLabelSource: text("price_stage_label_source"),
+    unitPriceGrossCents: bigintExact("unit_price_gross_cents"),
+    posPriceGrossCents: bigintExact("pos_price_gross_cents"),
+    customerFeeGrossCents: bigintExact("customer_fee_gross_cents"),
+    currencyKey: text("currency_key"),
+    salesStart: timestamptz("sales_start"),
+    salesEnd: timestamptz("sales_end"),
+    validFrom: timestamptz("valid_from"),
+    validUntil: timestamptz("valid_until"),
+    allotmentRowId: uuid("allotment_row_id"),
+    itemReferenceRowId: uuid("item_reference_row_id"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_sales_price_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_sales_price_tenant_reference_channel_unique").on(
+      table.tenantKey,
+      table.itemReferenceRowId,
+      table.salesChannel
+    ),
+    foreignKey({
+      name: "ob_item_sales_price_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_sales_price_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_sales_price_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.issueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    }),
+    foreignKey({
+      name: "ob_item_sales_price_phase_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId, table.pricePhaseRowId],
+      foreignColumns: [pricePhase.tenantKey, pricePhase.eventRowId, pricePhase.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_sales_price_allotment_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId, table.allotmentRowId],
+      foreignColumns: [allotment.tenantKey, allotment.eventRowId, allotment.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_sales_price_reference_tenant_fk",
+      columns: [table.tenantKey, table.itemReferenceRowId],
+      foreignColumns: [itemReference.tenantKey, itemReference.rowId]
+    }),
+    index("ob_item_sales_price_tenant_item_event_idx").on(
+      table.tenantKey,
+      table.itemRowId,
+      table.eventRowId
+    )
+  ]
+);
+
+/**
+ * 50037 OB Item Mapping Review Entry (Prüfliste): one open entry per source
+ * key and reason (never per posting line); labels are masked, no personal data.
+ */
+export const itemMappingReview = openbeatzLinkSchema.table(
+  "ob_item_mapping_review",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    /** Number series AP. */
+    entryNo: bigintExact("entry_no")
+      .notNull()
+      .default(sql`nextval('openbeatz_link.ob_item_mapping_review_no_seq'::regclass)`),
+    sourceSystemCode: text("source_system_code", {
+      enum: openbeatzItemReferenceSystemValues
+    }).notNull(),
+    referenceType: text("reference_type").notNull(),
+    referenceNo: text("reference_no").notNull(),
+    referenceQualifier: text("reference_qualifier"),
+    eventRowId: uuid("event_row_id"),
+    sourceLabel: text("source_label"),
+    observedMetrics: jsonb("observed_metrics")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    affectedAmountCents: bigintExact("affected_amount_cents"),
+    affectedCredits: numeric("affected_credits"),
+    proposedItemRowId: uuid("proposed_item_row_id"),
+    proposedVariantCode: text("proposed_variant_code"),
+    proposedIssueTypeCode: text("proposed_issue_type_code"),
+    proposedCategoryCode: text("proposed_category_code"),
+    proposedByRuleRowId: uuid("proposed_by_rule_row_id"),
+    reasonCode: text("reason_code", { enum: openbeatzItemReviewReasonValues }).notNull(),
+    status: text("status", { enum: openbeatzItemReviewStatusValues }).notNull().default("open"),
+    assignedRole: text("assigned_role", { enum: openbeatzItemReviewRoleValues }),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamptz("decided_at"),
+    decisionNote: text("decision_note"),
+    resultingReferenceRowId: uuid("resulting_reference_row_id"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_mapping_review_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_mapping_review_tenant_entry_unique").on(table.tenantKey, table.entryNo),
+    foreignKey({
+      name: "ob_item_mapping_review_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_review_item_tenant_fk",
+      columns: [table.tenantKey, table.proposedItemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_review_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.proposedIssueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_review_category_tenant_fk",
+      columns: [table.tenantKey, table.proposedCategoryCode],
+      foreignColumns: [itemCategory.tenantKey, itemCategory.categoryCode]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_review_rule_tenant_fk",
+      columns: [table.tenantKey, table.proposedByRuleRowId],
+      foreignColumns: [itemMappingRule.tenantKey, itemMappingRule.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_mapping_review_reference_tenant_fk",
+      columns: [table.tenantKey, table.resultingReferenceRowId],
+      foreignColumns: [itemReference.tenantKey, itemReference.rowId]
+    }),
+    index("ob_item_mapping_review_tenant_status_idx").on(
+      table.tenantKey,
+      table.status,
+      table.reasonCode
+    )
+  ]
+);
+
+/**
+ * 50038 OB Source Category Mapping: category-level source keys (TicketPAY
+ * article group id, GET accounting category with item type, GET item type,
+ * TicketPAY fee type). Only pre-fills categories of new items.
+ */
+export const sourceCategoryMap = openbeatzLinkSchema.table(
+  "ob_source_category_map",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    sourceSystemCode: text("source_system_code", { enum: ["ticketpay", "get"] }).notNull(),
+    sourceKind: text("source_kind", { enum: openbeatzSourceCategoryKindValues }).notNull(),
+    sourceKey: text("source_key").notNull(),
+    sourceQualifier: text("source_qualifier"),
+    itemCategoryRowId: uuid("item_category_row_id"),
+    revenueClass: text("revenue_class", { enum: openbeatzRevenueClassValues }),
+    /** Only the FREE TICKETS article group sets an issue type instead of a category. */
+    issueTypeCode: text("issue_type_code"),
+    linkMethod: text("link_method", { enum: openbeatzLinkMethodValues }).notNull(),
+    evidenceReference: text("evidence_reference"),
+    status: text("status", { enum: openbeatzSourceCategoryStatusValues })
+      .notNull()
+      .default("proposed"),
+    supersededAt: timestamptz("superseded_at"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_source_category_map_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_source_category_map_category_tenant_fk",
+      columns: [table.tenantKey, table.itemCategoryRowId],
+      foreignColumns: [itemCategory.tenantKey, itemCategory.rowId]
+    }),
+    foreignKey({
+      name: "ob_source_category_map_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.issueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    })
+  ]
+);
+
+/** Lookup table of the name normalizer N1 (no table number), e.g. spelling variants. */
+export const itemNameSynonym = openbeatzLinkSchema.table(
+  "ob_item_name_synonym",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    normalizerCode: text("normalizer_code", { enum: openbeatzNormalizerCodeValues })
+      .notNull()
+      .default("N1"),
+    fromText: text("from_text").notNull(),
+    toText: text("to_text").notNull(),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_item_name_synonym_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_item_name_synonym_tenant_from_unique").on(
+      table.tenantKey,
+      table.normalizerCode,
+      table.fromText
+    )
   ]
 );
 
@@ -602,7 +2048,7 @@ export const itemSourceLink = openbeatzLinkSchema.table(
     tenantKey: text("tenant_key").notNull(),
     itemRowId: uuid("item_row_id").notNull(),
     sourceRecordRowId: uuid("source_record_row_id").notNull(),
-    linkMethod: text("link_method", { enum: ["source_verified", "manual_verified"] }).notNull(),
+    linkMethod: text("link_method", { enum: openbeatzLinkMethodValues }).notNull(),
     linkStatus: text("link_status", { enum: ["active", "superseded", "rejected"] })
       .notNull()
       .default("active"),
@@ -610,7 +2056,11 @@ export const itemSourceLink = openbeatzLinkSchema.table(
     linkedBy: text("linked_by"),
     linkedAt: timestamptz("linked_at").notNull(),
     supersededAt: timestamptz("superseded_at"),
-    mappingVersion: integer("mapping_version").notNull().default(1)
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    /** Variant proven by this link (must belong to the item). */
+    itemVariantRowId: uuid("item_variant_row_id"),
+    /** The active 50032 reference this link was generated from (required for rule_verified). */
+    itemReferenceRowId: uuid("item_reference_row_id")
   },
   (table) => [
     ...sourceLinkConstraints(table, "ob_item_source_link"),
@@ -623,6 +2073,16 @@ export const itemSourceLink = openbeatzLinkSchema.table(
       name: "ob_item_source_link_item_tenant_fk",
       columns: [table.tenantKey, table.itemRowId],
       foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_source_link_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_source_link_reference_tenant_fk",
+      columns: [table.tenantKey, table.itemReferenceRowId],
+      foreignColumns: [itemReference.tenantKey, itemReference.rowId]
     })
   ]
 );
@@ -634,7 +2094,7 @@ export const eventSourceLink = openbeatzLinkSchema.table(
     tenantKey: text("tenant_key").notNull(),
     eventRowId: uuid("event_row_id").notNull(),
     sourceRecordRowId: uuid("source_record_row_id").notNull(),
-    linkMethod: text("link_method", { enum: ["source_verified", "manual_verified"] }).notNull(),
+    linkMethod: text("link_method", { enum: openbeatzLinkMethodValues }).notNull(),
     linkStatus: text("link_status", { enum: ["active", "superseded", "rejected"] })
       .notNull()
       .default("active"),
@@ -656,6 +2116,60 @@ export const eventSourceLink = openbeatzLinkSchema.table(
       columns: [table.tenantKey, table.eventRowId],
       foreignColumns: [event.tenantKey, event.rowId]
     })
+  ]
+);
+
+/**
+ * 50024 OB Event Reference: an external identifier (TicketPAY event, GET
+ * project, Odoo object) of one canonical event. Event and project IDs are not
+ * personal data. An external ID points to exactly one event per validity
+ * window (exclusion constraint), and `rule_verified` needs `rule:` evidence.
+ */
+export const eventReference = openbeatzLinkSchema.table(
+  "ob_event_reference",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    eventRowId: uuid("event_row_id").notNull(),
+    referenceSystem: text("reference_system", {
+      enum: openbeatzEventReferenceSystemValues
+    }).notNull(),
+    referenceNo: text("reference_no").notNull(),
+    referenceLabel: text("reference_label"),
+    role: text("role", { enum: openbeatzEventReferenceRoleValues }).notNull(),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    validFrom: timestamptz("valid_from"),
+    validTo: timestamptz("valid_to"),
+    /** Optional pseudonymous source record (`ticketpay:events`, `get:projects`, `ticketpay:shops`). */
+    sourceRecordRowId: uuid("source_record_row_id"),
+    linkMethod: text("link_method", { enum: openbeatzLinkMethodValues }).notNull(),
+    evidenceReference: text("evidence_reference"),
+    linkStatus: text("link_status", { enum: openbeatzLinkStatusValues })
+      .notNull()
+      .default("active"),
+    linkedBy: text("linked_by"),
+    linkedAt: timestamptz("linked_at").notNull(),
+    supersededAt: timestamptz("superseded_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_event_reference_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_event_reference_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_event_reference_source_record_tenant_fk",
+      columns: [table.tenantKey, table.sourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    index("ob_event_reference_tenant_event_idx").on(table.tenantKey, table.eventRowId),
+    index("ob_event_reference_tenant_system_no_idx").on(
+      table.tenantKey,
+      table.referenceSystem,
+      table.referenceNo
+    )
   ]
 );
 
@@ -754,7 +2268,35 @@ export const postingLine = openbeatzLedgerSchema.table(
     observedAt: timestamptz("observed_at")
       .notNull()
       .default(sql`clock_timestamp()`),
-    mappingVersion: integer("mapping_version").notNull().default(1)
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    /**
+     * Resolution of item and variant only; `relation_resolution` keeps covering
+     * customer and event, so a known event with an unknown item is possible.
+     */
+    itemResolution: text("item_resolution", { enum: openbeatzItemResolutionValues })
+      .notNull()
+      .default("unresolved"),
+    itemVariantRowId: uuid("item_variant_row_id"),
+    unitCode: text("unit_code"),
+    /** From the source line, never from the list price. */
+    unitPriceCents: bigintExact("unit_price_cents"),
+    issueTypeCode: text("issue_type_code"),
+    businessPostingGroupCode: text("business_posting_group_code"),
+    productPostingGroupCodeSnapshot: text("product_posting_group_code_snapshot"),
+    vatProductPostingGroupCodeSnapshot: text("vat_product_posting_group_code_snapshot"),
+    sourceVatRateBasisPoints: integer("source_vat_rate_basis_points"),
+    /** Category at posting time; later re-hangings do not move the past. */
+    itemCategoryCodeSnapshot: text("item_category_code_snapshot"),
+    pricePhaseClassSnapshot: text("price_phase_class_snapshot", {
+      enum: openbeatzPricePhaseClassValues
+    }),
+    itemSalesPriceRowId: uuid("item_sales_price_row_id"),
+    /** Evidence of the item: an active 50032 reference matching the fact. */
+    itemReferenceRowId: uuid("item_reference_row_id"),
+    /** Reversal, take-back and re-resolution lines point to their origin. */
+    appliesToPostingLineRowId: uuid("applies_to_posting_line_row_id"),
+    /** E.g. NULLPREIS-UNGEKLAERT, REDUZIERT, FREIARTIKEL-MIT-PREIS, UNBEZAHLT-EINGECHECKT. */
+    valueReasonCode: text("value_reason_code")
   },
   (table) => [
     unique("ob_posting_line_tenant_row_unique").on(table.tenantKey, table.rowId),
@@ -802,6 +2344,44 @@ export const postingLine = openbeatzLedgerSchema.table(
     foreignKey({
       name: "ob_posting_line_reversal_tenant_fk",
       columns: [table.tenantKey, table.reversalOfRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    }),
+    foreignKey({
+      name: "ob_posting_line_item_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_posting_line_unit_tenant_fk",
+      columns: [table.tenantKey, table.unitCode],
+      foreignColumns: [unitOfMeasure.tenantKey, unitOfMeasure.unitCode]
+    }),
+    foreignKey({
+      name: "ob_posting_line_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.issueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    }),
+    foreignKey({
+      name: "ob_posting_line_business_group_tenant_fk",
+      columns: [table.tenantKey, table.businessPostingGroupCode],
+      foreignColumns: [
+        businessPostingGroup.tenantKey,
+        businessPostingGroup.businessPostingGroupCode
+      ]
+    }),
+    foreignKey({
+      name: "ob_posting_line_sales_price_tenant_fk",
+      columns: [table.tenantKey, table.itemSalesPriceRowId],
+      foreignColumns: [itemSalesPrice.tenantKey, itemSalesPrice.rowId]
+    }),
+    foreignKey({
+      name: "ob_posting_line_item_reference_tenant_fk",
+      columns: [table.tenantKey, table.itemReferenceRowId],
+      foreignColumns: [itemReference.tenantKey, itemReference.rowId]
+    }),
+    foreignKey({
+      name: "ob_posting_line_applies_to_tenant_fk",
+      columns: [table.tenantKey, table.appliesToPostingLineRowId],
       foreignColumns: [table.tenantKey, table.rowId]
     }),
     index("ob_posting_line_tenant_effective_idx").on(table.tenantKey, table.effectiveAt.desc()),
@@ -887,20 +2467,36 @@ export const analyticsItemDailyMetric = openbeatzAnalyticsSchema.table(
     calculatedFromImportRunRowId: uuid("calculated_from_import_run_row_id").notNull(),
     calculatedAt: timestamptz("calculated_at")
       .notNull()
-      .default(sql`clock_timestamp()`)
+      .default(sql`clock_timestamp()`),
+    itemVariantRowId: uuid("item_variant_row_id"),
+    issueTypeCode: text("issue_type_code"),
+    pricePhaseClass: text("price_phase_class", { enum: openbeatzPricePhaseClassValues })
   },
   (table) => [
     unique("ob_item_daily_metric_tenant_row_unique").on(table.tenantKey, table.rowId),
-    unique("ob_item_daily_metric_tenant_date_item_event_system_currency_unique")
+    unique("ob_item_daily_metric_tenant_dimension_unique")
       .on(
         table.tenantKey,
         table.metricDate,
         table.itemRowId,
+        table.itemVariantRowId,
         table.eventRowId,
+        table.issueTypeCode,
+        table.pricePhaseClass,
         table.sourceSystem,
         table.currencyKey
       )
       .nullsNotDistinct(),
+    foreignKey({
+      name: "ob_item_daily_metric_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.itemRowId, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_item_daily_metric_issue_type_tenant_fk",
+      columns: [table.tenantKey, table.issueTypeCode],
+      foreignColumns: [issueType.tenantKey, issueType.issueTypeCode]
+    }),
     foreignKey({
       name: "ob_item_daily_metric_item_tenant_fk",
       columns: [table.tenantKey, table.itemRowId],
@@ -1454,3 +3050,39 @@ export const openbeatzIdentityTables = {
 
 /** Current canonical master tables only; other layers have their own schemas. */
 export const openbeatzStoreSchema = { customer, item, event } as const;
+
+/** Item catalog (migration 0008): 50030 extension, 50031–50039, 50041–50046, 50055–50060. */
+export const openbeatzItemCatalogTables = {
+  item,
+  itemVariant,
+  itemReference,
+  itemCategory,
+  itemAttribute,
+  itemAttributeValue,
+  itemMappingRule,
+  itemMappingReview,
+  sourceCategoryMap,
+  itemVariantAttribute,
+  itemSalesPrice,
+  itemPackageComponent,
+  pricePhase,
+  allotment,
+  unitOfMeasure,
+  issueType,
+  itemNameSynonym,
+  productPostingGroup,
+  vatProductPostingGroup,
+  businessPostingGroup,
+  vatBusinessPostingGroup,
+  generalPostingSetup,
+  vatPostingSetup
+} as const;
+
+/** Event master (migration 0007): 50020 extension plus 50021–50024. */
+export const openbeatzEventMasterTables = {
+  venue,
+  festival,
+  event,
+  eventDay,
+  eventReference
+} as const;

@@ -26,13 +26,13 @@ GET Store                         TicketPAY Store
 
 ## Database layers
 
-| PostgreSQL schema     | Responsibility                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------- |
-| `openbeatz`           | Canonical `ob_customer`, `ob_item`, and `ob_event` master data.                                 |
-| `openbeatz_link`      | Stable pseudonymous source records, revision observations, and reviewed source links.           |
-| `openbeatz_ledger`    | One append-only, Navision-style movement ledger across both providers.                          |
-| `openbeatz_analytics` | Independently refreshable combined and source-specific daily metrics plus reader views.         |
-| `openbeatz_sync`      | Import runs, capability gates, and source cursors for GET, TicketPAY, and combined calculation. |
+| PostgreSQL schema     | Responsibility                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `openbeatz`           | Canonical `ob_customer`, `ob_item`, and `ob_event` master data with the event master and item catalog. |
+| `openbeatz_link`      | Stable pseudonymous source records, revision observations, and reviewed source links.                  |
+| `openbeatz_ledger`    | One append-only, Navision-style movement ledger across both providers.                                 |
+| `openbeatz_analytics` | Independently refreshable combined and source-specific daily metrics plus reader views.                |
+| `openbeatz_sync`      | Import runs, capability gates, and source cursors for GET, TicketPAY, and combined calculation.        |
 
 The model has no `get_*` or `ticketpay_*` foreign key. A source adapter copies
 only a strict projection, including its source-record HMAC, source-revision
@@ -44,18 +44,21 @@ self-hostable and lets a source store be restored or upgraded independently.
 `ob_customer`, `ob_item`, and `ob_event` each receive their own OpenBeatz
 number. An external primary key never becomes a canonical master key.
 
-| Canonical master | Source records eligible for `source_verified` link           | Important rule                                                                                                                          |
-| ---------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Customer         | `get:companies`, `sso:users`, SSO-carrying orders            | Other TicketPAY and GET person records get `rule_verified` links from the identity resolution, or a reviewed manual link with evidence. |
-| Item             | `get:products`, `get:product_variants`, `ticketpay:products` | A GET transaction has no validated product-line relation, so an item/revenue link must not be inferred.                                 |
-| Event            | `get:projects`, `ticketpay:events`                           | A GET project and TicketPAY event may belong to one canonical event only via an explicit link.                                          |
+| Canonical master | Source records eligible for `source_verified` link                                | Important rule                                                                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Customer         | `get:companies`, `sso:users`, SSO-carrying orders                                 | Other TicketPAY and GET person records get `rule_verified` links from the identity resolution, or a reviewed manual link with evidence.                                |
+| Item             | `get:products`, `get:product_variants`, `ticketpay:products`, `get:position_keys` | GET positions reach their product via `get:transaction_items` → `get:products`; fees and GET system positions are proven by a 50032 item reference (migration `0008`). |
+| Event            | `get:projects`, `ticketpay:events`                                                | A GET project and TicketPAY event may belong to one canonical event only via an explicit link.                                                                         |
 
-Source links have `source_verified` and `manual_verified` methods, and
-customer links also `rule_verified` (migration `0006`). Manual links require
-an evidence reference. There is no fuzzy matching; `rule_verified` means exact
-multi-attribute equality of HMAC keys with a stored decision: the link must
-name an active `openbeatz_identity.ob_identity_cluster_member` of the same
-customer (`evidence_reference = identity-member:<uuid>`), and it never
+Source links have `source_verified` and `manual_verified` methods;
+customer links also `rule_verified` (migration `0006`), event and item links
+since migrations `0007` and `0008` (evidence `rule:…`). Manual links require
+an evidence reference. There is no fuzzy matching. For customers,
+`rule_verified` means exact multi-attribute equality of HMAC keys with a stored
+decision: the link must name an active
+`openbeatz_identity.ob_identity_cluster_member` of the same customer
+(`evidence_reference = identity-member:<uuid>`). For items it means a
+deterministic source key matched by an approved rule (see below). It never
 satisfies a `source_verified` posting. Active links are unique per source
 record and tenant, so one live source record cannot silently point to two
 canonical masters.
@@ -117,6 +120,103 @@ GDPR erasure uses `openbeatz_identity.erase_customer(uuid)` and
 `EXECUTE` granted to the writer): observations become `erased` and their keys
 are deleted. Retiring a customer link (superseded, rejected) is always allowed;
 only active claims are validated against their source resource.
+
+## Event master (migration 0007)
+
+`docs/openbeatz-customer-segment-event-item-plan.md` §3 and
+`docs/openbeatz-article-structure-plan.md` §3.2 (audit gap H4, M18, N4):
+
+| No.   | Table                               | Content                                                                                  |
+| ----- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| 50020 | `openbeatz.ob_event` (extension)    | `event_kind`, `festival_code`, `edition_year`, `edition_code`, venue, time zone, presale |
+| 50021 | `openbeatz.ob_festival`             | festival brand (e.g. `OPENBEATZ`) with default venue                                     |
+| 50022 | `openbeatz.ob_venue`                | business address, coordinates for distance bands; maintained manually                    |
+| 50023 | `openbeatz.ob_event_day`            | festival days `DO`/`FR`/`SA`/`SO` plus `ANREISE`/`ABREISE`, `day_no` from the first day  |
+| 50024 | `openbeatz_link.ob_event_reference` | TicketPAY event/shop, GET project and Odoo IDs per event, role, validity and link method |
+
+- A `festival_edition` needs festival, year and edition code; every other kind
+  (`test`, `side_event`, `other`) has no festival. One edition per festival and
+  year; `edition_code` is unique per tenant.
+- Event days keep their ISO weekday and one anchor date per event.
+- An external ID points to exactly one event per validity window (GiST
+  exclusion with `btree_gist`); at most one primary reference per event, system
+  and role; `test` references belong to test events only (and vice versa).
+- `rule_verified` references and event source links need evidence starting
+  with `rule:` (for example the GET ticket source-name suffix);
+  `manual_verified` needs evidence. Event and project IDs are not personal data.
+
+## Item catalog (migration 0008)
+
+`docs/openbeatz-article-structure-plan.md` §3 to §5 (audit gap H5, H12, M11):
+one item master across TicketPAY, GET, Odoo and all editions.
+
+| No.          | Table                                                               | Content                                                                                               |
+| ------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 50030        | `openbeatz.ob_item` (extension)                                     | `item_code` (`AR-…`, automatic `AR-G000123`), category, posting groups, unit, Odoo sync level, status |
+| 50031        | `openbeatz.ob_item_variant`                                         | finance-neutral variants (area, day, size …); `STANDARD` for items without variant attributes         |
+| 50032        | `openbeatz_link.ob_item_reference`                                  | source key → item/variant per edition with issue type and method                                      |
+| 50033        | `openbeatz.ob_item_category`                                        | category tree by accounting nature (ERL, GEB, DUR, MIN, TEC)                                          |
+| 50034, 50035 | `openbeatz.ob_item_attribute`, `ob_item_attribute_value`            | attributes with closed value lists                                                                    |
+| 50036        | `openbeatz_link.ob_item_mapping_rule`                               | versioned mapping rules, four-eyes release                                                            |
+| 50037        | `openbeatz_link.ob_item_mapping_review`                             | review list (number series AP), one open entry per source key and reason                              |
+| 50038        | `openbeatz_link.ob_source_category_map`                             | TicketPAY article group id, GET accounting category, item type, fee type → category                   |
+| 50039        | `openbeatz.ob_item_variant_attribute`                               | attribute values of a variant; combinations unique per item                                           |
+| 50041        | `openbeatz.ob_item_sales_price`                                     | list prices per variant, edition, channel, issue type and price stage (never revenue)                 |
+| 50042        | `openbeatz.ob_item_package_component`                               | package split (fixed amount, share, standalone price)                                                 |
+| 50043        | `openbeatz.ob_price_phase`                                          | phase n of N, derived relative position and phase class (FRUEHBUCHER … TAGESKASSE)                    |
+| 50044        | `openbeatz.ob_allotment`                                            | allotments per edition (planned manually)                                                             |
+| 50045, 50046 | `openbeatz.ob_unit_of_measure`, `ob_issue_type`                     | units; issue types with default business and VAT business groups                                      |
+| 50055–50058  | `openbeatz_ledger.ob_*_posting_group`                               | product, VAT product, business and VAT business posting groups                                        |
+| 50059, 50060 | `openbeatz_ledger.ob_general_posting_setup`, `ob_vat_posting_setup` | posting matrix (edition row before default) and VAT matrix, released by accounting                    |
+
+Rules enforced by the database:
+
+- Items hang on leaf categories; `admission` only under `ERL-EIN` (not
+  `ERL-EIN-BER`, `ERL-EIN-AKK`), which keeps guard G5 of the identity
+  resolution sound. Only packages are edition-bound.
+- At commit, every item has at least one variant; `STANDARD` is the only
+  variant of an item without variant attributes; attribute combinations are
+  unique per item.
+- `sale_allowed = true` or `status = 'active'` only with released posting
+  groups and at least one released row of each matrix. New items start in
+  `review`. Approved rows name approver and time.
+- References are source keys only: GET product keys are UUIDs (a barcode from
+  `product_ean` is rejected), TicketPAY ids are numbers, no e-mail address.
+  One proposed or active reference per key, qualifier and edition.
+  `rule_verified` only for deterministic keys (fee type with sign, voucher
+  pool, donation, GET system key, item type), from an approved `auto_link`
+  rule, with evidence exactly `rule:<rule_code>@<version>`. Name, group and
+  ticket-type rules only propose (`rule_proposed`); confirmations are
+  `manual_verified`. Approved rules are frozen.
+- `ob_item_source_link` gains `rule_verified`, `item_variant_row_id` and
+  `item_reference_row_id` (a link repeats item, variant and method of its
+  active reference; rule-verified links require it).
+- `ob_posting_line` gains `item_resolution` next to `relation_resolution`
+  (customer and event) plus variant, unit, issue type, business group, group
+  and category snapshots, price phase class, sales price, item reference,
+  `applies_to_posting_line_row_id` and `value_reason_code`. A line with a known
+  event and an unknown item is valid. The item is proven by a source link
+  (direct, relation or bridge; a named variant must match) or by an active
+  item reference whose method, reference type, edition and source record fit
+  the fact, so fee and GET system lines need no link per line.
+- Review labels must not contain e-mail addresses or chip ids.
+
+`seedReferenceCatalog(client, tenantKey)` (see `src/reference-data.ts`) writes
+the reference catalogs without source relation for one tenant, idempotently:
+units, posting groups (status `pruefung`), issue types, the category tree with
+defaults and Odoo paths, attributes with the value lists named in the plan and
+the VAT matrix. Items, variants, references, rules, events and prices come
+from the source data (stage 3). Reader views: `v_openbeatz_item_catalog`,
+`v_openbeatz_item_category_tree`, `v_openbeatz_item_variant`,
+`v_openbeatz_item_sales_price`, `v_openbeatz_item_mapping_review`,
+`v_openbeatz_posting_setup`, `v_openbeatz_event_reference`,
+`v_openbeatz_event_day`; `v_openbeatz_event_overview`,
+`v_openbeatz_item_activity` and `v_openbeatz_movement_day` are extended at the
+end.
+
+The SQL cases run against PostgreSQL 16 when
+`OPENBEATZ_STORE_TEST_DATABASE_URL` points to an empty scratch database
+(`src/catalog.db.test.ts`, synthetic data only).
 
 ## Movements, postings, and analytics
 

@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  derivePricePhaseClass,
+  isOpenbeatzItemReference,
   isOpenbeatzSourceObservation,
   isOpenbeatzSourceBridge,
+  parseOpenbeatzEvent,
+  parseOpenbeatzEventDay,
+  parseOpenbeatzEventReference,
+  parseOpenbeatzItem,
+  parseOpenbeatzItemMappingReview,
+  parseOpenbeatzItemMappingRule,
+  parseOpenbeatzItemReference,
   parseOpenbeatzPostingDraft,
+  parseOpenbeatzSourceCategoryMap,
+  parseOpenbeatzVatPostingSetup,
   parseOpenbeatzSourceBridge,
   parseOpenbeatzSourceRelation,
   parseOpenbeatzSourceLink
@@ -65,7 +76,7 @@ describe("OpenBeatz Store runtime contracts", () => {
         identityMemberRowId: member,
         evidenceReference: `identity-member:${member}`
       })
-    ).toThrow(/identity cluster member/);
+    ).toThrow(/rule: evidence/);
     expect(
       parseOpenbeatzSourceLink({
         ...link,
@@ -132,6 +143,249 @@ describe("OpenBeatz Store runtime contracts", () => {
     ).toThrow(/evidence/i);
     expect(() => parseOpenbeatzSourceBridge({ ...bridge, relationStatus: "superseded" })).toThrow(
       /supersededAt/
+    );
+  });
+
+  it("keeps item and event resolution apart in a posting draft", () => {
+    const draft = {
+      tenantKey: "openbeatz",
+      sourceObservationRowId: "ac7fbd8e-3985-4fda-b3f9-622aa07272e6",
+      sourceSystem: "ticketpay",
+      sourceResource: "ticketpay:fees",
+      postingKind: "fee_observed",
+      relationResolution: "source_verified",
+      eventRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      effectiveAt: "2026-09-25T00:00:00.000Z",
+      observedAt: "2026-09-25T00:00:00.000Z"
+    } as const;
+
+    expect(parseOpenbeatzPostingDraft(draft).itemResolution).toBe("unresolved");
+    expect(() =>
+      parseOpenbeatzPostingDraft({ ...draft, itemRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f" })
+    ).toThrow(/verified item resolution/);
+    expect(
+      parseOpenbeatzPostingDraft({
+        ...draft,
+        itemRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f",
+        itemReferenceRowId: "5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        itemResolution: "rule_verified"
+      }).itemResolution
+    ).toBe("rule_verified");
+  });
+
+  it("models festival editions with edition codes and plain event days", () => {
+    const edition = {
+      tenantKey: "openbeatz",
+      displayName: "Synthetic Festival 2030",
+      eventKind: "festival_edition",
+      festivalCode: "SYNFEST",
+      editionYear: 2030,
+      editionCode: "SY30",
+      mappingVersion: 1
+    } as const;
+    expect(parseOpenbeatzEvent(edition).timezone).toBe("Europe/Berlin");
+    expect(() => parseOpenbeatzEvent({ ...edition, editionCode: undefined })).toThrow(
+      /edition code/
+    );
+    expect(() =>
+      parseOpenbeatzEvent({ ...edition, eventKind: "test", editionCode: "SYTEST" })
+    ).toThrow(/Only festival editions/);
+
+    const day = {
+      tenantKey: "openbeatz",
+      eventRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      dayDate: "2030-07-26",
+      dayCode: "FR",
+      dayNo: 0
+    } as const;
+    expect(parseOpenbeatzEventDay(day)).toMatchObject({ weekday: 5, isFestivalDay: true });
+    expect(() => parseOpenbeatzEventDay({ ...day, dayCode: "SA" })).toThrow(/weekday/);
+    expect(() => parseOpenbeatzEventDay({ ...day, dayCode: "ANREISE" })).toThrow(/Arrival/);
+  });
+
+  it("accepts event references with source ids and rule evidence only", () => {
+    const reference = {
+      tenantKey: "openbeatz",
+      eventRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      referenceSystem: "get_project",
+      referenceNo: "0b2e0d0e-8f5c-4c62-9b7a-0000000000aa",
+      role: "cashless_access",
+      linkMethod: "rule_verified",
+      evidenceReference: "rule:GET-SOURCE-NAME@1",
+      linkedAt: "2026-09-28T00:00:00.000Z"
+    } as const;
+    expect(parseOpenbeatzEventReference(reference).linkStatus).toBe("active");
+    expect(() =>
+      parseOpenbeatzEventReference({ ...reference, evidenceReference: "checked" })
+    ).toThrow(/rule: evidence/);
+    expect(() => parseOpenbeatzEventReference({ ...reference, referenceNo: "AASI" })).toThrow(
+      /reference number/
+    );
+    expect(() =>
+      parseOpenbeatzEventReference({
+        ...reference,
+        referenceSystem: "odoo_budget",
+        referenceNo: "B-1",
+        linkMethod: "source_verified"
+      })
+    ).toThrow(/source verified/);
+  });
+
+  it("validates items without deprecated kinds and with edition only for packages", () => {
+    const item = {
+      tenantKey: "openbeatz",
+      displayName: "Wochenendticket",
+      itemKind: "admission",
+      itemCategoryRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      productPostingGroupCode: "EINTRITT",
+      vatProductPostingGroupCode: "UST07",
+      baseUnitCode: "PERSON",
+      mappingVersion: 1
+    } as const;
+    expect(parseOpenbeatzItem({ ...item, itemCode: "AR-EIN-WE" }).status).toBe("review");
+    expect(() => parseOpenbeatzItem({ ...item, itemCode: "EIN-WE" })).toThrow(/item code/);
+    expect(() => parseOpenbeatzItem({ ...item, itemKind: "product" })).toThrow(/deprecated/);
+    expect(() =>
+      parseOpenbeatzItem({ ...item, editionEventRowId: "ac7fbd8e-3985-4fda-b3f9-622aa07272e6" })
+    ).toThrow(/packages/);
+    expect(() => parseOpenbeatzItem({ ...item, odooSyncLevel: "collective" })).toThrow(
+      /collective/
+    );
+  });
+
+  it("keeps item references on source keys and rule verification on deterministic keys", () => {
+    const reference = {
+      tenantKey: "openbeatz",
+      itemRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      sourceSystemCode: "ticketpay",
+      referenceType: "tp_fee_type",
+      referenceNo: "ticket_fee",
+      referenceQualifier: "customer",
+      linkMethod: "rule_verified",
+      mappingRuleRowId: "ac7fbd8e-3985-4fda-b3f9-622aa07272e6",
+      evidenceReference: "rule:TPF-01@1",
+      status: "active",
+      linkedAt: "2026-09-28T00:00:00.000Z"
+    } as const;
+    expect(isOpenbeatzItemReference(reference)).toBe(true);
+    expect(() => parseOpenbeatzItemReference({ ...reference, evidenceReference: "ok" })).toThrow(
+      /rule:<code>@<version>/
+    );
+    expect(() =>
+      parseOpenbeatzItemReference({
+        ...reference,
+        sourceSystemCode: "get",
+        referenceType: "get_product",
+        referenceNo: "4012345678901",
+        eventRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f"
+      })
+    ).toThrow(/source key/);
+    expect(() =>
+      parseOpenbeatzItemReference({
+        ...reference,
+        referenceType: "tp_product",
+        referenceNo: "1624188",
+        eventRowId: "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f"
+      })
+    ).toThrow(/only propose/);
+    expect(() =>
+      parseOpenbeatzItemReference({
+        ...reference,
+        linkMethod: "rule_proposed",
+        status: "active"
+      })
+    ).toThrow(/never active/);
+  });
+
+  it("lets only deterministic rules auto-link and enforces four eyes", () => {
+    const rule = {
+      tenantKey: "openbeatz",
+      ruleCode: "TP26-EIN-WE",
+      priority: 30,
+      sourceSystemCode: "ticketpay",
+      referenceType: "tp_product",
+      eventScopeRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      matchField: "name_de",
+      matchOperator: "regex",
+      matchPattern: "^(?<vip>VIP )?Weekend Ticket",
+      resultMode: "propose",
+      createdBy: "role:ticketing"
+    } as const;
+    expect(parseOpenbeatzItemMappingRule(rule).status).toBe("draft");
+    expect(() => parseOpenbeatzItemMappingRule({ ...rule, resultMode: "auto_link" })).toThrow(
+      /auto-link/
+    );
+    expect(() => parseOpenbeatzItemMappingRule({ ...rule, eventScopeRowId: undefined })).toThrow(
+      /per edition/
+    );
+    expect(() =>
+      parseOpenbeatzItemMappingRule({
+        ...rule,
+        status: "approved",
+        approvedBy: "role:ticketing",
+        approvedAt: "2026-09-28T00:00:00.000Z"
+      })
+    ).toThrow(/Four-eyes/);
+  });
+
+  it("masks review entries and maps article groups by id", () => {
+    const entry = {
+      tenantKey: "openbeatz",
+      sourceSystemCode: "get",
+      referenceType: "get_ticket_type",
+      referenceNo: "synthetic-type",
+      reasonCode: "no_rule"
+    } as const;
+    expect(parseOpenbeatzItemMappingReview(entry).status).toBe("open");
+    expect(() =>
+      parseOpenbeatzItemMappingReview({ ...entry, sourceLabel: "Transfer 04A1B2C3D4E5F6" })
+    ).toThrow(/chip id/);
+    expect(() => parseOpenbeatzItemMappingReview({ ...entry, status: "accepted" })).toThrow(
+      /decider/
+    );
+
+    const group = {
+      tenantKey: "openbeatz",
+      sourceSystemCode: "ticketpay",
+      sourceKind: "tp_article_group",
+      sourceKey: "313930",
+      itemCategoryRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      linkMethod: "manual_verified",
+      evidenceReference: "plan/4.3"
+    } as const;
+    expect(parseOpenbeatzSourceCategoryMap(group).status).toBe("proposed");
+    expect(() =>
+      parseOpenbeatzSourceCategoryMap({ ...group, sourceKey: "WEEKEND TICKETS" })
+    ).toThrow(/by their id/);
+  });
+
+  it("derives price phase classes and checks the VAT matrix", () => {
+    expect(derivePricePhaseClass(1, 10)).toEqual({
+      relativePosition: 0,
+      phaseClass: "FRUEHBUCHER"
+    });
+    expect(derivePricePhaseClass(4, 10).phaseClass).toBe("FRUEH");
+    expect(derivePricePhaseClass(7, 10).phaseClass).toBe("MITTE");
+    expect(derivePricePhaseClass(8, 10).phaseClass).toBe("SPAET");
+    expect(derivePricePhaseClass(10, 10).phaseClass).toBe("LETZTE");
+    expect(derivePricePhaseClass(11, 10, true)).toEqual({
+      relativePosition: 1.01,
+      phaseClass: "TAGESKASSE"
+    });
+
+    const setup = {
+      tenantKey: "openbeatz",
+      vatBusinessPostingGroupCode: "UNENTGELTLICH",
+      vatProductPostingGroupCode: "UST07",
+      vatPercent: 0,
+      vatCalculationType: "normal"
+    } as const;
+    expect(parseOpenbeatzVatPostingSetup(setup).releaseStatus).toBe("pruefung");
+    expect(() =>
+      parseOpenbeatzVatPostingSetup({ ...setup, vatCalculationType: "follow_main_line" })
+    ).toThrow(/follow_main_line/);
+    expect(() => parseOpenbeatzVatPostingSetup({ ...setup, releaseStatus: "freigegeben" })).toThrow(
+      /approver/
     );
   });
 });

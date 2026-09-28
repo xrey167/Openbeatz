@@ -968,6 +968,16 @@ Nach dem Anwenden der Migrationen müssen alle TicketPAY-Events und GET-Projekte
 
 ---
 
+### 5.4 Umsetzungsstand Stufe 2: OpenBeatz-Stamm (T-K2, T-K3)
+
+openbeatz-store `0007_event_master` und `0008_item_catalog` setzen H4, M18 und N4 sowie H5, H12 (Ressource `get:position_keys`) und M11 (Ressource `get:ticket_types`) nach dem Artikelplan um (Tabellennummern wie Artikelplan §3.1; Ausnahme zu H5: statt `ob_item_bundle_line` gilt 50042, die Variante trägt keine Edition und keine Preisstufe).
+
+- **Veranstaltung:** 50020 mit `event_kind`, Festival, Jahr, Editionscode (mandantenweit eindeutig), Ort, Zeitzone und Vorverkaufsfenster; 50021 bis 50024. 50024 kennt `source_verified`, `manual_verified` und `rule_verified` (Nachweis beginnt mit `rule:`), eine GiST-Ausschlussregel je externer ID und Gültigkeitsfenster und Testreferenzen nur an Test-Events. Event-Quellverknüpfungen dürfen `rule_verified` sein. Der Tagestyp `ABREISE` ist gegenüber dem Plan ergänzt, weil 2.2 den Abreisetag nennt.
+- **Artikel:** 50030 bis 50039, 50041 bis 50046 und 50055 bis 50060 mit erzwungener RLS, mandantensicheren Fremdschlüsseln und den Prüfregeln des Plans (Artikelcode, Blattkategorie, `admission` nur unter ERL-EIN, Variantenregeln beim Commit, Freigabe der Buchungsmatrix vor `sale_allowed`/`active`, `auto_link` nur für deterministische Schlüssel, Vier-Augen-Freigabe, Referenzen ohne Barcode und E-Mail, `rule_verified` nur aus freigegebener Regel mit Nachweis `rule:<Regel>@<Version>`).
+- **Buchungszeile:** `item_resolution` getrennt von `relation_resolution` (Korrekturen 16 bis 18); `validate_canonical_posting_links` prüft den Artikel über Quellverknüpfung (Variante muss passen) oder über `item_reference_row_id`; `has_master_link` und `has_bridged_master_link` haben einen Variantenparameter. `ob_item_status_valid` kennt `review`.
+- **Referenzdaten:** `seedReferenceCatalog` im Paket schreibt Einheiten, Buchungsgruppen und Umsatzsteuer-Matrix (Status `pruefung`), Ausgabearten, Kategoriebaum und Merkmale mit den im Plan genannten Wertelisten. Artikel, Varianten, Referenzen, Regeln, Editionen und Preise folgen in Stufe 3 aus den Quelldaten.
+- **Offen:** mehrstufige Link-Pfade (openbeatz-store `0009`), Seed der Editionen und Artikel (Stufe 3), Freigabe der Matrizen durch die Buchhaltung, Verkaufsstelle 50040.
+
 ## Anhang A: Hypothesen zur Zahlart-Zuordnung (nicht verifiziert)
 
 Die Zuordnung beruht auf einem Mengenabgleich OB26. Sie ist erst nach T-Q1 mit gespeichertem `payment_method_code` als `manual_verified` in `ob_payment_method_source_map` zu übernehmen.

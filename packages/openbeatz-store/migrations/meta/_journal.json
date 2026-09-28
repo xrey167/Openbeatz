@@ -50,6 +50,20 @@
       "when": 1790610764098,
       "tag": "0006_identity_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790624002722,
+      "tag": "0007_event_master",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790624367358,
+      "tag": "0008_item_catalog",
+      "breakpoints": true
     }
   ]
 }

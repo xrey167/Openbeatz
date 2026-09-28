@@ -56,6 +56,33 @@ GRANT SELECT ON openbeatz_analytics.v_openbeatz_customer_resolved,
   openbeatz_analytics.v_openbeatz_identity_quality
   TO openbeatz_store_reader;
 
+-- Event master (migration 0007) and item catalog (migration 0008). Tables in
+-- openbeatz, openbeatz_link and openbeatz_analytics are covered by the grants
+-- above; the posting groups and matrices live in the append-only ledger schema
+-- but are maintained (released) master data.
+GRANT SELECT, INSERT, UPDATE ON openbeatz_ledger.ob_product_posting_group,
+  openbeatz_ledger.ob_vat_product_posting_group,
+  openbeatz_ledger.ob_business_posting_group,
+  openbeatz_ledger.ob_vat_business_posting_group,
+  openbeatz_ledger.ob_general_posting_setup,
+  openbeatz_ledger.ob_vat_posting_setup
+  TO openbeatz_store_writer;
+GRANT USAGE, SELECT ON SEQUENCE openbeatz_link.ob_item_mapping_review_no_seq TO openbeatz_store_writer;
+-- Assignment rows without a lifecycle of their own may be removed and re-written.
+GRANT DELETE ON openbeatz.ob_item_variant_attribute,
+  openbeatz.ob_item_package_component,
+  openbeatz_link.ob_item_name_synonym
+  TO openbeatz_store_writer;
+GRANT SELECT ON openbeatz_analytics.v_openbeatz_event_reference,
+  openbeatz_analytics.v_openbeatz_event_day,
+  openbeatz_analytics.v_openbeatz_item_category_tree,
+  openbeatz_analytics.v_openbeatz_item_catalog,
+  openbeatz_analytics.v_openbeatz_item_variant,
+  openbeatz_analytics.v_openbeatz_item_sales_price,
+  openbeatz_analytics.v_openbeatz_item_mapping_review,
+  openbeatz_analytics.v_openbeatz_posting_setup
+  TO openbeatz_store_reader;
+
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz
   GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_identity
@@ -71,4 +98,6 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_ledger
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz
   GRANT USAGE, SELECT ON SEQUENCES TO openbeatz_store_writer;
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_ledger
+  GRANT USAGE, SELECT ON SEQUENCES TO openbeatz_store_writer;
+ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_link
   GRANT USAGE, SELECT ON SEQUENCES TO openbeatz_store_writer;
