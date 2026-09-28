@@ -637,7 +637,12 @@ export interface GetTransactionFilter extends PageRequest {
   readonly receivedFrom?: string;
   readonly receivedUntil?: string;
 }
-export const getTransactionFilterSchema = pageRequestSchema.extend({
+/** GET serves up to 5 000 records per page, above the shared default of 500. */
+const getPageRequestSchema = pageRequestSchema.extend({
+  limit: z.number().int().min(1).max(5_000)
+});
+
+export const getTransactionFilterSchema = getPageRequestSchema.extend({
   siteIds: z.array(z.string().min(1)).optional(),
   unitIds: z.array(z.string().min(1)).optional(),
   transactionItemTypes: z.array(z.string().min(1)).optional(),
@@ -655,7 +660,7 @@ export const isGetTransactionFilter = (request: unknown): request is GetTransact
 export interface GetTagAssignmentFilter extends PageRequest {
   readonly externalTicketId?: string;
 }
-export const getTagAssignmentFilterSchema = pageRequestSchema.extend({
+export const getTagAssignmentFilterSchema = getPageRequestSchema.extend({
   externalTicketId: z.string().min(1).optional()
 });
 export const parseGetTagAssignmentFilter = (input: unknown): GetTagAssignmentFilter =>
@@ -670,7 +675,7 @@ export interface GetClientConfig {
   readonly defaultPageSize?: number;
 }
 export const getClientConfigSchema = z.object({
-  defaultPageSize: z.number().int().positive().max(500).optional()
+  defaultPageSize: z.number().int().positive().max(5_000).optional()
 });
 export const parseGetClientConfig = (input: unknown): GetClientConfig =>
   parseWithSchema(getClientConfigSchema, input, "GET client configuration") as GetClientConfig;

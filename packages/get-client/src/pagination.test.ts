@@ -308,3 +308,15 @@ describe("GET live pagination", () => {
     expect(ids).toEqual([ticketId, projectId, second]);
   });
 });
+
+describe("GET filters at the maximum page size", () => {
+  it("accepts filters with 5 000 records per page", async () => {
+    const { transport, requests } = recordingTransport(() => ({ data: [], nextAvailable: false }));
+    const client = new GetClient(transport);
+
+    await client.projects.tagAssignments.list(projectId, { limit: 5_000, externalTicketId: "t-1" });
+    await client.projects.transactions.list(projectId, { limit: 5_000, siteIds: ["s-1"] });
+
+    expect(requests.map((request) => request.query?.limit)).toEqual([5_000, 5_000]);
+  });
+});
