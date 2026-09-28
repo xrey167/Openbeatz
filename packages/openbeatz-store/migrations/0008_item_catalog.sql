@@ -1900,6 +1900,10 @@ $$;
 ALTER TABLE openbeatz_ledger.ob_posting_line NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE openbeatz_ledger.ob_posting_line DISABLE TRIGGER ob_posting_line_immutable;
 ALTER TABLE openbeatz_ledger.ob_posting_line DISABLE TRIGGER ob_posting_line_canonical_link_valid;
+-- The origin guard reads ob_posting_group under forced RLS; a migration sets no
+-- tenant, so it would see no group and reject every existing line. The backfill
+-- touches no origin column.
+ALTER TABLE openbeatz_ledger.ob_posting_line DISABLE TRIGGER ob_posting_line_origin_valid;
 ALTER TABLE openbeatz_ledger.ob_posting_line DROP CONSTRAINT ob_posting_line_resolution_valid;
 UPDATE openbeatz_ledger.ob_posting_line
   SET item_resolution = relation_resolution
@@ -1907,6 +1911,7 @@ UPDATE openbeatz_ledger.ob_posting_line
 UPDATE openbeatz_ledger.ob_posting_line
   SET relation_resolution = 'unresolved'
   WHERE customer_row_id IS NULL AND event_row_id IS NULL AND relation_resolution <> 'unresolved';
+ALTER TABLE openbeatz_ledger.ob_posting_line ENABLE TRIGGER ob_posting_line_origin_valid;
 ALTER TABLE openbeatz_ledger.ob_posting_line ENABLE TRIGGER ob_posting_line_canonical_link_valid;
 ALTER TABLE openbeatz_ledger.ob_posting_line ENABLE TRIGGER ob_posting_line_immutable;
 ALTER TABLE openbeatz_ledger.ob_posting_line FORCE ROW LEVEL SECURITY;
