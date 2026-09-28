@@ -1,0 +1,177 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { ValidationError, type HttpRequest, type HttpTransport } from "@openbeatz/integration-core";
+import { GetClient } from "./api/index.js";
+import { GetApiError, GetFetchTransport } from "./transport/index.js";
+
+const projectId = "123e4567-e89b-12d3-a456-426614174000";
+const ticketId = "123e4567-e89b-12d3-a456-426614174001";
+const updateDate = "2026-01-01T00:00:00+00:00";
+
+const recordingTransport = (
+  pages: (request: HttpRequest) => unknown
+): { readonly transport: HttpTransport; readonly requests: HttpRequest[] } => {
+  const requests: HttpRequest[] = [];
+  return {
+    requests,
+    transport: {
+      request: (request, schema) => {
+        requests.push(request);
+        return Promise.resolve(schema.parse(pages(request)));
+      }
+    }
+  };
+};
+
+const collect = async <T>(items: AsyncIterable<T>): Promise<T[]> => {
+  const values: T[] = [];
+  for await (const item of items) values.push(item);
+  return values;
+};
+
+describe("GET client filters", () => {
+  it("rejects an out-of-range page limit instead of silently dropping transaction filters", async () => {
+    const request = vi.fn();
+    const client = new GetClient({ request });
+
+    await expect(
+      client.projects.transactions.list(projectId, { limit: 600, siteIds: ["site-1"] })
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(client.projects.tickets.list(projectId, { limit: 0 })).rejects.toBeInstanceOf(
+      ValidationError
+    );
+    await expect(
+      client.projects.transactions.list(projectId, { limit: 10, receivedFrom: "yesterday" })
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("sends each documented filter only to its own endpoint", async () => {
+    const { transport, requests } = recordingTransport(() => ({ data: [], nextAvailable: false }));
+    const client = new GetClient(transport);
+
+    await client.projects.transactions.list(projectId, {
+      limit: 10,
+      siteIds: ["site-1"],
+      receivedFrom: "2026-07-01T00:00:00+00:00"
+    });
+    await client.projects.tagAssignments.list(projectId, {
+      limit: 10,
+      externalTicketId: "order-42"
+    });
+    await client.projects.tickets.list(projectId, { limit: 10 });
+
+    expect(requests[0]?.query).toMatchObject({
+      limit: 10,
+      siteIds: ["site-1"],
+      receivedFrom: "2026-07-01T00:00:00+00:00"
+    });
+    expect(requests[0]?.query).not.toHaveProperty("externalTicketId");
+    expect(requests[1]?.query).toMatchObject({ limit: 10, externalTicketId: "order-42" });
+    expect(requests[1]?.query).not.toHaveProperty("siteIds");
+    expect(Object.keys(requests[2]?.query ?? {}).sort()).toEqual(["limit", "next"]);
+  });
+});
+
+describe("GET client iterators", () => {
+  it("streams tickets across cursor pages", async () => {
+    const { transport, requests } = recordingTransport((request) =>
+      request.query?.next === undefined
+        ? {
+            data: [{ id: ticketId, cancelled: false, updateDate }],
+            next: "cursor-2",
+            nextAvailable: true
+          }
+        : {
+            data: [{ id: projectId, cancelled: true, updateDate }],
+            nextAvailable: false
+          }
+    );
+    const client = new GetClient(transport);
+
+    const tickets = await collect(client.projects.tickets.iterate(projectId, { limit: 1 }));
+
+    expect(tickets.map((ticket) => ticket.id)).toEqual([ticketId, projectId]);
+    expect(requests.map((request) => request.query?.next)).toEqual([undefined, "cursor-2"]);
+  });
+
+  it("carries the TicketPAY order filter into every tag-assignment page", async () => {
+    const { transport, requests } = recordingTransport((request) =>
+      request.query?.next === undefined
+        ? {
+            data: [
+              {
+                id: ticketId,
+                type: "TicketScan",
+                status: "Ok",
+                updateDate,
+                isIdentityProvider: false,
+                isPrimaryIdentity: true,
+                externalTicketId: "order-42",
+                tagSession: "04A1B2C3D4E5F6-1"
+              }
+            ],
+            next: "cursor-2",
+            nextAvailable: true
+          }
+        : { data: [], nextAvailable: false }
+    );
+    const client = new GetClient(transport);
+
+    const assignments = await collect(
+      client.projects.tagAssignments.iterate(projectId, { limit: 50, externalTicketId: "order-42" })
+    );
+
+    expect(assignments).toHaveLength(1);
+    expect(requests.map((request) => request.query?.externalTicketId)).toEqual([
+      "order-42",
+      "order-42"
+    ]);
+  });
+
+  it("streams every transaction of one chip session", async () => {
+    const { transport, requests } = recordingTransport(() => ({ data: [], nextAvailable: false }));
+    const client = new GetClient(transport, { defaultPageSize: 250 });
+
+    await collect(client.projects.tags.iterateTransactions(projectId, "04A1", "3"));
+    await collect(client.projects.sites.iterate(projectId));
+    await collect(client.projects.ticketValidations.iterate(projectId));
+    await collect(client.projects.productLists.products.iterate(projectId, "list-1"));
+
+    expect(requests.map((request) => [request.path, request.query?.limit])).toEqual([
+      [`/projects/${projectId}/tags/04A1/sessions/3/transactions`, 250],
+      [`/projects/${projectId}/sites`, 250],
+      [`/projects/${projectId}/ticket-validations`, 250],
+      [`/projects/${projectId}/product-lists/list-1/products`, 250]
+    ]);
+  });
+
+  it("stops with a validation error when GET repeats a cursor", async () => {
+    const { transport, requests } = recordingTransport(() => ({
+      data: [{ id: projectId, updateDate }],
+      next: "cursor-loop",
+      nextAvailable: true
+    }));
+    const client = new GetClient(transport);
+
+    await expect(collect(client.projects.iterate({ limit: 1 }))).rejects.toBeInstanceOf(
+      ValidationError
+    );
+    await expect(
+      collect(client.iteratePages(client.projects.list, { limit: 1 }))
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(requests.length).toBe(4);
+  });
+});
+
+describe("GET transport configuration", () => {
+  it("rejects fractional attempts and a non-finite timeout", () => {
+    const fetch = vi.fn();
+    expect(
+      () => new GetFetchTransport({ bearerToken: "token", fetch, retry: { maxAttempts: 1.5 } })
+    ).toThrow(GetApiError);
+    expect(
+      () => new GetFetchTransport({ bearerToken: "token", fetch, timeoutMs: Number.NaN })
+    ).toThrow(GetApiError);
+  });
+});

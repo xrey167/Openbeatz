@@ -26,9 +26,33 @@ products, tickets and transactions. `list()` returns a validated page;
 resource iterators yield validated source records and can resume from a supplied
 cursor. Pass an `AbortSignal` in page requests to cancel a running export.
 
-For any paginated resource without its own convenience iterator, use
+Streaming iterators exist for projects, sites, product-list products, tickets,
+transactions, tag assignments, ticket validations and the transactions of one
+chip session (`tags.iterateTransactions(projectId, tagNr, sessionCounter)`).
+For any other paginated resource, use
 `get.iteratePages(resource.list, { limit, cursor })`; it streams items without
 accumulating the whole export and carries the cursor into every following page.
+Every iterator raises a `ValidationError` when GET hands out a cursor that was
+already read, so a provider fault cannot loop forever.
+
+Each endpoint sends only its own documented filters: transaction filters
+(`siteIds`, `unitIds`, `transactionItemTypes`, `receivedFrom`, `receivedUntil`)
+and the tag-assignment filter `externalTicketId`. Filters and the page `limit`
+(1–500) are validated before the request; an invalid value rejects with a
+`ValidationError` instead of being dropped silently.
+
+The chain from a TicketPAY sale to GET cashless activity is:
+
+```ts
+// GET ticket.externalId (written by the TicketPAY → GET ticket push)
+// → tag assignment of type TicketScan → chip session → its transactions
+for await (const assignment of get.projects.tagAssignments.iterate(projectId, {
+  limit: 100,
+  externalTicketId: getTicket.externalId
+})) {
+  // assignment.type === "TicketScan", assignment.tagSession identifies the chip session
+}
+```
 
 ## Explicit write access
 

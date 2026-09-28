@@ -1,0 +1,264 @@
+# OpenBeatz: gemeinsames Datenmodell (Navision-Stil)
+
+**Stand:** 28. September 2026
+**Zweck:** TicketPAY, GET und ein drittes Identitätssystem (angenommen: OpenBeatz-SSO)
+in ein konsistentes Konstrukt bringen: **Kunde → bei TicketPAY gekaufte Artikel →
+Artikel und Zahlungen bei GET**.
+
+Das Modell folgt der Microsoft-Dynamics-NAV-Logik:
+
+- **Stammdaten** (Debitor, Artikel, Variante, Veranstaltung, Verkaufsstelle) bekommen
+  eine eigene Nummer aus einer Nummernserie. Eine externe ID ist nie Primärschlüssel.
+- **Belege** (Verkaufskopf/-zeile, Zahlung, Eintrittskarte, Kassenbeleg) bilden die
+  Quellvorgänge der Anbieter ab.
+- **Posten** (Debitorenposten, Artikelposten, Wertposten, Guthabenposten) sind
+  unveränderlich (append-only). Korrekturen erfolgen nur durch Storno-Posten.
+- **Integration** (Herkunftssystem, Herkunftsdatensatz, Stammdatenverknüpfung,
+  Systembrücke, Importlauf) macht jede Verknüpfung nachvollziehbar.
+
+Die Tabellennummern liegen im Kundenbereich ab 50000. Die Feldnamen folgen den
+englischen NAV-Konventionen (`No.`, `Entry No.`, `Document No.`, `Posting Date`).
+Die Beschriftungen (Captions) sind deutsch.
+
+## Beziehung zum bestehenden `openbeatz-store`
+
+`packages/openbeatz-store` enthält bereits `ob_customer`, `ob_item`, `ob_event`,
+die Verknüpfungsschicht (`ob_source_record`, `ob_source_observation`,
+`ob_source_relation`, `ob_*_source_link`) und das universelle Posten-Ledger
+`openbeatz_ledger.ob_posting_line`. Dieses Modell baut darauf auf:
+
+| NAV-Tabelle in diesem Modell   | Umsetzung im `openbeatz-store`                                           |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| 50001 OB Source Record         | `openbeatz_link.ob_source_record` (unverändert)                          |
+| 50002 OB Source Link           | `ob_customer_source_link`, `ob_item_source_link`, `ob_event_source_link` |
+| 50003 OB Source Bridge         | **neu**: systemübergreifende Brücke (siehe Regel K2 und K3)              |
+| 50004 OB Import Run            | `openbeatz_sync.ob_import_run`                                           |
+| 50010 OB Customer              | `openbeatz.ob_customer`                                                  |
+| 50011 OB Customer Identity     | **neu**: SSO- und E-Mail-HMAC-Identitäten je Debitor                     |
+| 50020 OB Event                 | `openbeatz.ob_event`                                                     |
+| 50030 OB Item                  | `openbeatz.ob_item`                                                      |
+| 50031/50032 Variante, Referenz | **neu**: bisher nur über `ob_item_source_link`                           |
+| 50100–50121 Belege             | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten     |
+| 50200–50203 Posten             | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`    |
+
+**Wichtige Abweichung:** Der Trigger `openbeatz_link.validate_source_relation_origin`
+verbietet heute jede Relation, die GET und TicketPAY direkt verbindet. Für die
+geforderte Kette braucht es genau eine kontrollierte Ausnahme, die Tabelle
+**50003 OB Source Bridge**. Sie erlaubt nur die unten aufgeführten Brückenschlüssel,
+nur als HMAC und nur mit der Methode `source_verified` oder mit einem Nachweis.
+
+## Die Kette Kunde → TicketPAY → GET
+
+| Schritt | Von                          | Nach                           | Schlüssel und Nachweis                                                                                                                 | API (Client-Methode)                                               |
+| ------- | ---------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| K1      | SSO-Konto                    | 50010 Debitor                  | `sso_user_id` → HMAC → 50011 OB Customer Identity (Typ SSO User)                                                                       | SSO-Client (`@openbeatz/sso-client`)                               |
+| K1      | TicketPAY-Auftrag            | 50100 Verkaufskopf             | `shop_orders.sso_user_id` → HMAC muss einer aktiven Debitoridentität entsprechen; ohne SSO-ID bleibt der Beleg ohne Debitor            | `ticketpay.orders.iterate({ ssoUserId })`                          |
+| —       | TicketPAY-Produkt            | 50030 Artikel / 50031 Variante | 50032 Artikelreferenz (Referenztyp TicketPAY Product)                                                                                  | `ticketpay.products.iterate({ eventId })`                          |
+| K2      | TicketPAY-Ticket             | GET-Ticket                     | `tickets.barcode` (HMAC) = `GET ticket.barcode` (HMAC) **und** `GET ticket.sourceName = "TicketPAY"` → 50003 (Brückentyp Barcode HMAC) | `ticketpay.tickets.iterate()`, `get.projects.tickets.iterate()`    |
+| K3      | GET-Ticket                   | 50111 Chip-Session             | GET-Tag-Zuordnung vom Typ `TicketScan` mit `ticketId` bzw. `externalTicketId`, Status `Ok`                                             | `get.projects.tagAssignments.iterate({ externalTicketId })`        |
+| K4      | Chip-Session                 | 50120 Kassenbeleg              | Transaktionen der Tag-Session (Tag-Nr. + Session-Zähler)                                                                               | `get.projects.tags.iterateTransactions(projectId, tagNr, counter)` |
+| —       | GET-Produkt/-Variante        | 50030 Artikel / 50031 Variante | 50032 Artikelreferenz (Referenztyp GET Product/GET Variant, `externalId`)                                                              | `get.projects.productLists.products.iterate()`                     |
+| —       | TicketPAY-Event, GET-Projekt | 50020 Veranstaltung            | Nur manuelle Verknüpfung mit Nachweis                                                                                                  | `ticketpay.events.list()`, `get.projects.list()`                   |
+
+Es gibt **kein** Fuzzy-Matching über Name, E-Mail-Klartext, Produktbezeichnung,
+Datum oder Betrag. Fehlt ein Schlüssel, wird der Posten ohne Debitor, Artikel oder
+Veranstaltung gebucht (`relation_resolution = unresolved`). Er bleibt so prüfbar,
+ohne dass eine falsche Verknüpfung entsteht.
+
+## ER-Diagramm
+
+```mermaid
+erDiagram
+  OB_SOURCE_SYSTEM ||--o{ OB_SOURCE_RECORD : "liefert"
+  OB_SOURCE_SYSTEM ||--o{ OB_IMPORT_RUN : "importiert"
+  OB_SOURCE_RECORD ||--o{ OB_SOURCE_LINK : "verknuepft mit Stamm"
+  OB_SOURCE_RECORD ||--o{ OB_SOURCE_BRIDGE : "von (TicketPAY)"
+  OB_SOURCE_RECORD ||--o{ OB_SOURCE_BRIDGE : "nach (GET)"
+
+  OB_CUSTOMER ||--o{ OB_CUSTOMER_IDENTITY : "hat"
+  OB_EVENT ||--o{ OB_ITEM : "fuehrt"
+  OB_EVENT ||--o{ OB_LOCATION : "hat"
+  OB_ITEM ||--o{ OB_ITEM_VARIANT : "hat"
+  OB_ITEM ||--o{ OB_ITEM_REFERENCE : "referenziert"
+
+  OB_CUSTOMER ||--o{ OB_SALES_HEADER : "Verkauf an"
+  OB_EVENT ||--o{ OB_SALES_HEADER : "fuer"
+  OB_SALES_HEADER ||--|{ OB_SALES_LINE : "enthaelt"
+  OB_ITEM ||--o{ OB_SALES_LINE : "verkauft"
+  OB_SALES_HEADER ||--o{ OB_PAYMENT : "bezahlt durch"
+  OB_SALES_LINE ||--o{ OB_ADMISSION_TICKET : "erzeugt"
+  OB_CUSTOMER ||--o{ OB_ADMISSION_TICKET : "besitzt"
+
+  OB_ADMISSION_TICKET ||--o| OB_CHIP_SESSION : "gescannt auf (TicketScan)"
+  OB_CUSTOMER ||--o{ OB_CHIP_SESSION : "nutzt"
+  OB_CHIP_SESSION ||--o{ OB_POS_ENTRY : "bucht"
+  OB_LOCATION ||--o{ OB_POS_ENTRY : "an"
+  OB_POS_ENTRY ||--o{ OB_POS_ENTRY_LINE : "enthaelt"
+  OB_ITEM ||--o{ OB_POS_ENTRY_LINE : "verkauft"
+
+  OB_CUSTOMER ||--o{ OB_CUST_LEDGER_ENTRY : "Debitorenposten"
+  OB_ITEM ||--o{ OB_ITEM_LEDGER_ENTRY : "Artikelposten"
+  OB_ADMISSION_TICKET ||--o{ OB_ITEM_LEDGER_ENTRY : "Seriennr."
+  OB_ITEM_LEDGER_ENTRY ||--|{ OB_VALUE_ENTRY : "Wertposten"
+  OB_CHIP_SESSION ||--o{ OB_CREDIT_LEDGER_ENTRY : "Guthabenposten"
+  OB_POS_ENTRY ||--o{ OB_CREDIT_LEDGER_ENTRY : "aus"
+
+  OB_CUSTOMER {
+    code20 No PK "Nummernserie KU"
+    text100 Name
+    option Customer_Kind "Person, Organization, Unknown"
+    text64 Primary_Identity_HMAC "SSO-Benutzer"
+    boolean Privacy_Blocked
+  }
+  OB_CUSTOMER_IDENTITY {
+    code20 Customer_No PK,FK
+    integer Line_No PK
+    option Identity_Type "SSO User, E-Mail HMAC, GET Company"
+    text64 Identity_HMAC UK
+  }
+  OB_ITEM {
+    code20 No PK "Nummernserie AR"
+    text100 Description
+    option Item_Type "Admission, Upgrade, Camping, F&B, Merchandise, Credit, Fee"
+    code20 Event_No FK
+  }
+  OB_ITEM_VARIANT {
+    code20 Item_No PK,FK
+    code10 Code PK
+  }
+  OB_ITEM_REFERENCE {
+    code20 Item_No PK,FK
+    code10 Variant_Code PK,FK
+    code20 Source_System_Code PK,FK
+    option Reference_Type PK "TicketPAY Product, GET Product, GET Variant"
+    code50 Reference_No PK
+  }
+  OB_SALES_HEADER {
+    option Document_Type PK
+    code20 No PK "Nummernserie VK"
+    code20 Sell_to_Customer_No FK
+    code20 Event_No FK
+    code35 External_Document_No "TicketPAY-Auftrags-ID"
+    bigint Amount_Incl_VAT_Cents
+  }
+  OB_SALES_LINE {
+    code20 Document_No PK,FK
+    integer Line_No PK
+    code20 No FK "Artikelnr."
+    code10 Variant_Code FK
+    decimal Quantity
+    bigint Line_Amount_Cents
+  }
+  OB_ADMISSION_TICKET {
+    code20 No PK "Nummernserie TK"
+    text64 Barcode_HMAC UK "Bruecke K2"
+    code20 Sales_Document_No FK
+    code20 Customer_No FK
+    guid GET_Ticket_Id
+  }
+  OB_CHIP_SESSION {
+    text64 Tag_Session_HMAC PK
+    code20 Customer_No FK
+    code20 Ticket_No FK "Bruecke K3"
+    option Assignment_Type "Ticket Scan, Accredit"
+  }
+  OB_POS_ENTRY {
+    integer Entry_No PK
+    code50 Document_No "GET-Transaktions-ID"
+    text64 Tag_Session_HMAC FK "Bruecke K4"
+    code20 Location_Code FK
+    decimal Real_Credits
+    decimal Gift_Credits
+  }
+  OB_CUST_LEDGER_ENTRY {
+    integer Entry_No PK
+    code20 Customer_No FK
+    date Posting_Date
+    option Document_Type "Order, Payment, Refund, Fee, Top-up, Payout, Cashless Sale"
+    bigint Amount_Cents
+  }
+  OB_ITEM_LEDGER_ENTRY {
+    integer Entry_No PK
+    code20 Item_No FK
+    option Entry_Type "Sale, Cancellation, Check-in, Consumption, Transfer"
+    decimal Quantity
+    code20 Serial_No FK "Eintrittskarte"
+  }
+  OB_CREDIT_LEDGER_ENTRY {
+    integer Entry_No PK
+    text64 Tag_Session_HMAC FK
+    option Entry_Type "Top-up, Sale, Gift, Payout, Refund, Correction"
+    decimal Real_Credits
+    decimal Gift_Credits
+  }
+```
+
+## Tabellenkatalog
+
+Die vollständigen Feldlisten mit Feldnummer, Datentyp, Länge und Tabellenrelation
+stehen im interaktiven Objekt-Designer (Artifact „OpenBeatz Objekt-Designer“). Die
+Kurzfassung:
+
+| Nr.   | Name                   | Caption               | Bereich     | Quelle                                   |
+| ----- | ---------------------- | --------------------- | ----------- | ---------------------------------------- |
+| 50000 | OB Source System       | Herkunftssystem       | Einrichtung | GET, TICKETPAY, SSO                      |
+| 50001 | OB Source Record       | Herkunftsdatensatz    | Integration | jede Quellzeile als HMAC                 |
+| 50002 | OB Source Link         | Stammdatenverknüpfung | Integration | Quelle → Debitor/Artikel/Veranstaltung   |
+| 50003 | OB Source Bridge       | Systembrücke          | Integration | TicketPAY-Ticket ↔ GET-Ticket            |
+| 50004 | OB Import Run          | Importlauf            | Integration | Sync-Läufe mit Fence                     |
+| 50010 | OB Customer            | Debitor               | Stammdaten  | SSO, GET-Firma, manuell                  |
+| 50011 | OB Customer Identity   | Debitoridentität      | Stammdaten  | SSO-ID-HMAC, E-Mail-HMAC                 |
+| 50020 | OB Event               | Veranstaltung         | Stammdaten  | TicketPAY-Event, GET-Projekt             |
+| 50030 | OB Item                | Artikel               | Stammdaten  | TicketPAY-Produkt, GET-Produkt           |
+| 50031 | OB Item Variant        | Artikelvariante       | Stammdaten  | TicketPAY-Variante, GET-Variante         |
+| 50032 | OB Item Reference      | Artikelreferenz       | Stammdaten  | externe Produkt-IDs                      |
+| 50040 | OB Location            | Verkaufsstelle        | Stammdaten  | GET-Site/-Unit                           |
+| 50100 | OB Sales Header        | Verkaufskopf          | Beleg       | TicketPAY `shop_orders`                  |
+| 50101 | OB Sales Line          | Verkaufszeile         | Beleg       | TicketPAY Tickets/Artikel/Gebühren       |
+| 50102 | OB Payment             | Zahlung               | Beleg       | TicketPAY `transactions`                 |
+| 50110 | OB Admission Ticket    | Eintrittskarte        | Beleg       | TicketPAY `tickets` + GET `tickets`      |
+| 50111 | OB Chip Session        | Chip-Session          | Beleg       | GET `tag-assignments`                    |
+| 50120 | OB POS Entry           | Kassenbeleg           | Beleg       | GET `transactions`                       |
+| 50121 | OB POS Entry Line      | Kassenbelegzeile      | Beleg       | GET-Transaktionspositionen (unbestätigt) |
+| 50200 | OB Cust. Ledger Entry  | Debitorenposten       | Posten      | aus 50100, 50102, 50120                  |
+| 50201 | OB Item Ledger Entry   | Artikelposten         | Posten      | aus 50101, 50110, 50121                  |
+| 50202 | OB Value Entry         | Wertposten            | Posten      | Beträge zu 50201                         |
+| 50203 | OB Credit Ledger Entry | Guthabenposten        | Posten      | aus 50120                                |
+
+## Konsistenzregeln
+
+1. **Eigene Nummern:** Jede Stammdaten- und Belegtabelle erhält eine Nummernserie
+   (KU, AR, VA, VK, TK). Externe IDs stehen nur in Referenz- und Brückentabellen.
+2. **Nur verifizierte Verknüpfungen:** `Source Verified` braucht einen
+   quellbelegten Schlüssel aus K1–K4. `Manual Verified` braucht einen
+   `Evidence Reference`. Pro Quelldatensatz gibt es höchstens eine aktive
+   Verknüpfung.
+3. **PII nur als HMAC:** Barcode, E-Mail, SSO-ID, Tag-Nummer und Belegnummer werden
+   vor dem Speichern mit dem mandantenspezifischen HMAC-Schlüssel pseudonymisiert.
+   Klartextnamen gibt es nur im führenden System.
+4. **Posten sind unveränderlich:** Eine Stornierung erzeugt einen Gegenposten mit
+   `Reversed by Entry No.`. Der Erstimport bucht Anfangsbestände
+   (`opening_balance`) und keine rekonstruierte Historie.
+5. **Beträge getrennt halten:** TicketPAY liefert Cent-Beträge in EUR. GET liefert
+   Credits (real/gift) und `currencyValueGross`. Credits werden erst nach
+   verifizierter Normalisierung in Cent umgerechnet (`Normalization State`), bis
+   dahin nur im Guthabenposten geführt.
+6. **Finanzstatus:** `Source Observed → Awaiting Reconciliation → Reconciled |
+Variance`. Es gibt keine Hauptbuchbuchung, bevor die Buchhaltung abgestimmt hat.
+7. **GET-Transaktionspositionen:** Der aktuelle GET-Client validiert keine
+   Positionszeilen. 50121 bleibt deaktiviert (`Contract State = Unverified`),
+   bis der Positionsvertrag mit echten Daten bestätigt ist.
+
+## Nächste Umsetzungsschritte
+
+1. Migration `openbeatz-store/0005_source_bridge.sql`: Tabelle
+   `openbeatz_link.ob_source_bridge` mit erlaubten Brückentypen und Trigger. Die
+   Regel „keine systemübergreifende Relation“ bleibt für `ob_source_relation`
+   bestehen.
+2. Tabelle `ob_customer_identity` und die Stammtabellen für Variante, Artikelreferenz
+   und Verkaufsstelle.
+3. Belegtabellen 50100–50120 als typisierte Projektionen aus TicketPAY- und
+   GET-Store.
+4. Postensichten 50200–50203 über `openbeatz_ledger.ob_posting_line`.
+5. Den Brücken-Job K2/K3 im `source-sync-service` mit den neuen Iteratoren
+   (`tickets.iterate`, `tagAssignments.iterate`, `tags.iterateTransactions`).

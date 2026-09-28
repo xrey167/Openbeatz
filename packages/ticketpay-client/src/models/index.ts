@@ -210,6 +210,12 @@ export const ticketpayTicketSchema = ticketpayRecordSchema.extend({
   ticket_type: ticketpayNullableTextSchema,
   source_item_type: ticketpayNullableTextSchema,
   type: ticketpayNullableTextSchema,
+  /**
+   * Admission barcode. It is the only source-proven bridge to a GET ticket
+   * (`GET ticket.barcode` with `sourceName` TicketPAY); callers must HMAC it
+   * before persisting and must never log or display it.
+   */
+  barcode: ticketpayNullableTextSchema,
   amount: ticketpayDecimalSchema.optional(),
   amount_cents: z.number().int().optional(),
   price: ticketpayDecimalSchema.optional(),
@@ -435,6 +441,13 @@ export const parseTicketpayTransactionFilter = (input: unknown): TicketpayTransa
 export const isTicketpayTransactionFilter = isWithSchema<TicketpayTransactionFilter>(
   ticketpayTransactionFilterSchema as z.ZodType<TicketpayTransactionFilter>
 );
+
+/** Accepts every documented export filter, including the order and transaction extensions. */
+export const ticketpayAnyExportFilterSchema = ticketpayExportFilterSchema.extend({
+  email: z.string().email().optional(),
+  ssoUserId: z.string().min(1).optional(),
+  shopOrderId: z.union([z.string(), z.number()]).optional()
+});
 
 /**
  * Internal high-risk lookup boundary used only by the server-side analytics

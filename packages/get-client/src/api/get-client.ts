@@ -3,6 +3,8 @@ import {
   type HttpTransport,
   type Page,
   type PageRequest,
+  type QueryValue,
+  ValidationError,
   createCursor
 } from "@openbeatz/integration-core";
 import type { z } from "zod";
@@ -13,9 +15,9 @@ import {
   fieldSchema,
   type GetTagAssignmentFilter,
   type GetTransactionFilter,
-  isGetTagAssignmentFilter,
-  isGetTransactionFilter,
   pageSchema,
+  parseGetTagAssignmentFilter,
+  parseGetTransactionFilter,
   productListSchema,
   productSchema,
   projectSchema,
@@ -58,7 +60,9 @@ export class GetClient {
     iterate: (request?: PageRequest) => this.iterate("/projects", request, projectSchema),
     sites: {
       list: (projectId: string, request?: PageRequest) =>
-        this.list(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema)
+        this.list(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema),
+      iterate: (projectId: string, request?: Partial<PageRequest>) =>
+        this.iterate(`/projects/${encodeURIComponent(projectId)}/sites`, request, siteSchema)
     },
     areas: {
       list: (projectId: string, request?: PageRequest) =>
@@ -110,6 +114,12 @@ export class GetClient {
             request,
             productSchema
           ),
+        iterate: (projectId: string, listId: string, request?: Partial<PageRequest>) =>
+          this.iterate(
+            `/projects/${encodeURIComponent(projectId)}/product-lists/${encodeURIComponent(listId)}/products`,
+            request,
+            productSchema
+          ),
         getByExternalId: (projectId: string, listId: string, externalId: string) =>
           this.get(
             `/projects/${encodeURIComponent(projectId)}/product-lists/${encodeURIComponent(listId)}/products/${encodeURIComponent(externalId)}`,
@@ -133,6 +143,8 @@ export class GetClient {
     tickets: {
       list: (projectId: string, request?: PageRequest) =>
         this.list(`/projects/${encodeURIComponent(projectId)}/tickets`, request, ticketSchema),
+      iterate: (projectId: string, request?: Partial<PageRequest>) =>
+        this.iterate(`/projects/${encodeURIComponent(projectId)}/tickets`, request, ticketSchema),
       getById: (projectId: string, ticketId: string) =>
         this.get(
           `/projects/${encodeURIComponent(projectId)}/tickets/byId/${encodeURIComponent(ticketId)}`,
@@ -149,7 +161,8 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/transactions`,
           request,
-          transactionSchema
+          transactionSchema,
+          transactionFilterQuery(request)
         ),
       get: (projectId: string, transactionId: string) =>
         this.get(
@@ -160,7 +173,8 @@ export class GetClient {
         this.iterate(
           `/projects/${encodeURIComponent(projectId)}/transactions`,
           request,
-          transactionSchema
+          transactionSchema,
+          transactionFilterQuery(request)
         )
     },
     taxRates: {
@@ -172,7 +186,19 @@ export class GetClient {
         this.list(
           `/projects/${encodeURIComponent(projectId)}/tag-assignments`,
           request,
-          tagAssignmentSchema
+          tagAssignmentSchema,
+          tagAssignmentFilterQuery(request)
+        ),
+      /**
+       * Streams tag assignments. With `externalTicketId` this resolves which
+       * chip session a ticket sold by TicketPAY was scanned onto (`TicketScan`).
+       */
+      iterate: (projectId: string, request?: GetTagAssignmentFilter) =>
+        this.iterate(
+          `/projects/${encodeURIComponent(projectId)}/tag-assignments`,
+          request,
+          tagAssignmentSchema,
+          tagAssignmentFilterQuery(request)
         )
     },
     tagBlacklists: {
@@ -249,6 +275,12 @@ export class GetClient {
           request,
           ticketValidationSchema
         ),
+      iterate: (projectId: string, request?: Partial<PageRequest>) =>
+        this.iterate(
+          `/projects/${encodeURIComponent(projectId)}/ticket-validations`,
+          request,
+          ticketValidationSchema
+        ),
       listByTicketId: (projectId: string, ticketId: string, request?: PageRequest) =>
         this.list(
           `/projects/${encodeURIComponent(projectId)}/ticket-validations/byTicketId/${encodeURIComponent(ticketId)}`,
@@ -293,6 +325,18 @@ export class GetClient {
           `/projects/${encodeURIComponent(projectId)}/tags/${encodeURIComponent(tagNr)}/sessions/${encodeURIComponent(sessionCounter)}/transactions`,
           request,
           transactionSchema
+        ),
+      /** Streams every cashless transaction booked on one chip session (tag number + counter). */
+      iterateTransactions: (
+        projectId: string,
+        tagNr: string,
+        sessionCounter: string,
+        request?: Partial<PageRequest>
+      ) =>
+        this.iterate(
+          `/projects/${encodeURIComponent(projectId)}/tags/${encodeURIComponent(tagNr)}/sessions/${encodeURIComponent(sessionCounter)}/transactions`,
+          request,
+          transactionSchema
         )
     }
   };
@@ -306,6 +350,7 @@ export class GetClient {
     readPage: (request: PageRequest) => Promise<Page<T>>,
     request: PageRequest
   ): AsyncGenerator<T, void, undefined> {
+    const seen = new Set<Cursor>(request.cursor === undefined ? [] : [request.cursor]);
     let cursor = request.cursor;
     do {
       const page = await readPage({
@@ -313,7 +358,7 @@ export class GetClient {
         ...(cursor === undefined ? {} : { cursor })
       });
       for (const item of page.items) yield item;
-      cursor = page.nextCursor;
+      cursor = nextUnseenCursor(page.nextCursor, seen);
     } while (cursor !== undefined);
   }
 
@@ -321,12 +366,20 @@ export class GetClient {
     return this.transport.request({ method: "GET", path }, schema);
   }
 
+  /**
+   * Reads one cursor page. Resource-specific filters are passed explicitly by
+   * each endpoint, so a filter can never be dropped or leak onto an endpoint
+   * that does not document it.
+   */
   private async list<T>(
     path: string,
-    request: PageRequest | GetTagAssignmentFilter | GetTransactionFilter | undefined,
-    itemSchema: z.ZodType<T>
+    request: PageRequest | undefined,
+    itemSchema: z.ZodType<T>,
+    filterQuery: FilterQuery = noFilterQuery
   ): Promise<Page<T>> {
     const pageRequest = request ?? { limit: this.defaultPageSize };
+    assertValidPageRequest(pageRequest);
+    const filter = filterQuery();
     const payload = await this.transport.request(
       {
         method: "GET",
@@ -335,18 +388,7 @@ export class GetClient {
         query: {
           limit: pageRequest.limit,
           next: pageRequest.cursor,
-          ...(isGetTransactionFilter(pageRequest)
-            ? {
-                siteIds: pageRequest.siteIds,
-                unitIds: pageRequest.unitIds,
-                transactionItemTypes: pageRequest.transactionItemTypes,
-                receivedFrom: pageRequest.receivedFrom,
-                receivedUntil: pageRequest.receivedUntil
-              }
-            : {}),
-          ...(isGetTagAssignmentFilter(pageRequest)
-            ? { externalTicketId: pageRequest.externalTicketId }
-            : {})
+          ...filter
         }
       },
       pageSchema(itemSchema)
@@ -357,27 +399,79 @@ export class GetClient {
     return { items: payload.data };
   }
 
+  /** Streams every page of one endpoint, carrying its filters into each request. */
   private async *iterate<T>(
     path: string,
-    request: PageRequest | GetTransactionFilter | undefined,
-    itemSchema: z.ZodType<T>
+    request: Partial<PageRequest> | undefined,
+    itemSchema: z.ZodType<T>,
+    filterQuery: FilterQuery = noFilterQuery
   ): AsyncGenerator<T, void, undefined> {
-    let cursor: Cursor | undefined;
+    let cursor: Cursor | undefined = request?.cursor;
+    const seen = new Set<Cursor>(cursor === undefined ? [] : [cursor]);
     do {
       const page = await this.list(
         path,
         {
-          ...(request ?? {}),
           limit: request?.limit ?? this.defaultPageSize,
+          ...(request?.signal === undefined ? {} : { signal: request.signal }),
           ...(cursor === undefined ? {} : { cursor })
         },
-        itemSchema
+        itemSchema,
+        filterQuery
       );
       for (const item of page.items) yield item;
-      cursor = page.nextCursor;
+      cursor = nextUnseenCursor(page.nextCursor, seen);
     } while (cursor !== undefined);
   }
 }
+
+/**
+ * Builds an endpoint's documented filter query. It is evaluated inside the
+ * asynchronous page read, so an invalid filter (e.g. a non-ISO date-time)
+ * rejects the returned promise before any request is sent.
+ */
+type FilterQuery = () => Readonly<Record<string, QueryValue>>;
+
+const noFilterQuery: FilterQuery = () => ({});
+
+const transactionFilterQuery =
+  (filter: GetTransactionFilter | undefined): FilterQuery =>
+  () => {
+    if (filter !== undefined) parseGetTransactionFilter(filter);
+    return {
+      siteIds: filter?.siteIds,
+      unitIds: filter?.unitIds,
+      transactionItemTypes: filter?.transactionItemTypes,
+      receivedFrom: filter?.receivedFrom,
+      receivedUntil: filter?.receivedUntil
+    };
+  };
+
+const tagAssignmentFilterQuery =
+  (filter: GetTagAssignmentFilter | undefined): FilterQuery =>
+  () => {
+    if (filter !== undefined) parseGetTagAssignmentFilter(filter);
+    return { externalTicketId: filter?.externalTicketId };
+  };
+
+const assertValidPageRequest = (request: PageRequest): void => {
+  if (!Number.isInteger(request.limit) || request.limit < 1 || request.limit > 500) {
+    throw new ValidationError("GET page limit must be an integer between 1 and 500");
+  }
+};
+
+/**
+ * Returns the following cursor, or raises when GET hands out a cursor that was
+ * already read; otherwise a provider fault would loop over the same page forever.
+ */
+const nextUnseenCursor = (cursor: Cursor | undefined, seen: Set<Cursor>): Cursor | undefined => {
+  if (cursor === undefined) return undefined;
+  if (seen.has(cursor)) {
+    throw new ValidationError("GET pagination returned a cursor that was already read");
+  }
+  seen.add(cursor);
+  return cursor;
+};
 
 export const createGetClient = (options: GetClientOptions): GetClient => {
   const transport = new GetFetchTransport(options);

@@ -64,7 +64,20 @@ const csv = await ticketpay.orders.downloadCsv(
 ## Reliability
 
 Responses are validated before they are returned. Network failures, timeouts,
-HTTP 408, HTTP 429 and 5xx responses are retried with exponential backoff;
-authentication, authorization and validation errors are not retried. Unknown
-fields from TicketPAY are preserved so the integration can audit API additions
-without losing raw source values. A caller abort is not retried.
+HTTP 408, HTTP 429 and 5xx responses are retried with exponential backoff for
+JSON and CSV exports alike; `Retry-After` is honored as delta seconds or as an
+HTTP date and capped at `retry.maxDelayMs`. Authentication, authorization,
+invalid JSON and validation errors are not retried. A caller abort is not
+retried and also ends a pending wait between two attempts immediately.
+
+Filters are validated locally before a request is sent: a page size above 500,
+a non-positive page, a `from`/`to` value without a UTC offset or a malformed
+e-mail filter raise a `ValidationError` instead of producing a differently
+interpreted export. `iterate()` raises a `ValidationError` when TicketPAY does
+not advance to the next page, so a provider that ignores `page` cannot cause an
+endless loop.
+
+Unknown fields from TicketPAY are preserved so the integration can audit API
+additions without losing raw source values. The ticket `barcode` is typed
+because it is the source-proven bridge to a GET ticket; it is sensitive and
+must be HMAC-pseudonymized before it is stored.

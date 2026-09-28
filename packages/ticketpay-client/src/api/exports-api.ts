@@ -1,4 +1,4 @@
-import { type QueryValue } from "@openbeatz/integration-core";
+import { ValidationError, type QueryValue } from "@openbeatz/integration-core";
 import type { z } from "zod";
 
 import {
@@ -8,6 +8,7 @@ import {
   type TicketpayPage,
   type TicketpayTransactionFilter,
   createTicketpayPageSchema,
+  ticketpayAnyExportFilterSchema,
   toTicketpayPage
 } from "../models/index.js";
 import {
@@ -34,6 +35,18 @@ export const ticketpayExportPaths = {
 
 export type TicketpayExportName = keyof typeof ticketpayExportPaths;
 
+/**
+ * Rejects a malformed filter locally (for example a page size above 500 or a
+ * `from` value without a UTC offset) instead of sending it to TicketPAY and
+ * receiving a silently truncated or differently interpreted export.
+ */
+const assertValidFilter = (filter: TicketpayExportFilter): void => {
+  const result = ticketpayAnyExportFilterSchema.safeParse(filter);
+  if (!result.success) {
+    throw new ValidationError("TicketPAY export filter failed validation", result.error);
+  }
+};
+
 export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFilter> {
   public constructor(
     private readonly transport: TicketpayTransport,
@@ -45,6 +58,7 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     filter: F = {} as F,
     options: TicketpayRequestOptions = {}
   ): Promise<TicketpayPage<z.output<T>>> {
+    assertValidFilter(filter);
     const requestedPageSize = filter.perPage ?? TICKETPAY_DEFAULT_PAGE_SIZE;
     const payload = await this.transport.request(
       this.path,
@@ -55,6 +69,11 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     return toTicketpayPage(payload, requestedPageSize);
   }
 
+  /**
+   * Streams a complete filtered export page by page. The provider must advance
+   * its page number; a repeated or regressing page is reported instead of
+   * looping forever over the same records.
+   */
   public async *iterate(
     filter: F = {} as F,
     options: TicketpayRequestOptions = {}
@@ -64,6 +83,11 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
       const result = await this.list({ ...filter, page }, options);
       for (const item of result.items) yield item;
       if (result.nextPage === undefined) return;
+      if (result.nextPage <= page) {
+        throw new ValidationError(
+          `TicketPAY export ${this.path} did not advance beyond page ${page}`
+        );
+      }
       page = result.nextPage;
     } while (true);
   }
@@ -73,6 +97,7 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     filter: F = {} as F,
     options: TicketpayRequestOptions = {}
   ): Promise<string> {
+    assertValidFilter(filter);
     const requestedPageSize = filter.perPage ?? TICKETPAY_DEFAULT_PAGE_SIZE;
     return this.transport.requestText(
       `${this.path}.csv`,
