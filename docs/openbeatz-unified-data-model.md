@@ -217,31 +217,39 @@ Die vollständigen Feldlisten mit Feldnummer, Datentyp, Länge und Tabellenrelat
 stehen im interaktiven Objekt-Designer (Artifact „OpenBeatz Objekt-Designer“). Die
 Kurzfassung:
 
-| Nr.   | Name                   | Caption               | Bereich     | Quelle                                      |
-| ----- | ---------------------- | --------------------- | ----------- | ------------------------------------------- |
-| 50000 | OB Source System       | Herkunftssystem       | Einrichtung | GET, TICKETPAY, SSO                         |
-| 50001 | OB Source Record       | Herkunftsdatensatz    | Integration | jede Quellzeile als HMAC                    |
-| 50002 | OB Source Link         | Stammdatenverknüpfung | Integration | Quelle → Debitor/Artikel/Veranstaltung      |
-| 50003 | OB Source Bridge       | Systembrücke          | Integration | TicketPAY-Ticket ↔ GET-Ticket               |
-| 50004 | OB Import Run          | Importlauf            | Integration | Sync-Läufe mit Fence                        |
-| 50010 | OB Customer            | Debitor               | Stammdaten  | SSO, GET-Firma, manuell                     |
-| 50011 | OB Customer Identity   | Debitoridentität      | Stammdaten  | SSO-ID-HMAC, E-Mail-HMAC                    |
-| 50020 | OB Event               | Veranstaltung         | Stammdaten  | TicketPAY-Event, GET-Projekt                |
-| 50030 | OB Item                | Artikel               | Stammdaten  | TicketPAY-Produkt, GET-Produkt              |
-| 50031 | OB Item Variant        | Artikelvariante       | Stammdaten  | TicketPAY-Variante, GET-Variante            |
-| 50032 | OB Item Reference      | Artikelreferenz       | Stammdaten  | externe Produkt-IDs                         |
-| 50040 | OB Location            | Verkaufsstelle        | Stammdaten  | GET-Site/-Unit                              |
-| 50100 | OB Sales Header        | Verkaufskopf          | Beleg       | TicketPAY `shop_orders`                     |
-| 50101 | OB Sales Line          | Verkaufszeile         | Beleg       | TicketPAY Tickets/Artikel/Gebühren          |
-| 50102 | OB Payment             | Zahlung               | Beleg       | TicketPAY `transactions`                    |
-| 50110 | OB Admission Ticket    | Eintrittskarte        | Beleg       | TicketPAY `tickets` + GET `tickets`         |
-| 50111 | OB Chip Session        | Chip-Session          | Beleg       | GET `tag-assignments`                       |
-| 50120 | OB POS Entry           | Kassenbeleg           | Beleg       | GET `transactions`                          |
-| 50121 | OB POS Entry Line      | Kassenbelegzeile      | Beleg       | GET `finances` → `get.get_transaction_item` |
-| 50200 | OB Cust. Ledger Entry  | Debitorenposten       | Posten      | aus 50100, 50102, 50120                     |
-| 50201 | OB Item Ledger Entry   | Artikelposten         | Posten      | aus 50101, 50110, 50121                     |
-| 50202 | OB Value Entry         | Wertposten            | Posten      | Beträge zu 50201                            |
-| 50203 | OB Credit Ledger Entry | Guthabenposten        | Posten      | aus 50120                                   |
+| Nr.   | Name                       | Caption                | Bereich     | Quelle                                      |
+| ----- | -------------------------- | ---------------------- | ----------- | ------------------------------------------- |
+| 50000 | OB Source System           | Herkunftssystem        | Einrichtung | GET, TICKETPAY, SSO                         |
+| 50001 | OB Source Record           | Herkunftsdatensatz     | Integration | jede Quellzeile als HMAC                    |
+| 50002 | OB Source Link             | Stammdatenverknüpfung  | Integration | Quelle → Debitor/Artikel/Veranstaltung      |
+| 50003 | OB Source Bridge           | Systembrücke           | Integration | TicketPAY-Ticket ↔ GET-Ticket               |
+| 50004 | OB Import Run              | Importlauf             | Integration | Sync-Läufe mit Fence                        |
+| 50010 | OB Customer                | Debitor                | Stammdaten  | SSO, GET-Firma, manuell                     |
+| 50011 | OB Customer Identity       | Debitoridentität       | Stammdaten  | SSO-ID-HMAC (Migration 0006)                |
+| 50018 | OB Identity Edge           | Match-Kandidat         | Identität   | Regel-/Review-Entscheidung, append-only     |
+| 50019 | OB Customer Merge Log      | Zusammenführungsposten | Identität   | Merge, Split, SSO-Zuordnung                 |
+| 50020 | OB Event                   | Veranstaltung          | Stammdaten  | TicketPAY-Event, GET-Projekt                |
+| 50030 | OB Item                    | Artikel                | Stammdaten  | TicketPAY-Produkt, GET-Produkt              |
+| 50031 | OB Item Variant            | Artikelvariante        | Stammdaten  | TicketPAY-Variante, GET-Variante            |
+| 50032 | OB Item Reference          | Artikelreferenz        | Stammdaten  | externe Produkt-IDs                         |
+| 50040 | OB Location                | Verkaufsstelle         | Stammdaten  | GET-Site/-Unit                              |
+| 50061 | OB Identity Observation    | Identitätsbeobachtung  | Identität   | Käufer, Inhaber, GET-Inhaber, Chip, SSO     |
+| 50062 | OB Identity Key            | Identitätsschlüssel    | Identität   | HMAC-Schlüssel je Beobachtung               |
+| 50063 | OB Identity Key Stat       | Schlüsselstatistik     | Identität   | E-Mail-/Telefon-Schlüssel je Lauf           |
+| 50064 | OB Identity Cannot-Link    | Trennvermerk           | Identität   | Review-Ablehnung, SSO-Konflikt              |
+| 50065 | OB Identity Cluster        | Identitätscluster      | Identität   | Person je Generation → Debitor              |
+| 50066 | OB Identity Cluster Member | Clustermitglied        | Identität   | Nachweis der `rule_verified`-Verknüpfung    |
+| 50100 | OB Sales Header            | Verkaufskopf           | Beleg       | TicketPAY `shop_orders`                     |
+| 50101 | OB Sales Line              | Verkaufszeile          | Beleg       | TicketPAY Tickets/Artikel/Gebühren          |
+| 50102 | OB Payment                 | Zahlung                | Beleg       | TicketPAY `transactions`                    |
+| 50110 | OB Admission Ticket        | Eintrittskarte         | Beleg       | TicketPAY `tickets` + GET `tickets`         |
+| 50111 | OB Chip Session            | Chip-Session           | Beleg       | GET `tag-assignments`                       |
+| 50120 | OB POS Entry               | Kassenbeleg            | Beleg       | GET `transactions`                          |
+| 50121 | OB POS Entry Line          | Kassenbelegzeile       | Beleg       | GET `finances` → `get.get_transaction_item` |
+| 50200 | OB Cust. Ledger Entry      | Debitorenposten        | Posten      | aus 50100, 50102, 50120                     |
+| 50201 | OB Item Ledger Entry       | Artikelposten          | Posten      | aus 50101, 50110, 50121                     |
+| 50202 | OB Value Entry             | Wertposten             | Posten      | Beträge zu 50201                            |
+| 50203 | OB Credit Ledger Entry     | Guthabenposten         | Posten      | aus 50120                                   |
 
 ## Konsistenzregeln
 

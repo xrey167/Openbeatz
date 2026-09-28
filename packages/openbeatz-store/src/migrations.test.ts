@@ -38,7 +38,8 @@ describe("independent OpenBeatz Store migrations", () => {
         "0002_openbeatz_store_reader_view_permissions.sql",
         "0003_source_relationships.sql",
         "0004_null_distinct_keys.sql",
-        "0005_source_bridge.sql"
+        "0005_source_bridge.sql",
+        "0006_identity_resolution.sql"
       ].map((name) => readFile(migrationPath(name), "utf8"))
     );
     const migrationSql = allMigrations.join("\n");
@@ -82,6 +83,53 @@ describe("independent OpenBeatz Store migrations", () => {
     // Source-internal relations keep rejecting any cross-system edge.
     expect(relations).toContain("A source relation may not cross source systems");
     expect(bridge).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
+  it("adds the identity-resolution layer with rule-verified links and a restricted schema", async () => {
+    const identity = await readFile(migrationPath("0006_identity_resolution.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    for (const table of [
+      "ob_identity_observation",
+      "ob_identity_key",
+      "ob_identity_key_stat",
+      "ob_identity_edge",
+      "ob_identity_cannot_link",
+      "ob_identity_cluster",
+      "ob_identity_cluster_member",
+      "ob_customer_merge_log"
+    ])
+      expect(identity).toContain(`"openbeatz_identity"."${table}"`);
+    expect(identity).toContain('"openbeatz"."ob_customer_identity"');
+    expect(identity).toContain("ob_customer_source_link_rule_evidence_valid");
+    expect(identity).toContain("'^identity-member:[0-9a-f-]{36}$'");
+    expect(identity).toContain("ob_customer_merged_into_valid");
+    expect(identity).toContain("ob_active_identity_observation_unique");
+    expect(identity).toContain("ob_active_customer_identity_hmac_unique");
+    expect(identity).toContain("ob_identity_edge_append_only");
+    expect(identity).toContain("WHEN 'sso' THEN resource_value = 'sso:users'");
+    expect(identity).toContain("v_openbeatz_identity_review_queue");
+    expect(identity).toContain("v_openbeatz_customer_resolved");
+    // The strict source_verified branch of the posting check stays unchanged.
+    expect(identity).toContain(
+      "($3 = ''source_verified'' AND relation.relation_method = ''source_verified'' AND link.link_method = ''source_verified'')"
+    );
+    // GDPR erasure is the only (tenant-scoped, definer) path that deletes identity keys.
+    expect(identity).toContain(
+      "FUNCTION openbeatz_identity.erase_observation(p_observation_row_id UUID)"
+    );
+    expect(identity).toContain(
+      "FUNCTION openbeatz_identity.erase_customer(p_customer_row_id UUID)"
+    );
+    expect(identity).toContain("SECURITY DEFINER");
+    expect(roles).toContain("GRANT EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID)");
+    // Retiring a link never needs its evidence any more.
+    expect(identity).toContain("IF TG_OP = 'UPDATE' AND NEW.link_status <> 'active'");
+    expect(identity).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    expect(roles).toContain("GRANT USAGE ON SCHEMA openbeatz_identity TO openbeatz_store_writer");
+    expect(roles).not.toMatch(
+      /(SCHEMA|IN SCHEMA) openbeatz_identity[^;]*TO openbeatz_store_reader/
+    );
   });
 
   it("makes nullable analytics dimensions idempotent", async () => {

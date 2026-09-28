@@ -45,6 +45,37 @@ describe("OpenBeatz Store runtime contracts", () => {
     ).toBe("manual_verified");
   });
 
+  it("accepts a rule-verified customer link only with its identity member as evidence", () => {
+    const member = "0f3b8f0e-3d8e-4f1c-9a55-2b0b8c1d2e3f";
+    const link = {
+      tenantKey: "openbeatz",
+      masterKind: "customer",
+      masterRowId: "4e8c0bb6-f1ee-4cc5-bb65-412adb9e4ea0",
+      sourceRecordRowId: "ac7fbd8e-3985-4fda-b3f9-622aa07272e6",
+      linkMethod: "rule_verified",
+      linkStatus: "active",
+      linkedAt: "2026-09-25T00:00:00.000Z"
+    } as const;
+
+    expect(() => parseOpenbeatzSourceLink(link)).toThrow(/identity cluster member/);
+    expect(() =>
+      parseOpenbeatzSourceLink({
+        ...link,
+        masterKind: "item",
+        identityMemberRowId: member,
+        evidenceReference: `identity-member:${member}`
+      })
+    ).toThrow(/identity cluster member/);
+    expect(
+      parseOpenbeatzSourceLink({
+        ...link,
+        identityMemberRowId: member,
+        identityRole: "buyer",
+        evidenceReference: `identity-member:${member}`
+      }).linkMethod
+    ).toBe("rule_verified");
+  });
+
   it("does not permit a manual source relationship without evidence", () => {
     expect(() =>
       parseOpenbeatzSourceRelation({

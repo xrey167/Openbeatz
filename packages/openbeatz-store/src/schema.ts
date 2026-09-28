@@ -8,6 +8,7 @@ import {
   integer,
   numeric,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   type AnyPgColumn,
@@ -25,13 +26,18 @@ export const openbeatzLinkSchema = pgSchema("openbeatz_link");
 export const openbeatzLedgerSchema = pgSchema("openbeatz_ledger");
 export const openbeatzAnalyticsSchema = pgSchema("openbeatz_analytics");
 export const openbeatzSyncSchema = pgSchema("openbeatz_sync");
+/**
+ * Restricted schema of the identity resolution (migration 0006). Readers get
+ * no grant here; they see only the identity views in `openbeatz_analytics`.
+ */
+export const openbeatzIdentitySchema = pgSchema("openbeatz_identity");
 
 const timestamptz = <TName extends string>(name: TName) =>
   timestamp(name, { mode: "date", withTimezone: true });
 const bigintExact = <TName extends string>(name: TName) => bigint(name, { mode: "bigint" });
 
-export const openbeatzSourceSystemValues = ["get", "ticketpay"] as const;
-export const openbeatzImportSystemValues = ["get", "ticketpay", "combined"] as const;
+export const openbeatzSourceSystemValues = ["get", "ticketpay", "sso"] as const;
+export const openbeatzImportSystemValues = ["get", "ticketpay", "sso", "combined"] as const;
 
 /** Source-resource names are namespaced, preventing accidental cross-provider joins. */
 export const openbeatzSourceResourceValues = [
@@ -74,7 +80,8 @@ export const openbeatzSourceResourceValues = [
   "ticketpay:employees",
   "ticketpay:vouchers",
   "ticketpay:paid_donations",
-  "ticketpay:fees"
+  "ticketpay:fees",
+  "sso:users"
 ] as const;
 
 export const openbeatzPostingKindValues = [
@@ -137,6 +144,15 @@ export const openbeatzSourceRelationStatusValues = ["active", "superseded", "rej
 export const openbeatzSourceBridgeKeyTypeValues = [
   "barcode_hmac",
   "external_ticket_id_hmac"
+] as const;
+
+/** Person roles of the identity resolution (one observation per source record and role). */
+export const openbeatzIdentityRoleValues = [
+  "buyer",
+  "holder",
+  "get_holder",
+  "chip_user",
+  "sso_account"
 ] as const;
 
 export const openbeatzFinancialStatusValues = [
@@ -435,7 +451,8 @@ export const customer = openbeatzSchema.table(
     customerKind: text("customer_kind", { enum: ["organization", "person", "unknown"] })
       .notNull()
       .default("unknown"),
-    status: text("status", { enum: ["active", "inactive", "archived"] })
+    /** `merged` customers point to their survivor; postings are never re-pointed. */
+    status: text("status", { enum: ["active", "inactive", "archived", "merged"] })
       .notNull()
       .default("active"),
     countryCode: text("country_code"),
@@ -445,12 +462,18 @@ export const customer = openbeatzSchema.table(
     observedAt: timestamptz("observed_at")
       .notNull()
       .default(sql`clock_timestamp()`),
-    mappingVersion: integer("mapping_version").notNull().default(1)
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    mergedIntoRowId: uuid("merged_into_row_id")
   },
   (table) => [
     unique("ob_customer_tenant_row_unique").on(table.tenantKey, table.rowId),
     unique("ob_customer_tenant_no_unique").on(table.tenantKey, table.customerNo),
-    index("ob_customer_tenant_display_name_idx").on(table.tenantKey, table.displayName)
+    index("ob_customer_tenant_display_name_idx").on(table.tenantKey, table.displayName),
+    foreignKey({
+      name: "ob_customer_merged_into_tenant_fk",
+      columns: [table.tenantKey, table.mergedIntoRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    })
   ]
 );
 
@@ -531,7 +554,11 @@ const sourceLinkConstraints = (table: SourceLinkTable, prefix: string) => [
   })
 ];
 
-/** No name, email, date, or fuzzy match may create one of these links. */
+/**
+ * No fuzzy match may create one of these links. `rule_verified` links come
+ * only from the identity resolution: exact multi-attribute HMAC equality with
+ * a stored decision, evidenced by an active `ob_identity_cluster_member`.
+ */
 export const customerSourceLink = openbeatzLinkSchema.table(
   "ob_customer_source_link",
   {
@@ -539,7 +566,9 @@ export const customerSourceLink = openbeatzLinkSchema.table(
     tenantKey: text("tenant_key").notNull(),
     customerRowId: uuid("customer_row_id").notNull(),
     sourceRecordRowId: uuid("source_record_row_id").notNull(),
-    linkMethod: text("link_method", { enum: ["source_verified", "manual_verified"] }).notNull(),
+    linkMethod: text("link_method", {
+      enum: ["source_verified", "manual_verified", "rule_verified"]
+    }).notNull(),
     linkStatus: text("link_status", { enum: ["active", "superseded", "rejected"] })
       .notNull()
       .default("active"),
@@ -547,7 +576,9 @@ export const customerSourceLink = openbeatzLinkSchema.table(
     linkedBy: text("linked_by"),
     linkedAt: timestamptz("linked_at").notNull(),
     supersededAt: timestamptz("superseded_at"),
-    mappingVersion: integer("mapping_version").notNull().default(1)
+    mappingVersion: integer("mapping_version").notNull().default(1),
+    identityMemberRowId: uuid("identity_member_row_id"),
+    identityRole: text("identity_role", { enum: openbeatzIdentityRoleValues })
   },
   (table) => [
     ...sourceLinkConstraints(table, "ob_customer_source_link"),
@@ -692,7 +723,7 @@ export const postingLine = openbeatzLedgerSchema.table(
     itemRowId: uuid("item_row_id"),
     eventRowId: uuid("event_row_id"),
     relationResolution: text("relation_resolution", {
-      enum: ["source_verified", "manual_verified", "unresolved"]
+      enum: ["source_verified", "manual_verified", "rule_verified", "unresolved"]
     })
       .notNull()
       .default("unresolved"),
@@ -1028,6 +1059,398 @@ export const financeReconciliation = openbeatzAnalyticsSchema.table(
     })
   ]
 );
+
+// ─── Identity resolution (migration 0006, docs/openbeatz-identity-resolution-spec.md) ───
+
+/** 50011 OB Customer Identity: verified SSO identities only; no e-mail, name or DOB identities. */
+export const customerIdentity = openbeatzSchema.table(
+  "ob_customer_identity",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    identityType: text("identity_type", { enum: ["sso_user"] }).notNull(),
+    identityHmac: text("identity_hmac").notNull(),
+    verifiedBy: text("verified_by", { enum: ["sso_login", "sso_order"] }).notNull(),
+    firstSeenAt: timestamptz("first_seen_at").notNull(),
+    lastSeenAt: timestamptz("last_seen_at").notNull(),
+    status: text("status", { enum: ["active", "superseded"] })
+      .notNull()
+      .default("active"),
+    supersededAt: timestamptz("superseded_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_customer_identity_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_customer_identity_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    })
+  ]
+);
+
+/** 50061 OB Identity Observation: one person mention per source record and role. */
+export const identityObservation = openbeatzIdentitySchema.table(
+  "ob_identity_observation",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    sourceRecordRowId: uuid("source_record_row_id").notNull(),
+    sourceObservationRowId: uuid("source_observation_row_id").notNull(),
+    role: text("role", { enum: openbeatzIdentityRoleValues }).notNull(),
+    eventRowId: uuid("event_row_id"),
+    /**
+     * Pseudonymous `ticketpay:events` / `get:projects` record of the event
+     * context. Canonical events are linked manually; until then G5 and the
+     * per-event sentinel detector use this structural reference.
+     */
+    eventSourceRecordRowId: uuid("event_source_record_row_id"),
+    admissionBarcodeHmac: text("admission_barcode_hmac"),
+    admitted: boolean("admitted").notNull().default(false),
+    parentObservationRowId: uuid("parent_observation_row_id"),
+    observedAt: timestamptz("observed_at").notNull(),
+    normalizerVersion: integer("normalizer_version").notNull(),
+    qualityFlags: text("quality_flags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    phoneType: text("phone_type", { enum: ["mobile", "fixed_line", "other"] }),
+    status: text("status", { enum: ["active", "superseded", "erased"] })
+      .notNull()
+      .default("active"),
+    supersededAt: timestamptz("superseded_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_identity_observation_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_identity_observation_record_tenant_fk",
+      columns: [table.tenantKey, table.sourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_observation_source_observation_tenant_fk",
+      columns: [table.tenantKey, table.sourceObservationRowId],
+      foreignColumns: [sourceObservation.tenantKey, sourceObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_observation_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_observation_event_record_tenant_fk",
+      columns: [table.tenantKey, table.eventSourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_observation_parent_tenant_fk",
+      columns: [table.tenantKey, table.parentObservationRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    }),
+    index("ob_identity_observation_tenant_record_idx").on(table.tenantKey, table.sourceRecordRowId)
+  ]
+);
+
+/** 50062 OB Identity Key: domain-separated HMAC keys of an observation (never raw values). */
+export const identityKey = openbeatzIdentitySchema.table(
+  "ob_identity_key",
+  {
+    tenantKey: text("tenant_key").notNull(),
+    observationRowId: uuid("observation_row_id").notNull(),
+    keyDomain: text("key_domain").notNull(),
+    keyHmac: text("key_hmac").notNull(),
+    keyUse: text("key_use", { enum: ["auto", "review", "stat", "guard"] }).notNull(),
+    normalizerVersion: integer("normalizer_version").notNull()
+  },
+  (table) => [
+    primaryKey({
+      name: "ob_identity_key_pk",
+      columns: [table.tenantKey, table.observationRowId, table.keyDomain]
+    }),
+    foreignKey({
+      name: "ob_identity_key_observation_tenant_fk",
+      columns: [table.tenantKey, table.observationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    index("ob_identity_key_tenant_domain_hmac_idx").on(
+      table.tenantKey,
+      table.keyDomain,
+      table.keyHmac
+    )
+  ]
+);
+
+/** 50063 OB Identity Key Statistic: rewritten per run, strictly before any edge. */
+export const identityKeyStat = openbeatzIdentitySchema.table(
+  "ob_identity_key_stat",
+  {
+    tenantKey: text("tenant_key").notNull(),
+    keyDomain: text("key_domain").notNull(),
+    keyHmac: text("key_hmac").notNull(),
+    observationCount: integer("observation_count").notNull(),
+    distinctGiven: integer("distinct_given").notNull(),
+    distinctFamily: integer("distinct_family").notNull(),
+    distinctDob: integer("distinct_dob").notNull(),
+    distinctEvent: integer("distinct_event").notNull(),
+    shared: boolean("shared").notNull(),
+    groupFlag: boolean("group_flag").notNull(),
+    hot: boolean("hot").notNull(),
+    computedInRunRowId: uuid("computed_in_run_row_id").notNull()
+  },
+  (table) => [
+    primaryKey({
+      name: "ob_identity_key_stat_pk",
+      columns: [table.tenantKey, table.keyDomain, table.keyHmac]
+    }),
+    foreignKey({
+      name: "ob_identity_key_stat_run_tenant_fk",
+      columns: [table.tenantKey, table.computedInRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    })
+  ]
+);
+
+/** 50018 OB Identity Edge (match candidate): append-only decision log. */
+export const identityEdge = openbeatzIdentitySchema.table(
+  "ob_identity_edge",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    aObservationRowId: uuid("a_observation_row_id").notNull(),
+    bObservationRowId: uuid("b_observation_row_id").notNull(),
+    ruleId: text("rule_id").notNull(),
+    ruleVersion: integer("rule_version").notNull(),
+    matchedKeyDomains: text("matched_key_domains")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    decision: text("decision", { enum: ["auto_link", "review", "guard_blocked"] }).notNull(),
+    guardReason: text("guard_reason"),
+    reviewStatus: text("review_status", { enum: ["pending", "accepted", "rejected"] }),
+    reviewPriority: integer("review_priority"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamptz("reviewed_at"),
+    evidenceReference: text("evidence_reference"),
+    createdInRunRowId: uuid("created_in_run_row_id").notNull(),
+    status: text("status", { enum: ["active", "superseded"] })
+      .notNull()
+      .default("active"),
+    supersededAt: timestamptz("superseded_at"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_identity_edge_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_identity_edge_a_tenant_fk",
+      columns: [table.tenantKey, table.aObservationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_edge_b_tenant_fk",
+      columns: [table.tenantKey, table.bObservationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_edge_run_tenant_fk",
+      columns: [table.tenantKey, table.createdInRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_identity_edge_tenant_review_idx").on(
+      table.tenantKey,
+      table.reviewStatus,
+      table.reviewPriority
+    )
+  ]
+);
+
+/** 50064 OB Identity Cannot-Link: a pair that must never share a customer. */
+export const identityCannotLink = openbeatzIdentitySchema.table(
+  "ob_identity_cannot_link",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    aObservationRowId: uuid("a_observation_row_id").notNull(),
+    bObservationRowId: uuid("b_observation_row_id").notNull(),
+    reason: text("reason", {
+      enum: ["review_rejected", "sso_conflict", "customer_request", "event_concurrency"]
+    }).notNull(),
+    evidenceReference: text("evidence_reference").notNull(),
+    createdBy: text("created_by"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_identity_cannot_link_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_identity_cannot_link_tenant_pair_unique").on(
+      table.tenantKey,
+      table.aObservationRowId,
+      table.bObservationRowId
+    ),
+    foreignKey({
+      name: "ob_identity_cannot_link_a_tenant_fk",
+      columns: [table.tenantKey, table.aObservationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cannot_link_b_tenant_fk",
+      columns: [table.tenantKey, table.bObservationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    })
+  ]
+);
+
+/** 50065 OB Identity Cluster: one natural person per generation, mapped to a customer. */
+export const identityCluster = openbeatzIdentitySchema.table(
+  "ob_identity_cluster",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    generation: integer("generation").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    verification: text("verification", {
+      enum: ["rule_verified", "manual_verified", "sso_verified"]
+    }).notNull(),
+    anchorObservationRowId: uuid("anchor_observation_row_id").notNull(),
+    memberCount: integer("member_count").notNull(),
+    createdInRunRowId: uuid("created_in_run_row_id").notNull(),
+    retiredInRunRowId: uuid("retired_in_run_row_id"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_identity_cluster_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_identity_cluster_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cluster_anchor_tenant_fk",
+      columns: [table.tenantKey, table.anchorObservationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cluster_created_run_tenant_fk",
+      columns: [table.tenantKey, table.createdInRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cluster_retired_run_tenant_fk",
+      columns: [table.tenantKey, table.retiredInRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_identity_cluster_tenant_customer_idx").on(table.tenantKey, table.customerRowId)
+  ]
+);
+
+/** 50066 OB Identity Cluster Member. */
+export const identityClusterMember = openbeatzIdentitySchema.table(
+  "ob_identity_cluster_member",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    clusterRowId: uuid("cluster_row_id").notNull(),
+    observationRowId: uuid("observation_row_id").notNull(),
+    joinedViaEdgeRowId: uuid("joined_via_edge_row_id"),
+    generation: integer("generation").notNull(),
+    status: text("status", { enum: ["active", "superseded"] })
+      .notNull()
+      .default("active"),
+    supersededAt: timestamptz("superseded_at"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_identity_cluster_member_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_identity_cluster_member_cluster_tenant_fk",
+      columns: [table.tenantKey, table.clusterRowId],
+      foreignColumns: [identityCluster.tenantKey, identityCluster.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cluster_member_observation_tenant_fk",
+      columns: [table.tenantKey, table.observationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_identity_cluster_member_edge_tenant_fk",
+      columns: [table.tenantKey, table.joinedViaEdgeRowId],
+      foreignColumns: [identityEdge.tenantKey, identityEdge.rowId]
+    }),
+    index("ob_identity_cluster_member_tenant_cluster_idx").on(table.tenantKey, table.clusterRowId)
+  ]
+);
+
+/** 50019 OB Customer Merge Log (Zusammenführungsposten): append-only. */
+export const customerMergeLog = openbeatzIdentitySchema.table(
+  "ob_customer_merge_log",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    runRowId: uuid("run_row_id").notNull(),
+    kind: text("kind", { enum: ["merge", "split", "sso_attach", "sso_split", "erase"] }).notNull(),
+    survivingCustomerRowId: uuid("surviving_customer_row_id").notNull(),
+    otherCustomerRowId: uuid("other_customer_row_id"),
+    causeEdgeRowId: uuid("cause_edge_row_id"),
+    cannotLinkRowId: uuid("cannot_link_row_id"),
+    fromGeneration: integer("from_generation").notNull(),
+    toGeneration: integer("to_generation").notNull(),
+    occurredAt: timestamptz("occurred_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_customer_merge_log_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_customer_merge_log_run_tenant_fk",
+      columns: [table.tenantKey, table.runRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_merge_log_surviving_tenant_fk",
+      columns: [table.tenantKey, table.survivingCustomerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_merge_log_other_tenant_fk",
+      columns: [table.tenantKey, table.otherCustomerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_merge_log_edge_tenant_fk",
+      columns: [table.tenantKey, table.causeEdgeRowId],
+      foreignColumns: [identityEdge.tenantKey, identityEdge.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_merge_log_cannot_link_tenant_fk",
+      columns: [table.tenantKey, table.cannotLinkRowId],
+      foreignColumns: [identityCannotLink.tenantKey, identityCannotLink.rowId]
+    })
+  ]
+);
+
+/** Identity-resolution tables (restricted schema plus 50011). */
+export const openbeatzIdentityTables = {
+  customerIdentity,
+  identityObservation,
+  identityKey,
+  identityKeyStat,
+  identityEdge,
+  identityCannotLink,
+  identityCluster,
+  identityClusterMember,
+  customerMergeLog
+} as const;
 
 /** Current canonical master tables only; other layers have their own schemas. */
 export const openbeatzStoreSchema = { customer, item, event } as const;

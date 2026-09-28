@@ -3,11 +3,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   customer,
+  customerMergeLog,
   customerSourceLink,
   event,
   eventSourceLink,
+  identityEdge,
+  identityKey,
+  identityObservation,
   item,
   itemSourceLink,
+  openbeatzIdentityTables,
   openbeatzStoreSchema,
   postingLine,
   sourceBridge,
@@ -106,6 +111,51 @@ describe("independent OpenBeatz canonical Store Drizzle schema", () => {
         expect.arrayContaining(["tenant_key,source_record_row_id->tenant_key,row_id"])
       );
     }
+  });
+
+  it("keeps the identity resolution in its own schema with HMAC keys only", () => {
+    expect(
+      Object.values(openbeatzIdentityTables)
+        .map((table) => `${getTableConfig(table).schema}.${getTableConfig(table).name}`)
+        .sort()
+    ).toEqual([
+      "openbeatz.ob_customer_identity",
+      "openbeatz_identity.ob_customer_merge_log",
+      "openbeatz_identity.ob_identity_cannot_link",
+      "openbeatz_identity.ob_identity_cluster",
+      "openbeatz_identity.ob_identity_cluster_member",
+      "openbeatz_identity.ob_identity_edge",
+      "openbeatz_identity.ob_identity_key",
+      "openbeatz_identity.ob_identity_key_stat",
+      "openbeatz_identity.ob_identity_observation"
+    ]);
+    expect(columnNames(identityKey)).toEqual([
+      "tenant_key",
+      "observation_row_id",
+      "key_domain",
+      "key_hmac",
+      "key_use",
+      "normalizer_version"
+    ]);
+    expect(columnNames(identityObservation)).not.toEqual(
+      expect.arrayContaining(["email", "given_name", "family_name", "birthday"])
+    );
+    expect(columnNames(identityEdge)).toEqual(
+      expect.arrayContaining([
+        "rule_id",
+        "matched_key_domains",
+        "decision",
+        "guard_reason",
+        "review_status"
+      ])
+    );
+    expect(columnNames(customer)).toContain("merged_into_row_id");
+    expect(columnNames(customerSourceLink)).toEqual(
+      expect.arrayContaining(["identity_member_row_id", "identity_role"])
+    );
+    expect(foreignKeyPairs(customerMergeLog)).toEqual(
+      expect.arrayContaining(["tenant_key,surviving_customer_row_id->tenant_key,row_id"])
+    );
   });
 
   it("uses a single append-only posting ledger with explicit source provenance", () => {
