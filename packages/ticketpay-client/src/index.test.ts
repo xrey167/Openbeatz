@@ -230,6 +230,10 @@ describe("TicketpayClient", () => {
     expect(
       isTicketpayCampaign({ id: 7, event_id: "event-1", clicks: 12, new_provider_field: true })
     ).toBe(true);
+    // Campaigns of older events (OB22/OB23) report null metrics when nobody visited them.
+    expect(
+      isTicketpayCampaign({ id: 8, event_id: 33962, conversion_rate: null, sum_sales: null })
+    ).toBe(true);
     expect(
       isTicketpayTicket({ id: "ticket-1", event_id: "event-1", paid: true, checked_in: false })
     ).toBe(true);

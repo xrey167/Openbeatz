@@ -192,18 +192,18 @@ export const ticketpayCampaignSchema = ticketpayRecordSchema.extend({
   description: ticketpayNullableTextSchema,
   campaign_link: ticketpayNullableTextSchema,
   link: ticketpayNullableTextSchema,
-  clicks: z.number().int().nonnegative().optional(),
-  sales: z.number().int().nonnegative().optional(),
-  /** Documented live counters. */
-  count_clicks: z.number().int().nonnegative().optional(),
-  count_sales: z.number().int().nonnegative().optional(),
-  sum_sales: ticketpayDecimalSchema.optional(),
-  conversion: ticketpayDecimalSchema.optional(),
-  conversion_rate: ticketpayDecimalSchema.optional(),
-  average_cart: ticketpayDecimalSchema.optional(),
-  average_cart_cents: z.number().int().optional(),
-  revenue: ticketpayDecimalSchema.optional(),
-  revenue_cents: z.number().int().optional()
+  clicks: z.number().int().nonnegative().nullish(),
+  sales: z.number().int().nonnegative().nullish(),
+  /** Documented live counters; older events report `null` when a campaign had no visits. */
+  count_clicks: z.number().int().nonnegative().nullish(),
+  count_sales: z.number().int().nonnegative().nullish(),
+  sum_sales: ticketpayDecimalSchema.nullish(),
+  conversion: ticketpayDecimalSchema.nullish(),
+  conversion_rate: ticketpayDecimalSchema.nullish(),
+  average_cart: ticketpayDecimalSchema.nullish(),
+  average_cart_cents: z.number().int().nullish(),
+  revenue: ticketpayDecimalSchema.nullish(),
+  revenue_cents: z.number().int().nullish()
 });
 export type TicketpayCampaign = z.infer<typeof ticketpayCampaignSchema>;
 export const parseTicketpayCampaign = (input: unknown): TicketpayCampaign =>

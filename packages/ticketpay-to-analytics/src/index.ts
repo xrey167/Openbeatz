@@ -547,9 +547,9 @@ const safeText = (value: string | null | undefined): string | undefined => {
   return trimmed === "" ? undefined : trimmed;
 };
 
-const sourceDecimal = (value: string | number | undefined): string | undefined => {
+const sourceDecimal = (value: string | number | null | undefined): string | undefined => {
   if (typeof value === "number") return String(value);
-  return safeText(value);
+  return safeText(value ?? undefined);
 };
 
 /** Provider times are source metadata, never the time our import observed a row. */
@@ -723,14 +723,14 @@ export const createTicketpayAnalyticsMapper = (
         campaignSourceId: requireSourceId(record.id, "campaign metric"),
         observedAt: fallbackObservedAt,
         ...optional("eventSourceId", sourceId(record.event_id)),
-        ...optional("clicks", record.clicks ?? record.count_clicks),
-        ...optional("sales", record.sales ?? record.count_sales),
+        ...optional("clicks", record.clicks ?? record.count_clicks ?? undefined),
+        ...optional("sales", record.sales ?? record.count_sales ?? undefined),
         ...optional("conversion", sourceDecimal(record.conversion)),
         ...optional("conversionRate", sourceDecimal(record.conversion_rate)),
         ...optional("averageCart", sourceDecimal(record.average_cart)),
-        ...optional("averageCartCents", record.average_cart_cents),
+        ...optional("averageCartCents", record.average_cart_cents ?? undefined),
         ...optional("revenue", sourceDecimal(record.revenue) ?? sourceDecimal(record.sum_sales)),
-        ...optional("revenueCents", record.revenue_cents)
+        ...optional("revenueCents", record.revenue_cents ?? undefined)
       }),
     projectOrder: (record) =>
       ticketpayOrderProjectionSchema.parse({
