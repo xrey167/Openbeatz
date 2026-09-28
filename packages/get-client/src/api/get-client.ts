@@ -496,7 +496,8 @@ export const GET_MAX_PAGE_SIZE = 5_000;
  * back the same token and the walk cannot advance. The same position is then
  * re-read once at the maximum page size (5 000), which gets past bulk-imported
  * blocks. At the maximum page size a repeated token is GET's end-of-data
- * signal (`nextAvailable` stays true on the last page). A token that reappears
+ * signal (`nextAvailable` stays true on the last page), unless that page is
+ * completely full, which is reported because more records may follow. A token that reappears
  * later (a cycle) is a provider fault and is reported. Every record id is
  * yielded once, because GET repeats records across page boundaries.
  */
@@ -518,6 +519,14 @@ async function* walkCursorPages<T>(
       if (limit < GET_MAX_PAGE_SIZE) {
         limit = GET_MAX_PAGE_SIZE;
         continue;
+      }
+      // A repeated token after a page that is not full is GET's end-of-data
+      // signal. After a completely full maximum-size page it cannot be told
+      // apart from more records sharing this position, so stop loudly.
+      if (page.items.length >= GET_MAX_PAGE_SIZE) {
+        throw new ValidationError(
+          `GET pagination cannot advance past a position holding at least ${GET_MAX_PAGE_SIZE} records; refusing to truncate the export silently`
+        );
       }
       return;
     }
