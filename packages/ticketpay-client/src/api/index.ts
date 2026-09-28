@@ -8,5 +8,6 @@ export {
 export {
   TicketpayExportApi,
   ticketpayExportPaths,
-  type TicketpayExportName
+  type TicketpayExportName,
+  type TicketpayWindowedExportOptions
 } from "./exports-api.js";

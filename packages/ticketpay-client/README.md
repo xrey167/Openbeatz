@@ -61,6 +61,43 @@ const csv = await ticketpay.orders.downloadCsv(
 );
 ```
 
+## Complete exports and the 10 000-record cap
+
+TicketPAY reports at most `total = 10000` and refuses offset pages beyond its
+export limit with HTTP 502 (10 000 rows for orders and transactions, 50 000 for
+tickets and fees, where later pages also repeat records). A page with
+`total = 10000` therefore sets `capped: true`, and `iterate()` raises a
+`ValidationError` instead of returning a silently truncated export.
+
+`iterateAll()` reads a complete export: it splits the period into
+`filter_by=created_iso` windows (both bounds inclusive, whole seconds) until
+every window reports fewer than 10 000 records, reads the windows oldest first
+and yields each record once.
+
+```ts
+for await (const ticket of ticketpay.tickets.iterateAll(
+  { eventId: 118605 },
+  { from: "2025-07-01T00:00:00Z", onWindow: ({ from, to, total }) => log(from, to, total) }
+)) {
+  // every ticket of the event, even beyond 10 000
+}
+```
+
+For Open Beatz 2026 this returns 29 710 orders, 53 888 tickets, 16 426
+transactions and 126 969 fees (checked on 28 September 2026); the plain paged
+export stops at 10 000.
+
+## Field names
+
+The schemas follow the TicketPAY documentation and the live export: tickets
+carry `barcode_value` (identical to `qrcode_value` and `ticketnumber`) and the
+sold product as `source_item_id`/`source_item_type`; orders carry the buyer
+address as `mail` and `sso_user_id` is `null` for guest checkouts;
+transactions carry `payment_handle_translated`, `reference` and `payout_done`;
+fees may have `shop_order_id: null`; the shop `title` is localized
+(`{ de: "…" }`). Older names (`barcode`, `email`, `payment_handle_type`,
+`payout_completed`) remain optional for compatibility.
+
 ## Reliability
 
 Responses are validated before they are returned. Network failures, timeouts,

@@ -59,13 +59,20 @@ const pushTo = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   else if (!list.includes(value)) list.push(value);
 };
 
-/** TicketPAY ticket barcode; some exports use `code` or `ticket_code` for the same value. */
+/** TicketPAY ticket barcode: documented as `barcode_value` (= `qrcode_value` = `ticketnumber`). */
 const ticketpayBarcode = (ticket: TicketpayTicket): string | null => {
   const raw = ticket as TicketpayTicket & {
     readonly code?: unknown;
     readonly ticket_code?: unknown;
   };
-  return text(ticket.barcode) ?? text(raw.ticket_code) ?? text(raw.code);
+  return (
+    text(ticket.barcode_value) ??
+    text(ticket.qrcode_value) ??
+    text(ticket.ticketnumber) ??
+    text(ticket.barcode) ??
+    text(raw.ticket_code) ??
+    text(raw.code)
+  );
 };
 
 const ticketOrderId = (ticket: TicketpayTicket): string | null =>
@@ -286,7 +293,11 @@ export const buildCustomerJourneyReport = (
       paymentId: String(payment.id),
       date: payment.created_iso ?? payment.updated_iso ?? null,
       transactionType: payment.transaction_type ?? null,
-      paymentMethod: payment.payment_handle_type ?? null,
+      paymentMethod:
+        payment.payment_handle_translated ??
+        payment.payment_handle_type ??
+        payment.payment_handle ??
+        null,
       amountCents: cents(payment.amount_cents, payment.amount),
       currency: payment.currency ?? null,
       payout: bool(payment.payout)
@@ -318,7 +329,9 @@ export const buildCustomerJourneyReport = (
       candidates: 0,
       reason: "Nicht abgeglichen"
     };
-    const productId = text(ticket.product_id) ?? text(ticket.article_id);
+    // TicketPAY documents the sold product as `source_item_id`.
+    const productId =
+      text(ticket.source_item_id) ?? text(ticket.product_id) ?? text(ticket.article_id);
     const product = productId === null ? undefined : products.get(productId);
     const sessions = (link?.assignments ?? []).flatMap((assignment) =>
       assignmentSessions(assignment).map((session) => chipSession(assignment, session))
@@ -326,7 +339,7 @@ export const buildCustomerJourneyReport = (
     return {
       ticketId: String(ticket.id),
       productId,
-      productName: product?.name_de ?? product?.name_en ?? null,
+      productName: product?.name_de ?? product?.name_en ?? ticket.ticket_name ?? null,
       ticketType: ticket.ticket_type ?? null,
       status: ticket.status ?? null,
       paid: bool(ticket.paid),
@@ -362,7 +375,7 @@ export const buildCustomerJourneyReport = (
   let ordersWithoutCustomerKey = 0;
   for (const order of snapshot.ticketpay.orders) {
     const orderId = String(order.id);
-    const key = customerKeyOf(orderId, order.sso_user_id, order.email);
+    const key = customerKeyOf(orderId, order.sso_user_id, order.mail ?? order.email);
     if (key.type === "order") ordersWithoutCustomerKey += 1;
     if (requested !== undefined && key.raw.toLowerCase() !== requested) continue;
     const journeyOrder: JourneyOrder = {

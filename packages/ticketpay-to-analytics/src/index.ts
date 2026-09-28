@@ -526,7 +526,7 @@ type MetadataProjection = {
 const optional = <T>(key: string, value: T | undefined): Record<string, T> =>
   value === undefined ? {} : { [key]: value };
 
-const sourceId = (value: string | number | undefined): string | undefined => {
+const sourceId = (value: string | number | null | undefined): string | undefined => {
   if (typeof value === "number") return String(value);
   if (typeof value === "string") {
     const trimmed = value.trim();
@@ -636,8 +636,8 @@ export const createTicketpayAnalyticsMapper = (
       sourceId: requireSourceId(id, resource),
       secret: config.hmacSecret
     });
-  const orderHmac = (id: string | number | undefined): Record<string, string> =>
-    id === undefined ? {} : optional("orderHmac", hmac("order", id));
+  const orderHmac = (id: string | number | null | undefined): Record<string, string> =>
+    id === undefined || id === null ? {} : optional("orderHmac", hmac("order", id));
 
   return {
     projectShop: (record) =>
@@ -647,7 +647,13 @@ export const createTicketpayAnalyticsMapper = (
         ...optional("name", safeText(record.name)),
         ...optional("nameDe", safeText(record.name_de)),
         ...optional("nameEn", safeText(record.name_en)),
-        ...optional("title", safeText(record.title)),
+        // The live export localizes the title as `{ de: "…" }`.
+        ...optional(
+          "title",
+          typeof record.title === "string"
+            ? safeText(record.title)
+            : safeText(record.title?.de ?? record.title?.en ?? Object.values(record.title ?? {})[0])
+        ),
         ...optional("city", safeText(record.city)),
         ...optional("country", safeText(record.country)),
         ...optional("countryCode", safeText(record.country_code)),
@@ -717,13 +723,13 @@ export const createTicketpayAnalyticsMapper = (
         campaignSourceId: requireSourceId(record.id, "campaign metric"),
         observedAt: fallbackObservedAt,
         ...optional("eventSourceId", sourceId(record.event_id)),
-        ...optional("clicks", record.clicks),
-        ...optional("sales", record.sales),
+        ...optional("clicks", record.clicks ?? record.count_clicks),
+        ...optional("sales", record.sales ?? record.count_sales),
         ...optional("conversion", sourceDecimal(record.conversion)),
         ...optional("conversionRate", sourceDecimal(record.conversion_rate)),
         ...optional("averageCart", sourceDecimal(record.average_cart)),
         ...optional("averageCartCents", record.average_cart_cents),
-        ...optional("revenue", sourceDecimal(record.revenue)),
+        ...optional("revenue", sourceDecimal(record.revenue) ?? sourceDecimal(record.sum_sales)),
         ...optional("revenueCents", record.revenue_cents)
       }),
     projectOrder: (record) =>
@@ -752,17 +758,20 @@ export const createTicketpayAnalyticsMapper = (
         ...optional("currency", safeText(record.currency)),
         ...optional(
           "paymentHandleCategory",
-          safeText(record.payment_handle_type) ?? safeText(record.payment_handle)
+          safeText(record.payment_handle_type) ??
+            safeText(record.payment_handle_translated) ??
+            safeText(record.payment_handle)
         ),
         ...optional("channel", safeText(record.channel)),
         ...optional("transactionType", safeText(record.transaction_type)),
         ...optional("payout", record.payout),
-        ...optional("payoutCompleted", record.payout_completed),
+        ...optional("payoutCompleted", record.payout_completed ?? record.payout_done),
         ...optional("country", safeText(record.country))
       }),
     projectTicket: (record) => {
       const explicitOrderId = record.order_id ?? record.shop_order_id;
-      const explicitProductId = record.product_id ?? record.article_id;
+      // TicketPAY documents the sold product as `source_item_id`.
+      const explicitProductId = record.product_id ?? record.article_id ?? record.source_item_id;
       return ticketpayTicketProjectionSchema.parse({
         ...common("ticket", record),
         sourceHmac: hmac("ticket", record.id),
@@ -786,7 +795,7 @@ export const createTicketpayAnalyticsMapper = (
       });
     },
     projectCancellation: (record) => {
-      const relatedId = record.related_id ?? record.related_record_id;
+      const relatedId = record.related_id ?? record.related_record_id ?? record.related_to;
       return ticketpayCancellationProjectionSchema.parse({
         ...common("cancellation", record),
         sourceHmac: hmac("cancellation", record.id),
@@ -861,7 +870,7 @@ export const createTicketpayAnalyticsMapper = (
         ...optional("volumeAmountCents", record.volume_amount_cents),
         ...optional("currency", safeText(record.currency)),
         ...optional("payout", record.payout),
-        ...optional("payoutCompleted", record.payout_completed)
+        ...optional("payoutCompleted", record.payout_completed ?? record.payout_done)
       });
     }
   };

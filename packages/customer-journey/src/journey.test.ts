@@ -36,7 +36,7 @@ const ticketpayData: Record<string, unknown[]> = {
       id: 9001,
       event_id: 7,
       sso_user_id: "sso-customer-42",
-      email: "fan@example.test",
+      mail: "fan@example.test",
       status: "approved",
       paid: true,
       channel: "online",
@@ -44,20 +44,20 @@ const ticketpayData: Record<string, unknown[]> = {
       currency: "EUR",
       created_iso: "2026-03-02T10:00:00+00:00"
     },
-    { id: 9002, event_id: 7, email: "Guest@Example.test", paid: true, amount: "39.00" }
+    { id: 9002, event_id: 7, mail: "Guest@Example.test", paid: true, amount: "39.00" }
   ],
   "/exports/tickets": [
     {
       id: "t1",
       event_id: 7,
       shop_order_id: 9001,
-      product_id: 11,
-      barcode: "TP-0001",
+      source_item_id: 11,
+      barcode_value: "TP-0001",
       checked_in: true
     },
-    { id: "t2", event_id: 7, shop_order_id: 9001, product_id: 12, barcode: "TP-0002" },
-    { id: "t3", event_id: 7, shop_order_id: 9002, product_id: 12, barcode: null },
-    { id: "t4", event_id: 7, shop_order_id: 9999, barcode: "TP-0004" }
+    { id: "t2", event_id: 7, shop_order_id: 9001, source_item_id: 12, barcode_value: "TP-0002" },
+    { id: "t3", event_id: 7, shop_order_id: 9002, source_item_id: 12, barcode: null },
+    { id: "t4", event_id: 7, shop_order_id: 9999, barcode_value: "TP-0004" }
   ],
   "/exports/products": [
     { id: 11, event_id: 7, name_de: "Festival-Ticket Weekend", amount_cents: 12900 },
@@ -70,7 +70,7 @@ const ticketpayData: Record<string, unknown[]> = {
       shop_order_id: 9001,
       amount_cents: 17450,
       currency: "EUR",
-      payment_handle_type: "paypal",
+      payment_handle_translated: "paypal",
       transaction_type: "payment",
       created_iso: "2026-03-02T10:01:00+00:00"
     }

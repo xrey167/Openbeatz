@@ -8,6 +8,13 @@ import { z } from "zod";
 
 export const TICKETPAY_DEFAULT_PAGE_SIZE = 100;
 
+/**
+ * TicketPAY reports at most this `total` and refuses offset pages beyond its
+ * export limit (HTTP 502). A page reporting this total is truncated, so a
+ * complete export must be split into smaller `created_iso` time windows.
+ */
+export const TICKETPAY_TOTAL_CAP = 10_000;
+
 export const ticketpayRecordSchema = z
   .object({
     id: z.union([z.string(), z.number()]).optional(),
@@ -100,9 +107,16 @@ export const isTicketpayEvent = isWithSchema<TicketpayEvent>(ticketpayEventSchem
 
 export const ticketpayOrderSchema = ticketpayRecordSchema.extend({
   id: z.union([z.string(), z.number()]),
-  email: z.string().email().optional(),
+  /** Customer e-mail as documented (`mail`); never validated as an address, only carried. */
+  mail: z.string().nullable().optional(),
+  /** Legacy alias some integrations used; TicketPAY documents `mail`. */
+  email: z.string().nullable().optional(),
   paid: z.boolean().optional(),
-  sso_user_id: z.string().optional(),
+  /** SSO subject; `null` for guest checkouts, which is the common case. */
+  sso_user_id: z.string().nullable().optional(),
+  payment_method: z.string().nullable().optional(),
+  bill_number: z.string().nullable().optional(),
+  parent_id: z.union([z.string(), z.number()]).nullable().optional(),
   channel: z.string().nullable().optional(),
   amount: z.union([z.string(), z.number()]).optional(),
   amount_cents: z.number().int().optional(),
@@ -120,10 +134,17 @@ export const ticketpayTransactionSchema = ticketpayRecordSchema.extend({
   amount_cents: z.number().int().optional(),
   currency: z.string().optional(),
   payment_handle: z.string().nullable().optional(),
+  /** Documented human-readable payment method, e.g. "Paypal". */
+  payment_handle_translated: z.string().nullable().optional(),
+  /** Legacy name; TicketPAY documents `payment_handle_translated`. */
   payment_handle_type: z.string().nullable().optional(),
+  reference: z.string().nullable().optional(),
   channel: z.string().nullable().optional(),
   transaction_type: z.string().nullable().optional(),
   payout: z.boolean().optional(),
+  /** Documented payout completion flag. */
+  payout_done: z.boolean().optional(),
+  /** Legacy name; TicketPAY documents `payout_done`. */
   payout_completed: z.boolean().optional(),
   country: z.string().nullable().optional()
 });
@@ -145,7 +166,11 @@ export const ticketpayShopSchema = ticketpayRecordSchema.extend({
   name: ticketpayNullableTextSchema,
   name_de: ticketpayNullableTextSchema,
   name_en: ticketpayNullableTextSchema,
-  title: ticketpayNullableTextSchema,
+  /** Localized title; the live export returns an object such as `{ de: "…" }`. */
+  title: z
+    .union([z.string(), z.record(z.string(), z.string().nullable())])
+    .nullable()
+    .optional(),
   city: ticketpayNullableTextSchema,
   country: ticketpayNullableTextSchema,
   country_code: ticketpayNullableTextSchema,
@@ -169,6 +194,10 @@ export const ticketpayCampaignSchema = ticketpayRecordSchema.extend({
   link: ticketpayNullableTextSchema,
   clicks: z.number().int().nonnegative().optional(),
   sales: z.number().int().nonnegative().optional(),
+  /** Documented live counters. */
+  count_clicks: z.number().int().nonnegative().optional(),
+  count_sales: z.number().int().nonnegative().optional(),
+  sum_sales: ticketpayDecimalSchema.optional(),
   conversion: ticketpayDecimalSchema.optional(),
   conversion_rate: ticketpayDecimalSchema.optional(),
   average_cart: ticketpayDecimalSchema.optional(),
@@ -198,6 +227,10 @@ export const ticketpayTicketSchema = ticketpayRecordSchema.extend({
   id: ticketpaySourceIdSchema,
   shop_order_id: ticketpaySourceIdSchema.optional(),
   order_id: ticketpaySourceIdSchema.optional(),
+  /** The sold product: `source_item_id` with `source_item_type` (e.g. `EventTicket`). */
+  source_item_id: ticketpaySourceIdSchema.nullable().optional(),
+  source_item_type: z.string().nullable().optional(),
+  ticket_name: z.string().nullable().optional(),
   product_id: ticketpaySourceIdSchema.optional(),
   article_id: ticketpaySourceIdSchema.optional(),
   paid: z.boolean().optional(),
@@ -208,14 +241,21 @@ export const ticketpayTicketSchema = ticketpayRecordSchema.extend({
   valid_from: ticketpayNullableDateTimeSchema,
   valid_until: ticketpayNullableDateTimeSchema,
   ticket_type: ticketpayNullableTextSchema,
-  source_item_type: ticketpayNullableTextSchema,
   type: ticketpayNullableTextSchema,
   /**
-   * Admission barcode. It is the only source-proven bridge to a GET ticket
-   * (`GET ticket.barcode` with `sourceName` TicketPAY); callers must HMAC it
-   * before persisting and must never log or display it.
+   * Admission barcode (`barcode_value`, identical to `qrcode_value` and
+   * `ticketnumber` in the live export). It equals `barcode` of the GET ticket
+   * pushed by TicketPAY, whose `externalId` is this ticket's `id`. Sensitive:
+   * HMAC it before persisting and never log or display it.
    */
+  barcode_value: ticketpayNullableTextSchema,
+  qrcode_value: ticketpayNullableTextSchema,
+  ticketnumber: ticketpayNullableTextSchema,
+  /** Legacy field name; TicketPAY documents `barcode_value`. */
   barcode: ticketpayNullableTextSchema,
+  original_price: ticketpayDecimalSchema.optional(),
+  ticket_fee: ticketpayDecimalSchema.optional(),
+  vat_percentage: z.number().optional(),
   amount: ticketpayDecimalSchema.optional(),
   amount_cents: z.number().int().optional(),
   price: ticketpayDecimalSchema.optional(),
@@ -229,6 +269,9 @@ export const isTicketpayTicket = isWithSchema<TicketpayTicket>(ticketpayTicketSc
 /** Concrete, forward-compatible contract for cancellations. */
 export const ticketpayCancellationSchema = ticketpayRecordSchema.extend({
   id: ticketpaySourceIdSchema,
+  /** Documented id of the cancelled record. */
+  related_to: ticketpaySourceIdSchema.optional(),
+  used_by_type: ticketpayNullableTextSchema,
   related_id: ticketpaySourceIdSchema.optional(),
   related_record_id: ticketpaySourceIdSchema.optional(),
   cancellation_type: ticketpayNullableTextSchema,
@@ -302,7 +345,8 @@ export const isTicketpayDonation = isWithSchema<TicketpayDonation>(ticketpayDona
 /** Concrete, forward-compatible contract for fee exports. */
 export const ticketpayFeeSchema = ticketpayRecordSchema.extend({
   id: ticketpaySourceIdSchema,
-  shop_order_id: ticketpaySourceIdSchema.optional(),
+  /** `null` for fees that are not tied to an order. */
+  shop_order_id: ticketpaySourceIdSchema.nullable().optional(),
   order_id: ticketpaySourceIdSchema.optional(),
   fee_name: ticketpayNullableTextSchema,
   fee_type: ticketpayNullableTextSchema,
@@ -314,7 +358,9 @@ export const ticketpayFeeSchema = ticketpayRecordSchema.extend({
   volume_amount_cents: z.number().int().optional(),
   currency: ticketpayNullableTextSchema,
   payout: z.boolean().optional(),
-  payout_completed: z.boolean().optional()
+  payout_done: z.boolean().optional(),
+  payout_completed: z.boolean().optional(),
+  percentage: z.boolean().optional()
 });
 export type TicketpayFee = z.infer<typeof ticketpayFeeSchema>;
 export const parseTicketpayFee = (input: unknown): TicketpayFee =>
@@ -488,6 +534,8 @@ export interface TicketpayPage<T> extends Page<T> {
   readonly total: number;
   readonly page: number;
   readonly size: number;
+  /** True when `total` hit the provider cap; the real count is unknown and larger. */
+  readonly capped?: boolean;
   readonly nextPage?: number;
 }
 
@@ -517,6 +565,7 @@ export const toTicketpayPage = <T>(
     total: payload.total,
     page: payload.page,
     size: payload.size,
+    capped: payload.total >= TICKETPAY_TOTAL_CAP,
     ...(nextPage === undefined ? {} : { nextPage, nextCursor: createCursor(String(nextPage)) })
   };
 };

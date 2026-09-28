@@ -168,4 +168,54 @@ describe("TicketPAY analytics projections", () => {
       "TicketPAY analytics resource is disabled or unknown"
     );
   });
+
+  it("maps the documented live TicketPAY field names", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const ticket = mapper.projectTicket({
+      id: 4,
+      event_id: 118605,
+      shop_order_id: 322333,
+      source_item_id: 11708,
+      source_item_type: "EventTicket",
+      barcode_value: "992LFU8HB",
+      price: 100,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const transaction = mapper.projectTransaction({
+      id: 5,
+      shop_order_id: 322333,
+      payment_handle: "PPST",
+      payment_handle_translated: "Paypal",
+      payout_done: true,
+      amount: 10.99,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const fee = mapper.projectFee({
+      id: 6,
+      shop_order_id: null,
+      fee_name: "System",
+      payout_done: false,
+      amount: 0.99,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const campaign = mapper.projectCampaignMetric({
+      id: 7,
+      count_clicks: 12,
+      count_sales: 3,
+      sum_sales: 311.5,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const shop = mapper.projectShop({ id: 8, title: { de: "Open Beatz Festival" } });
+
+    expect(ticket).toMatchObject({ productSourceId: "11708", sourceItemType: "EventTicket" });
+    expect(JSON.stringify(ticket)).not.toContain("992LFU8HB");
+    expect(transaction).toMatchObject({ paymentHandleCategory: "Paypal", payoutCompleted: true });
+    expect(fee).toMatchObject({ payoutCompleted: false });
+    expect(fee).not.toHaveProperty("orderHmac");
+    expect(campaign).toMatchObject({ clicks: 12, sales: 3, revenue: "311.5" });
+    expect(shop).toMatchObject({ title: "Open Beatz Festival" });
+  });
 });

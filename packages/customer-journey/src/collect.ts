@@ -114,11 +114,13 @@ export const collectJourneySnapshot = async (
   const products = [];
   const transactions = [];
   for (const eventId of scope.ticketpayEventIds) {
-    const filter = { eventId, perPage: pageSize };
+    // TicketPAY caps an export at 10 000 records; iterateAll reads it in time windows.
+    const filter = { eventId };
+    const windowOptions = { ...requestOptions, perPage: Math.max(pageSize, 100) };
     progress(`TicketPAY Event ${eventId}: Aufträge`);
     orders.push(
       ...(await collect(
-        sources.ticketpay.orders.iterate(filter, requestOptions),
+        sources.ticketpay.orders.iterateAll(filter, windowOptions),
         "TicketPAY orders",
         maxRecords
       ))
@@ -126,7 +128,7 @@ export const collectJourneySnapshot = async (
     progress(`TicketPAY Event ${eventId}: Tickets`);
     tickets.push(
       ...(await collect(
-        sources.ticketpay.tickets.iterate(filter, requestOptions),
+        sources.ticketpay.tickets.iterateAll(filter, windowOptions),
         "TicketPAY tickets",
         maxRecords
       ))
@@ -134,7 +136,7 @@ export const collectJourneySnapshot = async (
     progress(`TicketPAY Event ${eventId}: Produkte`);
     products.push(
       ...(await collect(
-        sources.ticketpay.products.iterate(filter, requestOptions),
+        sources.ticketpay.products.iterateAll(filter, windowOptions),
         "TicketPAY products",
         maxRecords
       ))
@@ -142,7 +144,7 @@ export const collectJourneySnapshot = async (
     progress(`TicketPAY Event ${eventId}: Zahlungen`);
     transactions.push(
       ...(await collect(
-        sources.ticketpay.transactions.iterate(filter, requestOptions),
+        sources.ticketpay.transactions.iterateAll(filter, windowOptions),
         "TicketPAY transactions",
         maxRecords
       ))

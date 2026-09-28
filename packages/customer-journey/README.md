@@ -44,14 +44,14 @@ console.log(formatJourneyReport(report));
 
 ## Was abgeglichen wird
 
-| Schritt | Verbindung                       | Regel                                                                                                            |
-| ------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| K1      | Kunde → TicketPAY-Auftrag        | `sso_user_id`, sonst die E-Mail des Auftrags (klein geschrieben), sonst nur der Auftrag selbst                   |
-| —       | Auftrag → Tickets, Zahlungen     | `shop_order_id` bzw. `order_id` innerhalb von TicketPAY                                                          |
-| K2      | TicketPAY-Ticket → GET-Ticket    | identischer Barcode; sonst GET `externalId` = TicketPAY-Ticket- oder Auftrags-ID, nur bei `sourceName` TicketPAY |
-| K3      | GET-Ticket → Chip-Session        | GET-Tag-Zuordnung mit `ticketId` bzw. `externalTicketId`                                                         |
-| K4      | Chip-Session → GET-Transaktionen | `tags/{tagNr}/sessions/{zähler}/transactions` oder `tagSession` der Projekt-Transaktionen                        |
-| K5      | Transaktion → Positionen         | `finances` jeder Transaktion: Produkt, Menge, Credits, MwSt, Buchungskategorie                                   |
+| Schritt | Verbindung                       | Regel                                                                                                         |
+| ------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| K1      | Kunde → TicketPAY-Auftrag        | `sso_user_id`, sonst `mail` des Auftrags (klein geschrieben), sonst nur der Auftrag selbst                    |
+| —       | Auftrag → Tickets, Zahlungen     | `shop_order_id` bzw. `order_id` innerhalb von TicketPAY                                                       |
+| K2      | TicketPAY-Ticket → GET-Ticket    | `barcode_value` = GET `barcode`; sonst GET `externalId` = TicketPAY-Ticket-ID, nur bei `sourceName` TicketPAY |
+| K3      | GET-Ticket → Chip-Session        | GET-Tag-Zuordnung mit `ticketId` bzw. `externalTicketId`                                                      |
+| K4      | Chip-Session → GET-Transaktionen | `tags/{tagNr}/sessions/{zähler}/transactions` oder `tagSession` der Projekt-Transaktionen                     |
+| K5      | Transaktion → Positionen         | `finances` jeder Transaktion: Produkt, Menge, Credits, MwSt, Buchungskategorie                                |
 
 Passt mehr als ein GET-Ticket oder beanspruchen zwei TicketPAY-Tickets dasselbe
 GET-Ticket, lautet das Ergebnis `ambiguous`. Es wird dann nichts zugeordnet.
