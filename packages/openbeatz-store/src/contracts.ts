@@ -1047,6 +1047,13 @@ export const openbeatzItemReferenceSchema = z
       (pattern !== undefined && !pattern.test(value.referenceNo))
     )
       issue("referenceNo", `Reference number is not a ${value.referenceType} source key`);
+    if (value.referenceQualifier?.includes("@") === true)
+      issue("referenceQualifier", "Reference qualifiers carry no e-mail address");
+    if (
+      value.sourceNameSnapshot !== undefined &&
+      (value.sourceNameSnapshot.includes("@") || /[0-9A-Fa-f]{14,}/.test(value.sourceNameSnapshot))
+    )
+      issue("sourceNameSnapshot", "Name snapshots carry no e-mail address or chip id; mask them");
     if (
       (value.referenceType === "get_ticket_type" || value.referenceType === "manual") &&
       /[0-9A-Fa-f]{14,}/.test(value.referenceNo)
@@ -1157,6 +1164,22 @@ export type OpenbeatzItemMappingRule = z.infer<typeof openbeatzItemMappingRuleSc
 export const parseOpenbeatzItemMappingRule = (input: unknown): OpenbeatzItemMappingRule =>
   parse(openbeatzItemMappingRuleSchema, input, "OpenBeatz item mapping rule");
 
+/**
+ * Observed metrics of a review entry: counts and amounts only, never free
+ * text. Mirrors ob_item_mapping_review_metrics_valid.
+ */
+export const openbeatzItemReviewMetricsSchema = z
+  .object({
+    line_count: z.number().finite(),
+    quantity: z.number().finite(),
+    amount_cents: z.number().finite(),
+    vat_rate_basis_points: z.number().finite(),
+    price_min_cents: z.number().finite(),
+    price_max_cents: z.number().finite()
+  })
+  .partial()
+  .strict();
+
 /** 50037 OB Item Mapping Review Entry: one per source key and reason, masked labels. */
 export const openbeatzItemMappingReviewSchema = z
   .object({
@@ -1167,7 +1190,7 @@ export const openbeatzItemMappingReviewSchema = z
     referenceQualifier: z.string().min(1).max(100).optional(),
     eventRowId: uuidSchema.optional(),
     sourceLabel: z.string().min(1).max(500).optional(),
-    observedMetrics: z.record(z.string(), z.unknown()).default({}),
+    observedMetrics: openbeatzItemReviewMetricsSchema.default({}),
     affectedAmountCents: z.bigint().optional(),
     affectedCredits: sourceNumericSchema.optional(),
     proposedItemRowId: uuidSchema.optional(),
@@ -1189,6 +1212,7 @@ export const openbeatzItemMappingReviewSchema = z
       context.addIssue({ code: "custom", path: [path], message });
     for (const [path, text] of [
       ["referenceNo", value.referenceNo],
+      ["referenceQualifier", value.referenceQualifier],
       ["sourceLabel", value.sourceLabel]
     ] as const)
       if (text !== undefined && (text.includes("@") || /[0-9A-Fa-f]{14,}/.test(text)))

@@ -1084,6 +1084,50 @@ describe.skipIf(databaseUrl === undefined)(
         }, /neither a package/);
       });
 
+      it("masks name snapshots, review qualifiers and review metrics", async () => {
+        const snapshot = (client: Client, name: string) =>
+          insertItem(client, { category: "ERL-ZUS-DIE" }).then((item) =>
+            client.query(
+              `INSERT INTO openbeatz_link.ob_item_reference
+               (tenant_key, item_row_id, source_system_code, reference_type, reference_no,
+                source_name_snapshot, link_method, status, evidence_reference, linked_at)
+               VALUES (current_setting('app.tenant_key'), $1, 'get', 'get_system_key', $2, $3,
+                 'manual_verified', 'active', 'review/synthetic', now())`,
+              [item.row_id, `snapshot-${randomUUID().slice(0, 8)}`, name]
+            )
+          );
+        for (const name of ["Max Mustermann max@example.com", "Chip 04A3B2C1D0E9F8A7B2"])
+          await rejects((client) => snapshot(client, name), /ob_item_reference_name_valid/);
+        await writer((client) => snapshot(client, "Synthetic ticket type"));
+
+        const review = (client: Client, qualifier: string | null, metrics: unknown) =>
+          client.query(
+            `INSERT INTO openbeatz_link.ob_item_mapping_review
+             (tenant_key, source_system_code, reference_type, reference_no, reference_qualifier,
+              observed_metrics, reason_code)
+             VALUES (current_setting('app.tenant_key'), 'get', 'get_ticket_type', $1, $2, $3::jsonb, 'no_rule')`,
+            [`metrics-${randomUUID().slice(0, 8)}`, qualifier, JSON.stringify(metrics)]
+          );
+        for (const qualifier of ["a@b.de", "04A3B2C1D0E9F8A7"])
+          await rejects(
+            (client) => review(client, qualifier, {}),
+            /ob_item_mapping_review_qualifier_valid/
+          );
+        for (const metrics of [
+          { holder: "Max Mustermann" },
+          { line_count: "04A3B2C1D0E9F8A7" },
+          { line_count: 1, email: "a@b.de" },
+          [1, 2]
+        ])
+          await rejects(
+            (client) => review(client, null, metrics),
+            /ob_item_mapping_review_metrics_valid/
+          );
+        await writer((client) =>
+          review(client, "provider", { line_count: 3, amount_cents: 1990, quantity: 2.5 })
+        );
+      });
+
       it("serializes concurrent share allocations of one package", async () => {
         const { pkg, first, second } = await writer(async (client) => ({
           pkg: await insertItem(client, { category: "ERL-ZUS-DIE", kind: "package" }),

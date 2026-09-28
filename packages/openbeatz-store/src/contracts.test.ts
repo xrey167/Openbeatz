@@ -282,6 +282,17 @@ describe("OpenBeatz Store runtime contracts", () => {
       linkedAt: "2026-09-28T00:00:00.000Z"
     } as const;
     expect(isOpenbeatzItemReference(reference)).toBe(true);
+    expect(
+      parseOpenbeatzItemReference({ ...reference, sourceNameSnapshot: "Synthetic fee" })
+        .sourceNameSnapshot
+    ).toBe("Synthetic fee");
+    for (const sourceNameSnapshot of ["Max Mustermann max@example.com", "Chip 04A3B2C1D0E9F8A7B2"])
+      expect(() => parseOpenbeatzItemReference({ ...reference, sourceNameSnapshot })).toThrow(
+        /Name snapshots/
+      );
+    expect(() =>
+      parseOpenbeatzItemReference({ ...reference, referenceQualifier: "a@b.de" })
+    ).toThrow(/e-mail/);
     expect(() => parseOpenbeatzItemReference({ ...reference, evidenceReference: "ok" })).toThrow(
       /rule:<code>@<version>/
     );
@@ -371,6 +382,24 @@ describe("OpenBeatz Store runtime contracts", () => {
     expect(() => parseOpenbeatzItemMappingReview({ ...entry, status: "accepted" })).toThrow(
       /decider/
     );
+    expect(() =>
+      parseOpenbeatzItemMappingReview({ ...entry, referenceQualifier: "04A3B2C1D0E9F8A7" })
+    ).toThrow(/chip id/);
+    expect(() =>
+      parseOpenbeatzItemMappingReview({ ...entry, referenceQualifier: "a@b.de" })
+    ).toThrow(/e-mail/);
+    expect(
+      parseOpenbeatzItemMappingReview({
+        ...entry,
+        observedMetrics: { line_count: 3, amount_cents: 1990 }
+      }).observedMetrics
+    ).toEqual({ line_count: 3, amount_cents: 1990 });
+    for (const observedMetrics of [
+      { holder: "Max Mustermann" },
+      { line_count: "04A3B2C1D0E9F8A7" },
+      { email: "a@b.de", chip: "04A3B2C1D0E9F8A7" }
+    ])
+      expect(() => parseOpenbeatzItemMappingReview({ ...entry, observedMetrics })).toThrow();
 
     const group = {
       tenantKey: "openbeatz",

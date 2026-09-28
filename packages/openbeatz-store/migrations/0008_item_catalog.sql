@@ -1550,7 +1550,13 @@ ALTER TABLE openbeatz_link.ob_item_reference
   ADD CONSTRAINT ob_item_reference_qualifier_valid
   CHECK (reference_qualifier IS NULL OR (reference_qualifier = trim(reference_qualifier) AND length(reference_qualifier) BETWEEN 1 AND 100 AND position('@' IN reference_qualifier) = 0)),
   ADD CONSTRAINT ob_item_reference_name_valid
-  CHECK (source_name_snapshot IS NULL OR length(source_name_snapshot) BETWEEN 1 AND 500),
+  -- The snapshot is masked like review labels: no e-mail address, no chip id
+  -- (14 or more hex digits).
+  CHECK (
+    source_name_snapshot IS NULL
+    OR (length(source_name_snapshot) BETWEEN 1 AND 500 AND position('@' IN source_name_snapshot) = 0
+        AND source_name_snapshot !~ '[0-9A-Fa-f]{14,}')
+  ),
   ADD CONSTRAINT ob_item_reference_name_hash_valid CHECK (observed_name_hash IS NULL OR observed_name_hash ~ '^[a-f0-9]{64}$'),
   ADD CONSTRAINT ob_item_reference_method_valid
   CHECK (link_method IN ('source_verified', 'manual_verified', 'rule_verified', 'rule_proposed')),
@@ -1659,11 +1665,23 @@ ALTER TABLE openbeatz_link.ob_item_mapping_review
     AND reference_no !~ '[0-9A-Fa-f]{14,}'
   ),
   ADD CONSTRAINT ob_item_mapping_review_qualifier_valid
-  CHECK (reference_qualifier IS NULL OR (length(reference_qualifier) BETWEEN 1 AND 100 AND position('@' IN reference_qualifier) = 0)),
+  CHECK (
+    reference_qualifier IS NULL
+    OR (length(reference_qualifier) BETWEEN 1 AND 100 AND position('@' IN reference_qualifier) = 0
+        AND reference_qualifier !~ '[0-9A-Fa-f]{14,}')
+  ),
   -- Labels are masked: no e-mail address and no chip id (14 or more hex digits).
   ADD CONSTRAINT ob_item_mapping_review_label_valid
   CHECK (source_label IS NULL OR (length(source_label) BETWEEN 1 AND 500 AND position('@' IN source_label) = 0 AND source_label !~ '[0-9A-Fa-f]{14,}')),
-  ADD CONSTRAINT ob_item_mapping_review_metrics_valid CHECK (jsonb_typeof(observed_metrics) = 'object'),
+  -- Observed metrics are counts and amounts only: a fixed key list with
+  -- numeric values, so no free text (names, e-mail addresses, chip ids) can
+  -- reach the reader view.
+  ADD CONSTRAINT ob_item_mapping_review_metrics_valid
+  CHECK (
+    jsonb_typeof(observed_metrics) = 'object'
+    AND observed_metrics - ARRAY['line_count', 'quantity', 'amount_cents', 'vat_rate_basis_points', 'price_min_cents', 'price_max_cents']::text[] = '{}'::jsonb
+    AND NOT jsonb_path_exists(observed_metrics, '$.* ? (@.type() != "number")')
+  ),
   ADD CONSTRAINT ob_item_mapping_review_variant_valid
   CHECK (proposed_variant_code IS NULL OR proposed_variant_code ~ '^[A-Z0-9][A-Z0-9-]{0,19}$'),
   ADD CONSTRAINT ob_item_mapping_review_reason_valid
