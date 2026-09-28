@@ -114,10 +114,24 @@ export const ticketpayOrderSchema = ticketpayRecordSchema.extend({
   paid: z.boolean().optional(),
   /** SSO subject; `null` for guest checkouts, which is the common case. */
   sso_user_id: z.string().nullable().optional(),
+  /**
+   * Payment method code of the order, e.g. `STDCC`, `KLPL`, `KLPN`, `TPEOB`,
+   * `KLPOT`, `TPCCVC`, `TPCCMC`, `TPESU`, `TPCCLY`, `TPEVK`, `IPID`. Set for
+   * every paid order; the only payment source for events without transactions.
+   */
   payment_method: z.string().nullable().optional(),
+  /** Invoice number. Sensitive: store only as an HMAC. */
   bill_number: z.string().nullable().optional(),
+  /** Parent order of an add-on, personalization or resale payment order. */
   parent_id: z.union([z.string(), z.number()]).nullable().optional(),
+  /** `shop`, `manager`, `addon`, `personalization_payment` or `resale_payment`. */
   channel: z.string().nullable().optional(),
+  /** Redeemed promotion or voucher code. Sensitive: store only as an HMAC. */
+  used_code: z.string().nullable().optional(),
+  /** Campaign the order was attributed to (campaign id or campaign key). */
+  campaign: z.union([z.string(), z.number()]).nullable().optional(),
+  /** Checkout language, an ISO 639-1 code such as `de` or `en`. */
+  language: z.string().nullable().optional(),
   amount: z.union([z.string(), z.number()]).optional(),
   amount_cents: z.number().int().optional(),
   currency: z.string().nullable().optional()
@@ -133,6 +147,7 @@ export const ticketpayTransactionSchema = ticketpayRecordSchema.extend({
   amount: z.union([z.string(), z.number()]).optional(),
   amount_cents: z.number().int().optional(),
   currency: z.string().optional(),
+  /** Payment method code, the same code family as `order.payment_method`. */
   payment_handle: z.string().nullable().optional(),
   /** Documented human-readable payment method, e.g. "Paypal". */
   payment_handle_translated: z.string().nullable().optional(),
@@ -202,6 +217,11 @@ export const ticketpayCampaignSchema = ticketpayRecordSchema.extend({
   conversion_rate: ticketpayDecimalSchema.nullish(),
   average_cart: ticketpayDecimalSchema.nullish(),
   average_cart_cents: z.number().int().nullish(),
+  /**
+   * Campaign revenue and average cart. TicketPAY reports both in **cents**
+   * although the names suggest euros (`sum_sales` likewise); consumers must
+   * not multiply them by 100 again.
+   */
   revenue: ticketpayDecimalSchema.nullish(),
   revenue_cents: z.number().int().nullish()
 });
@@ -231,6 +251,20 @@ export const ticketpayTicketSchema = ticketpayRecordSchema.extend({
   source_item_id: ticketpaySourceIdSchema.nullable().optional(),
   source_item_type: z.string().nullable().optional(),
   ticket_name: z.string().nullable().optional(),
+  /**
+   * Predecessor ticket of a re-personalized or resold ticket. The successor
+   * hangs on the original order with price 0; the paying order is the
+   * `personalization_payment` or `resale_payment` order.
+   */
+  parent_id: ticketpaySourceIdSchema.nullable().optional(),
+  /** Sales channel of the ticket (same values as the order channel). */
+  channel: ticketpayNullableTextSchema,
+  /** Whether the ticket must be personalized. */
+  personalize: z.boolean().nullable().optional(),
+  /** `closed`, `auto_closed`, `open` or `not_necessary`. */
+  personalize_status: ticketpayNullableTextSchema,
+  /** Deadline for the personalization. */
+  personalization_due: ticketpayNullableTextSchema,
   product_id: ticketpaySourceIdSchema.optional(),
   article_id: ticketpaySourceIdSchema.optional(),
   paid: z.boolean().optional(),
@@ -253,9 +287,11 @@ export const ticketpayTicketSchema = ticketpayRecordSchema.extend({
   ticketnumber: ticketpayNullableTextSchema,
   /** Legacy field name; TicketPAY documents `barcode_value`. */
   barcode: ticketpayNullableTextSchema,
-  original_price: ticketpayDecimalSchema.optional(),
-  ticket_fee: ticketpayDecimalSchema.optional(),
-  vat_percentage: z.number().optional(),
+  /** List price of the product before discounts, in euros. */
+  original_price: ticketpayDecimalSchema.nullable().optional(),
+  /** Customer ticket fee charged on top of `price`, in euros. */
+  ticket_fee: ticketpayDecimalSchema.nullable().optional(),
+  vat_percentage: ticketpayDecimalSchema.nullable().optional(),
   amount: ticketpayDecimalSchema.optional(),
   amount_cents: z.number().int().optional(),
   price: ticketpayDecimalSchema.optional(),

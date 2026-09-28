@@ -98,6 +98,18 @@ fees may have `shop_order_id: null`; the shop `title` is localized
 (`{ de: "…" }`). Older names (`barcode`, `email`, `payment_handle_type`,
 `payout_completed`) remain optional for compatibility.
 
+Commercial fields are typed as well: orders carry `payment_method` (code such
+as `STDCC`, `KLPL`, `KLPN`, `TPEOB`), `used_code`, `campaign`, `language`,
+`bill_number`, `parent_id` and `channel` (`shop`, `manager`, `addon`,
+`personalization_payment`, `resale_payment`); tickets carry `parent_id` (the
+predecessor of a re-personalized or resold ticket), `channel`, `personalize`,
+`personalize_status` (`closed`, `auto_closed`, `open`, `not_necessary`),
+`personalization_due`, `ticket_name`, `original_price`, `ticket_fee` and
+`vat_percentage`; `transaction.payment_handle` is the payment method code.
+Campaign `revenue`, `sum_sales` and `average_cart` are **cents**, not euros.
+Enum-like values stay strings, so a new provider value does not break an
+export.
+
 ## Reliability
 
 Responses are validated before they are returned. Network failures, timeouts,

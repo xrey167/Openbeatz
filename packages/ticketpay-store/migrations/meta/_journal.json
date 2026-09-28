@@ -50,6 +50,13 @@
       "when": 1790607092299,
       "tag": "0006_ticketpay_store_ticket_barcode_hmac",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790618704716,
+      "tag": "0007_ticketpay_store_order_ticket_commercial_fields",
+      "breakpoints": true
     }
   ]
 }

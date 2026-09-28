@@ -14,7 +14,13 @@ export type PseudonymDomain =
   | "tag-session"
   | "receipt-number"
   | "product-external-id"
-  | "product-ean";
+  | "product-ean"
+  /** Redeemed promotion/voucher code, trimmed and upper-cased (TicketPAY `used_code`). */
+  | "promo-code"
+  /** TicketPAY invoice number (`bill_number`). */
+  | "bill-number"
+  /** GET ticket type name, for tickets whose clear name is not stored. */
+  | "ticket-type-name";
 
 export interface Pseudonymizer {
   hmac(domain: PseudonymDomain, value: string | number): string;

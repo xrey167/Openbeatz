@@ -54,6 +54,13 @@ for await (const assignment of get.projects.tagAssignments.iterate(projectId, {
 }
 ```
 
+Ticket reads type `ticketTypeAlias` (for TicketPAY tickets a copy of the
+TicketPAY product name) and the ticket's `realCredits`/`giftCredits`;
+transactions type `payment` (`name`, `provider`, `brand`, `variant`). The
+`productEan` of a `TicketValidation` position is the scanned ticket's barcode
+and is as sensitive as `ticket.barcode`. `genderSchema` accepts the live value
+`Unspecified` besides the four documented values.
+
 ## Explicit write access
 
 The default `createGetClient` surface is read-only. Use the separately named

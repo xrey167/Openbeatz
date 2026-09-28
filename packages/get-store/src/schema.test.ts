@@ -90,6 +90,27 @@ describe("independent GET store Drizzle schema", () => {
     expect(columnNames(getTicket)).not.toContain("barcode");
     expect(columnNames(getTagAssignment)).not.toContain("email");
     expect(columnNames(getCompany)).not.toContain("contact_email");
+    expect(columnNames(getTicket)).not.toContain("holder_company_name");
+    expect(columnNames(getTicket)).toEqual(
+      expect.arrayContaining([
+        "has_company_name",
+        "ticket_type_name_hmac",
+        "ticket_type_alias",
+        "real_credits",
+        "gift_credits"
+      ])
+    );
+    expect(columnNames(getTransactionItem)).toEqual(
+      expect.arrayContaining(["product_ean", "ticket_barcode_hmac"])
+    );
+    expect(columnNames(transaction)).toEqual(
+      expect.arrayContaining([
+        "payment_name",
+        "payment_provider",
+        "payment_brand",
+        "payment_variant"
+      ])
+    );
   });
 
   it("links account-wide tax rates to projects instead of owning one project", () => {

@@ -649,7 +649,12 @@ export const getAccountingCategory = getSchema.table(
   (table) => [...mirrorIdentityConstraints(table, "get_accounting_category")]
 );
 
-/** Ticket PII and barcode values are HMACs only; no holder profile is mirrored. */
+/**
+ * Ticket PII and barcode values are HMACs only; no holder profile is mirrored.
+ * Type name and alias are kept in clear text only for tickets an integration
+ * imported (`source_name` like `TicketpayNewApi_<event>`); for hand-made
+ * tickets they can carry company or person names and exist only as HMAC.
+ */
 export const getTicket = getSchema.table(
   "get_ticket",
   {
@@ -661,9 +666,16 @@ export const getTicket = getSchema.table(
     barcodeHmac: text("barcode_hmac"),
     masterBarcodeHmac: text("master_barcode_hmac"),
     ticketTypeName: text("ticket_type_name"),
+    /** HMAC (`ticket-type-name`) of the type name, for every ticket. */
+    ticketTypeNameHmac: text("ticket_type_name_hmac"),
+    ticketTypeAlias: text("ticket_type_alias"),
     cancelled: boolean("cancelled").notNull(),
-    holderCompanyName: text("holder_company_name"),
-    sourceName: text("source_name")
+    /** Whether the holder entered a company; the company name itself is not stored. */
+    hasCompanyName: boolean("has_company_name"),
+    /** Integration name (`<Name>Api_<id>`) or `manual`; never a staff member's name. */
+    sourceName: text("source_name"),
+    realCredits: numeric("real_credits"),
+    giftCredits: numeric("gift_credits")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_ticket"),
@@ -706,7 +718,12 @@ export const transaction = getSchema.table(
     receiptNumberHmac: text("receipt_number_hmac"),
     transactionType: text("transaction_type").notNull(),
     /** HMAC of the chip session (`tagSession`); joins a transaction to its tag assignment. */
-    tagSessionHmac: text("tag_session_hmac")
+    tagSessionHmac: text("tag_session_hmac"),
+    /** Payment method of the transaction (`payment`: name, provider, brand, variant). */
+    paymentName: text("payment_name"),
+    paymentProvider: text("payment_provider"),
+    paymentBrand: text("payment_brand"),
+    paymentVariant: text("payment_variant")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_transaction"),
@@ -753,7 +770,11 @@ export const getTransactionItem = getSchema.table(
     productVariantRowId: uuid("product_variant_row_id"),
     productKey: text("product_key"),
     productVariantKey: text("product_variant_key"),
+    /** Product EAN of a sale; always NULL for `TicketValidation`, whose `productEan` is the ticket barcode. */
     productEan: text("product_ean"),
+    /** HMAC (`ticket-barcode`) of the scanned ticket of a `TicketValidation`; equals get_ticket.barcode_hmac. */
+    ticketBarcodeHmac: text("ticket_barcode_hmac"),
+    /** Position name; chip numbers in it are replaced by `[tag]`. */
     name: text("name"),
     itemCount: numeric("item_count"),
     itemTotalCreditsGross: numeric("item_total_credits_gross"),
@@ -793,7 +814,11 @@ export const getTransactionItem = getSchema.table(
       table.transactionRowId,
       table.itemOrdinal
     ),
-    index("get_transaction_item_tenant_product_idx").on(table.tenantKey, table.productRowId)
+    index("get_transaction_item_tenant_product_idx").on(table.tenantKey, table.productRowId),
+    index("get_transaction_item_tenant_ticket_barcode_idx").on(
+      table.tenantKey,
+      table.ticketBarcodeHmac
+    )
   ]
 );
 

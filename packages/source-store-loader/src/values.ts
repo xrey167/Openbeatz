@@ -73,3 +73,58 @@ export const displayUrl = (value: unknown): string | null => {
     return null;
   }
 };
+
+/**
+ * A provider value that already is a cent amount (TicketPAY campaign revenue
+ * and average cart, audit H16), rounded to whole cents. Never multiplied.
+ */
+export const wholeCents = (value: unknown): number | null => {
+  const exact = decimal(value);
+  if (exact === null) return null;
+  const rounded = Math.round(Number(exact));
+  return Number.isSafeInteger(rounded) ? rounded : null;
+};
+
+/** Exact euro decimal string of a cent amount, e.g. 31150 → "311.50". */
+export const euroFromCents = (value: number | null): string | null => {
+  if (value === null) return null;
+  const sign = value < 0 ? "-" : "";
+  const absolute = Math.abs(value);
+  return `${sign}${Math.trunc(absolute / 100)}.${String(absolute % 100).padStart(2, "0")}`;
+};
+
+/**
+ * A provider code such as a payment method (`STDCC`, `KLPL`). Only
+ * code-shaped values pass; anything else (a free text, a payment reference)
+ * is dropped instead of being stored.
+ */
+export const providerCode = (value: unknown): string | null => {
+  const raw = text(value);
+  if (raw === null) return null;
+  const code = raw.toUpperCase();
+  return /^[A-Z0-9_]{2,32}$/.test(code) ? code : null;
+};
+
+/** ISO 639-1 language code (`de`, `en`); `de-DE` and `DE` are reduced to `de`. */
+export const languageCode = (value: unknown): string | null => {
+  const raw = text(value)?.toLowerCase();
+  if (raw === undefined) return null;
+  const match = /^([a-z]{2})(?:[-_][a-z0-9]+)?$/.exec(raw);
+  return match?.[1] ?? null;
+};
+
+/** Lower-case enum-like provider value (`shop`, `auto_closed`); anything else is dropped. */
+export const enumValue = (value: unknown): string | null => {
+  const raw = text(value)?.toLowerCase();
+  if (raw === undefined) return null;
+  return /^[a-z][a-z0-9_]{0,49}$/.test(raw) ? raw : null;
+};
+
+/** Chip (tag) numbers, e.g. in the names of chip swaps and money transfers. */
+export const TAG_NUMBER_PATTERN = /\b[0-9A-Fa-f]{12,20}\b/g;
+
+/** Replaces chip numbers in a position name by `[tag]`. */
+export const withoutTagNumbers = (value: unknown): string | null => {
+  const name = text(value);
+  return name === null ? null : name.replace(TAG_NUMBER_PATTERN, "[tag]");
+};

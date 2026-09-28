@@ -23,12 +23,14 @@ import {
   getDerivedSiteRow,
   getDerivedUnitRow
 } from "./get-mapping.js";
+import { guardPlaintext, sensitiveValues } from "./guard.js";
 import {
   getStoreLayout,
   resolveParent,
   ticketpayStoreLayout,
   upsertMirrorRow,
   type MirrorRow,
+  type ResolveScope,
   type StoreLayout
 } from "./mirror.js";
 import { createPseudonymizer, type Pseudonymizer } from "./pseudonym.js";
@@ -60,6 +62,11 @@ export interface ResourceLoadResult {
   /** Records the store rejected, with the database reason (no record data). */
   readonly rejected: number;
   readonly rejectionReasons: Readonly<Record<string, number>>;
+  /** Columns the plain-text guard emptied, as `table.column` → count (never values). */
+  readonly redacted: number;
+  readonly redactedColumns: Readonly<Record<string, number>>;
+  /** TicketPAY event or GET project the records were read for; absent for account-wide resources. */
+  readonly scope?: string;
   readonly seconds: number;
 }
 
@@ -69,6 +76,8 @@ export interface SourceFacts {
   ticketpayTicketBarcodeHmacs: Set<string>;
   getRealCredits: number;
   getTransactionItems: number;
+  /** Transaction positions read per GET project (completeness per project). */
+  getTransactionItemsByProject: Record<string, number>;
 }
 
 export interface LoadContext {
@@ -121,23 +130,26 @@ const startRun = async (
         ? await client.query<{ row_id: string }>(
             `INSERT INTO ${layout.syncScopeTable}
                (tenant_key, discovery_mode, scope_hash, allowed_project_source_ids, restricted_fetch_verified,
-                active_resources, discovered_at)
-             VALUES ($1, 'configured_project_allowlist', $2, $3, true, $4, clock_timestamp())
-             ON CONFLICT (tenant_key, scope_hash) DO UPDATE SET observed_at = clock_timestamp()
+                active_resources, discovered_at, mapping_version)
+             VALUES ($1, 'configured_project_allowlist', $2, $3, true, $4, clock_timestamp(), $5)
+             ON CONFLICT (tenant_key, scope_hash) DO UPDATE
+               SET observed_at = clock_timestamp(), mapping_version = EXCLUDED.mapping_version
              RETURNING row_id`,
-            [tenantKey, scopeHash, allowedProjects, resources]
+            [tenantKey, scopeHash, allowedProjects, resources, layout.mappingVersion]
           )
         : await client.query<{ row_id: string }>(
-            `INSERT INTO ${layout.syncScopeTable} (tenant_key, scope_hash, active_resources, discovered_at)
-             VALUES ($1, $2, $3, clock_timestamp())
-             ON CONFLICT (tenant_key, scope_hash) DO UPDATE SET observed_at = clock_timestamp()
+            `INSERT INTO ${layout.syncScopeTable}
+               (tenant_key, scope_hash, active_resources, discovered_at, mapping_version)
+             VALUES ($1, $2, $3, clock_timestamp(), $4)
+             ON CONFLICT (tenant_key, scope_hash) DO UPDATE
+               SET observed_at = clock_timestamp(), mapping_version = EXCLUDED.mapping_version
              RETURNING row_id`,
-            [tenantKey, scopeHash, resources]
+            [tenantKey, scopeHash, resources, layout.mappingVersion]
           );
     const run = await client.query<{ row_id: string }>(
-      `INSERT INTO ${layout.syncRunTable} (tenant_key, scope_row_id, fence, status, started_at)
-       VALUES ($1, $2, $3, 'running', clock_timestamp()) RETURNING row_id`,
-      [tenantKey, scope.rows[0]?.row_id, Date.now()]
+      `INSERT INTO ${layout.syncRunTable} (tenant_key, scope_row_id, fence, status, started_at, mapping_version)
+       VALUES ($1, $2, $3, 'running', clock_timestamp(), $4) RETURNING row_id`,
+      [tenantKey, scope.rows[0]?.row_id, Date.now(), layout.mappingVersion]
     );
     for (const resource of resources) {
       await client.query(
@@ -177,13 +189,16 @@ const loadResource = async <T>(
   table: string,
   records: AsyncIterable<T>,
   project: (record: T) => MirrorRow | readonly MirrorRow[],
-  observe?: (record: T) => void
+  observe?: (record: T) => void,
+  scope?: string | number
 ): Promise<ResourceLoadResult> => {
   const started = Date.now();
   const reasons: Record<string, number> = {};
+  const redactedColumns: Record<string, number> = {};
   let read = 0;
   let written = 0;
   let rejected = 0;
+  let redacted = 0;
   const writtenByTable: Record<string, number> = {};
   let batch: MirrorRow[] = [];
   const flush = async (): Promise<void> => {
@@ -212,22 +227,40 @@ const loadResource = async <T>(
       }
     });
   };
-  for await (const record of records) {
-    if (context.signal?.aborted) throw new Error("Store load was aborted");
-    read += 1;
-    observe?.(record);
-    let projected: MirrorRow | readonly MirrorRow[];
-    try {
-      projected = project(record);
-    } catch (error) {
-      rejected += 1;
-      const reason = `projection: ${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`;
-      reasons[reason] = (reasons[reason] ?? 0) + 1;
-      continue;
+  const readAll = async (): Promise<void> => {
+    for await (const record of records) {
+      if (context.signal?.aborted) throw new Error("Store load was aborted");
+      read += 1;
+      observe?.(record);
+      let projected: MirrorRow | readonly MirrorRow[];
+      try {
+        projected = project(record);
+      } catch (error) {
+        rejected += 1;
+        const reason = `projection: ${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`;
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+        continue;
+      }
+      const rows: readonly MirrorRow[] = isRowList(projected) ? projected : [projected];
+      const secrets = sensitiveValues(record);
+      for (const row of rows) {
+        const guarded = guardPlaintext(row, secrets);
+        for (const column of guarded.redactedColumns) {
+          const key = `${(row.target ?? { table }).table}.${column}`;
+          redactedColumns[key] = (redactedColumns[key] ?? 0) + 1;
+          redacted += 1;
+        }
+        batch.push(guarded.row);
+      }
+      if (batch.length >= context.batchSize) await flush();
     }
-    const rows: readonly MirrorRow[] = isRowList(projected) ? projected : [projected];
-    batch.push(...rows);
-    if (batch.length >= context.batchSize) await flush();
+  };
+  try {
+    await readAll();
+  } catch (error) {
+    // Records read before a provider error or an abort are kept.
+    await flush().catch(() => undefined);
+    throw error;
   }
   await flush();
   const result: ResourceLoadResult = {
@@ -239,10 +272,13 @@ const loadResource = async <T>(
     writtenByTable,
     rejected,
     rejectionReasons: reasons,
+    redacted,
+    redactedColumns,
+    ...(scope === undefined ? {} : { scope: String(scope) }),
     seconds: Math.round((Date.now() - started) / 1_000)
   };
   context.onProgress?.(
-    `${run.layout.name}:${resource} gelesen ${read}, geschrieben ${written}, abgelehnt ${rejected} (${result.seconds} s)`
+    `${run.layout.name}:${resource}${scope === undefined ? "" : ` [${String(scope)}]`} gelesen ${read}, geschrieben ${written}, abgelehnt ${rejected}${redacted > 0 ? `, Klartext geleert ${redacted}` : ""} (${result.seconds} s)`
   );
   return result;
 };
@@ -318,6 +354,8 @@ export const loadTicketpayStore = async (
     from: input.from ?? new Date(Date.now() - 2 * 365 * 24 * 3_600_000)
   };
   const observedOn = new Date().toISOString().slice(0, 10);
+  const t = context.tenantKey;
+  let completed = false;
   try {
     results.push(
       await loadResource(
@@ -337,6 +375,16 @@ export const loadTicketpayStore = async (
         (r) => ticketpayEventRow(r, p)
       )
     );
+    await withTenant(input.pool, t, (client) =>
+      resolveParent(
+        client,
+        t,
+        "ticketpay.tp_event",
+        "shop_row_id",
+        "shop_source_id",
+        "ticketpay.tp_shop"
+      )
+    );
     for (const eventId of input.eventIds) {
       const filter = { eventId };
       results.push(
@@ -346,7 +394,9 @@ export const loadTicketpayStore = async (
           "products",
           "ticketpay.tp_product",
           input.client.products.iterateAll(filter, windows),
-          (r) => ticketpayProductRow(r, p)
+          (r) => ticketpayProductRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -354,7 +404,9 @@ export const loadTicketpayStore = async (
           "campaigns",
           "ticketpay.tp_campaign",
           input.client.campaigns.iterateAll(filter, windows),
-          (r) => ticketpayCampaignRow(r, p)
+          (r) => ticketpayCampaignRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -365,7 +417,8 @@ export const loadTicketpayStore = async (
           (r) => ticketpayOrderRow(r, p),
           (r) => {
             facts.ticketpayOrderAmountCents += r.amount_cents ?? cents(r.amount) ?? 0;
-          }
+          },
+          eventId
         ),
         await loadResource(
           run,
@@ -377,7 +430,8 @@ export const loadTicketpayStore = async (
           (r) => {
             const barcode = ticketpayBarcodeHmac(r, p);
             if (barcode !== null) facts.ticketpayTicketBarcodeHmacs.add(barcode);
-          }
+          },
+          eventId
         ),
         await loadResource(
           run,
@@ -385,7 +439,9 @@ export const loadTicketpayStore = async (
           "transactions",
           "ticketpay.tp_transaction",
           input.client.transactions.iterateAll(filter, windows),
-          (r) => ticketpayTransactionRow(r, p)
+          (r) => ticketpayTransactionRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -393,7 +449,9 @@ export const loadTicketpayStore = async (
           "fees",
           "ticketpay.tp_fee",
           input.client.fees.iterateAll(filter, windows),
-          (r) => ticketpayFeeRow(r, p)
+          (r) => ticketpayFeeRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -401,7 +459,9 @@ export const loadTicketpayStore = async (
           "cancellations",
           "ticketpay.tp_cancellation",
           input.client.cancellations.iterateAll(filter, windows),
-          (r) => ticketpayCancellationRow(r, p)
+          (r) => ticketpayCancellationRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -409,7 +469,9 @@ export const loadTicketpayStore = async (
           "vouchers",
           "ticketpay.tp_voucher",
           input.client.vouchers.iterateAll(filter, windows),
-          (r) => ticketpayVoucherRow(r, p)
+          (r) => ticketpayVoucherRow(r, p),
+          undefined,
+          eventId
         ),
         await loadResource(
           run,
@@ -417,71 +479,155 @@ export const loadTicketpayStore = async (
           "shop_visitors",
           "ticketpay.tp_visitor_snapshot",
           input.client.shopVisitors.iterate({ eventId, perPage: 100 }, request),
-          (r) => ticketpayVisitorSnapshotRow({ event_id: eventId, ...r }, p, observedOn)
+          (r) => ticketpayVisitorSnapshotRow({ event_id: eventId, ...r }, p, observedOn),
+          undefined,
+          eventId
         )
       );
+      // Every finished event is linked at once, so an aborted history run
+      // leaves no event without parent links behind (audit B5).
+      await resolveTicketpayParents(input.pool, t, String(eventId));
     }
-    await withTenant(input.pool, context.tenantKey, async (client) => {
-      const t = context.tenantKey;
-      const parents: readonly (readonly [string, string, string, string])[] = [
-        ["ticketpay.tp_event", "shop_row_id", "shop_source_id", "ticketpay.tp_shop"],
-        ...[
-          "tp_product",
-          "tp_shop_order",
-          "tp_ticket",
-          "tp_transaction",
-          "tp_fee",
-          "tp_voucher",
-          "tp_visitor_snapshot"
-        ].map(
-          (table) =>
-            [`ticketpay.${table}`, "shop_row_id", "shop_source_id", "ticketpay.tp_shop"] as const
-        ),
-        ...[
-          "tp_product",
-          "tp_campaign",
-          "tp_shop_order",
-          "tp_ticket",
-          "tp_transaction",
-          "tp_fee",
-          "tp_cancellation",
-          "tp_voucher",
-          "tp_visitor_snapshot"
-        ].map(
-          (table) =>
-            [`ticketpay.${table}`, "event_row_id", "event_source_id", "ticketpay.tp_event"] as const
-        ),
-        [
-          "ticketpay.tp_shop_order",
-          "parent_order_row_id",
-          "parent_order_source_id",
-          "ticketpay.tp_shop_order"
-        ],
-        ["ticketpay.tp_ticket", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"],
-        ["ticketpay.tp_ticket", "product_row_id", "product_source_id", "ticketpay.tp_product"],
-        ["ticketpay.tp_transaction", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"],
-        ["ticketpay.tp_fee", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"]
-      ];
-      for (const [child, rowColumn, sourceColumn, parent] of parents) {
-        await resolveParent(client, t, child, rowColumn, sourceColumn, parent);
-      }
-    });
-    await finishRun(
-      run,
-      context.tenantKey,
-      results.some((r) => r.rejected > 0) ? "partial" : "published"
-    );
+    // Links across events (e.g. a parent order in another edition).
+    await resolveTicketpayParents(input.pool, t);
+    completed = true;
+    await finishRun(run, t, results.some((r) => r.rejected > 0) ? "partial" : "published");
     return results;
   } catch (error) {
-    await finishRun(
-      run,
-      context.tenantKey,
-      "failed",
-      error instanceof Error ? error.name : "unknown"
-    );
+    await finishRun(run, t, "failed", error instanceof Error ? error.name : "unknown");
     throw error;
+  } finally {
+    // Whatever arrived before an abort is linked as well.
+    if (!completed) await resolveTicketpayParents(input.pool, t).catch(() => undefined);
   }
 };
+
+/** Optional parent links of the TicketPAY store: [child, row column, source column, parent]. */
+const TICKETPAY_PARENTS: readonly (readonly [string, string, string, string])[] = [
+  ...[
+    "tp_product",
+    "tp_shop_order",
+    "tp_ticket",
+    "tp_transaction",
+    "tp_fee",
+    "tp_voucher",
+    "tp_visitor_snapshot"
+  ].map(
+    (table) => [`ticketpay.${table}`, "shop_row_id", "shop_source_id", "ticketpay.tp_shop"] as const
+  ),
+  ...[
+    "tp_product",
+    "tp_campaign",
+    "tp_shop_order",
+    "tp_ticket",
+    "tp_transaction",
+    "tp_fee",
+    "tp_cancellation",
+    "tp_voucher",
+    "tp_visitor_snapshot"
+  ].map(
+    (table) =>
+      [`ticketpay.${table}`, "event_row_id", "event_source_id", "ticketpay.tp_event"] as const
+  ),
+  [
+    "ticketpay.tp_shop_order",
+    "parent_order_row_id",
+    "parent_order_source_id",
+    "ticketpay.tp_shop_order"
+  ],
+  ["ticketpay.tp_ticket", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"],
+  ["ticketpay.tp_ticket", "product_row_id", "product_source_id", "ticketpay.tp_product"],
+  // Successor → predecessor of a re-personalized or resold ticket (audit H2).
+  ["ticketpay.tp_ticket", "parent_ticket_row_id", "parent_ticket_source_id", "ticketpay.tp_ticket"],
+  ["ticketpay.tp_transaction", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"],
+  ["ticketpay.tp_fee", "order_row_id", "order_source_id", "ticketpay.tp_shop_order"]
+];
+
+/** The cancelled record lives in the table named by `related_resource`. */
+const CANCELLED_RECORD_TABLES = [
+  ["tickets", "ticketpay.tp_ticket"],
+  ["shop_orders", "ticketpay.tp_shop_order"]
+] as const;
+
+/**
+ * Resolves every optional parent link of the TicketPAY store, for one event
+ * or (without `eventId`) for the whole tenant: foreign keys, the cancelled
+ * record of a cancellation and the campaign of an order.
+ */
+export const resolveTicketpayParents = async (
+  pool: Pool,
+  tenantKey: string,
+  eventId?: string
+): Promise<void> =>
+  withTenant(pool, tenantKey, async (client) => {
+    const scope: ResolveScope | undefined =
+      eventId === undefined ? undefined : { column: "event_source_id", value: eventId };
+    const scoped = (alias: string, index: number): string =>
+      eventId === undefined ? "" : `AND ${alias}.event_source_id = $${index}`;
+    const parameters = eventId === undefined ? [tenantKey] : [tenantKey, eventId];
+    for (const [child, rowColumn, sourceColumn, parent] of TICKETPAY_PARENTS) {
+      await resolveParent(client, tenantKey, child, rowColumn, sourceColumn, parent, scope);
+    }
+    for (const [resource, table] of CANCELLED_RECORD_TABLES) {
+      await client.query(
+        `UPDATE ticketpay.tp_cancellation AS c
+            SET related_record_row_id = p.row_id
+           FROM ${table} AS p
+          WHERE c.tenant_key = $1 AND p.tenant_key = $1 AND c.related_resource = '${resource}'
+            AND p.source_id = c.related_source_id
+            AND c.related_record_row_id IS DISTINCT FROM p.row_id ${scoped("c", 2)}`,
+        parameters
+      );
+    }
+    await client.query(
+      `UPDATE ticketpay.tp_cancellation AS c
+          SET related_record_row_id = NULL
+        WHERE c.tenant_key = $1 AND c.related_record_row_id IS NOT NULL ${scoped("c", 2)}
+          AND NOT EXISTS (SELECT 1 FROM ticketpay.tp_ticket p
+                           WHERE c.related_resource = 'tickets' AND p.tenant_key = $1
+                             AND p.row_id = c.related_record_row_id AND p.source_id = c.related_source_id)
+          AND NOT EXISTS (SELECT 1 FROM ticketpay.tp_shop_order p
+                           WHERE c.related_resource = 'shop_orders' AND p.tenant_key = $1
+                             AND p.row_id = c.related_record_row_id AND p.source_id = c.related_source_id)`,
+      parameters
+    );
+    // An order's campaign is linked only when exactly one campaign of the
+    // same event matches its code (by id, link slug or name); otherwise it
+    // stays open for review (audit H15).
+    await client.query(
+      `WITH candidate AS (
+         SELECT o.row_id AS order_row_id, min(c.row_id::text)::uuid AS campaign_row_id, count(*) AS matches
+           FROM ticketpay.tp_shop_order o
+           JOIN ticketpay.tp_campaign c
+             ON c.tenant_key = o.tenant_key AND c.event_source_id = o.event_source_id
+            AND (c.source_id = o.campaign_code
+                 OR lower(regexp_replace(c.campaign_link, '^.*/', '')) = lower(o.campaign_code)
+                 OR lower(c.name) = lower(o.campaign_code))
+          WHERE o.tenant_key = $1 AND o.campaign_code IS NOT NULL ${scoped("o", 2)}
+          GROUP BY o.row_id
+       )
+       UPDATE ticketpay.tp_shop_order AS o
+          SET campaign_row_id = CASE WHEN candidate.matches = 1 THEN candidate.campaign_row_id END
+         FROM candidate
+        WHERE o.tenant_key = $1 AND o.row_id = candidate.order_row_id
+          AND o.campaign_row_id IS DISTINCT FROM
+              (CASE WHEN candidate.matches = 1 THEN candidate.campaign_row_id END)`,
+      parameters
+    );
+    await client.query(
+      `UPDATE ticketpay.tp_shop_order AS o
+          SET campaign_row_id = NULL
+        WHERE o.tenant_key = $1 AND o.campaign_row_id IS NOT NULL ${scoped("o", 2)}
+          AND NOT EXISTS (
+            SELECT 1 FROM ticketpay.tp_campaign c
+             WHERE c.tenant_key = $1 AND c.row_id = o.campaign_row_id
+               AND c.event_source_id = o.event_source_id
+               AND (c.source_id = o.campaign_code
+                    OR lower(regexp_replace(c.campaign_link, '^.*/', '')) = lower(o.campaign_code)
+                    OR lower(c.name) = lower(o.campaign_code)))`,
+      parameters
+    );
+  });
 
 export interface GetLoadInput {
   readonly pool: Pool;
@@ -522,6 +668,7 @@ export const loadGetStore = async (
     limit: GET_MAX_PAGE_SIZE,
     ...(context.signal === undefined ? {} : { signal: context.signal })
   };
+  let completed = false;
   try {
     const projects: GetProject[] = [];
     for await (const project of input.client.projects.iterate(request)) {
@@ -582,7 +729,9 @@ export const loadGetStore = async (
           "tickets",
           "get.get_ticket",
           input.client.projects.tickets.iterate(projectId, request),
-          (r) => getTicketRow(r, p, projectId)
+          (r) => getTicketRow(r, p, projectId),
+          undefined,
+          projectId
         )
       );
       results.push(
@@ -592,7 +741,20 @@ export const loadGetStore = async (
           "tag_assignments",
           "get.get_tag_assignment",
           input.client.projects.tagAssignments.iterate(projectId, request),
-          (r) => getTagAssignmentRow(r, p, projectId)
+          (r) => getTagAssignmentRow(r, p, projectId),
+          undefined,
+          projectId
+        )
+      );
+      await withTenant(input.pool, context.tenantKey, (client) =>
+        resolveParent(
+          client,
+          context.tenantKey,
+          "get.get_tag_assignment",
+          "ticket_row_id",
+          "ticket_source_id",
+          "get.get_ticket",
+          { column: "project_source_id", value: projectId }
         )
       );
 
@@ -614,13 +776,17 @@ export const loadGetStore = async (
         (r) => {
           facts.getRealCredits += Number(decimal(r.realCreditsGross) ?? 0);
           items += r.finances.length;
-        }
+        },
+        projectId
       );
       facts.getTransactionItems += items;
+      facts.getTransactionItemsByProject[projectId] =
+        (facts.getTransactionItemsByProject[projectId] ?? 0) + items;
       results.push(transactions);
     }
     results.push(...(await deriveGetMasterData(run, context)));
     await resolveGetParents(input.pool, context.tenantKey);
+    completed = true;
     await finishRun(
       run,
       context.tenantKey,
@@ -635,6 +801,9 @@ export const loadGetStore = async (
       error instanceof Error ? error.name : "unknown"
     );
     throw error;
+  } finally {
+    // Whatever arrived before an abort is linked as well (audit B5).
+    if (!completed) await resolveGetParents(input.pool, context.tenantKey).catch(() => undefined);
   }
 };
 
@@ -661,7 +830,7 @@ const linkTaxRatesToProject = async (
 };
 
 /** Fills nullable parent row ids once parents and children are both in the GET store. */
-const resolveGetParents = async (pool: Pool, tenantKey: string): Promise<void> =>
+export const resolveGetParents = async (pool: Pool, tenantKey: string): Promise<void> =>
   withTenant(pool, tenantKey, async (client) => {
     const t = tenantKey;
     await resolveParent(
@@ -924,5 +1093,6 @@ export const emptySourceFacts = (): SourceFacts => ({
   ticketpayOrderAmountCents: 0,
   ticketpayTicketBarcodeHmacs: new Set(),
   getRealCredits: 0,
-  getTransactionItems: 0
+  getTransactionItems: 0,
+  getTransactionItemsByProject: {}
 });

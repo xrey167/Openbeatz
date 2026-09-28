@@ -31,6 +31,36 @@ only when it is carried by the validated GET contract or by the endpoint's
 project-scoped request path. Missing parents remain unresolved; neither names,
 e-mail addresses, dates, nor a product label may create a guessed join.
 
+### Ticket and transaction fields without plain text (migration 0008)
+
+Migration `0008_ticket_transaction_fields` (audit H1, B7, M10, M15):
+
+- `get_transaction_item.ticket_barcode_hmac`: a `TicketValidation`
+  position's `productEan` is the scanned ticket's barcode. It is stored only as
+  HMAC in the shared `ticket-barcode` domain (equal to
+  `get_ticket.barcode_hmac` and `ticketpay.tp_ticket.barcode_hmac`), and
+  `product_ean` stays `NULL` for validations (CHECK
+  `get_transaction_item_validation_without_ean`, index
+  `get_transaction_item_tenant_ticket_barcode_idx`).
+- Chip numbers in position names (chip swaps, repairs, money transfers) are
+  replaced by `[tag]`; CHECK `get_transaction_item_name_without_tag_number`.
+- `get_transaction.payment_name`, `payment_provider`, `payment_brand`,
+  `payment_variant` from the transaction's `payment`.
+- `get_ticket.source_name` is an integration name (`<Name>Api_<id>`) or
+  `manual` (CHECK `get_ticket_source_name_valid`).
+- `get_ticket.ticket_type_name` and the new `ticket_type_alias` are kept only
+  for tickets with integration origin; hand-made tickets can carry company or
+  person names in their type. Every ticket gets `ticket_type_name_hmac`
+  (domain `ticket-type-name`).
+- `holder_company_name` became `has_company_name` (boolean).
+- `real_credits`, `gift_credits` of the ticket.
+
+Backfills with existing data: staff names in `source_name` become `manual`,
+type names of hand-made tickets are removed, the company flag is derived
+before the column is dropped, clear barcodes of validations are removed and
+chip numbers in names are replaced. HMACs (barcode of validations, type name)
+cannot be computed in SQL and arrive with the re-import (mapping version 2).
+
 ### Tax rates across projects (migration 0007)
 
 GET tax rates belong to the account: every project returns the same rate ids.

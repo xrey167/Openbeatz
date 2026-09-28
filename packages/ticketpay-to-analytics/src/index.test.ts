@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createTicketpayAnalyticsMapper,
+  ticketpayCampaignCents,
   deriveTicketpayAnalyticsHmac,
   isTicketpayAnalyticsProjection,
   parseTicketpayAnalyticsEnabledResource,
@@ -205,7 +206,9 @@ describe("TicketPAY analytics projections", () => {
       id: 7,
       count_clicks: 12,
       count_sales: 3,
-      sum_sales: 311.5,
+      // TicketPAY reports campaign revenue and average cart in cents (audit H16).
+      sum_sales: 31150,
+      average_cart: "10383.33",
       updated_iso: "2026-09-25T12:00:00.000Z"
     });
     const shop = mapper.projectShop({ id: 8, title: { de: "Open Beatz Festival" } });
@@ -215,7 +218,43 @@ describe("TicketPAY analytics projections", () => {
     expect(transaction).toMatchObject({ paymentHandleCategory: "Paypal", payoutCompleted: true });
     expect(fee).toMatchObject({ payoutCompleted: false });
     expect(fee).not.toHaveProperty("orderHmac");
-    expect(campaign).toMatchObject({ clicks: 12, sales: 3, revenue: "311.5" });
+    expect(campaign).toMatchObject({
+      clicks: 12,
+      sales: 3,
+      revenue: "311.50",
+      revenueCents: 31150,
+      averageCart: "103.83",
+      averageCartCents: 10383
+    });
     expect(shop).toMatchObject({ title: "Open Beatz Festival" });
+  });
+
+  it("prefers explicit campaign cents and falls back to the payment code", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const campaign = mapper.projectCampaignMetric({
+      id: 8,
+      revenue_cents: 5000,
+      revenue: 9999,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const withCode = mapper.projectTransaction({
+      id: 6,
+      payment_handle: "klpl",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const freeText = mapper.projectTransaction({
+      id: 7,
+      payment_handle: "not a code",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+
+    expect(campaign).toMatchObject({ revenue: "50.00", revenueCents: 5000 });
+    expect(campaign).not.toHaveProperty("averageCart");
+    expect(ticketpayCampaignCents(null, "12.6")).toBe(13);
+    expect(withCode).toMatchObject({ paymentHandleCategory: "KLPL" });
+    expect(freeText).not.toHaveProperty("paymentHandleCategory");
   });
 });

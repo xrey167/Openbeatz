@@ -19,18 +19,24 @@ import {
   cents,
   decimal,
   displayUrl,
+  enumValue,
+  euroFromCents,
   integer,
   jsonObject,
+  languageCode,
+  providerCode,
   requireSourceId,
   sourceId,
   text,
-  timestamp
+  timestamp,
+  wholeCents
 } from "./values.js";
 
 /**
  * Allowlisted TicketPAY projections for `@openbeatz/ticketpay-store`. Names,
  * e-mail addresses, phone numbers, postal addresses, barcodes, voucher codes,
- * PINs, IBANs, customer IPs and ticket links never reach the store.
+ * PINs, IBANs, customer IPs and ticket links never reach the store. Redeemed
+ * codes, invoice numbers and barcodes are kept only as domain HMACs.
  */
 type Row<T> = (record: T, pseudonyms: Pseudonymizer) => MirrorRow;
 
@@ -125,12 +131,36 @@ export const ticketpayCampaignRow: Row<TicketpayCampaign> = (record, pseudonyms)
     clicks: integer(record.clicks ?? record.count_clicks),
     sales: integer(record.sales ?? record.count_sales),
     conversion_rate: decimal(record.conversion_rate),
-    average_cart: decimal(record.average_cart),
-    average_cart_cents: integer(record.average_cart_cents) ?? cents(record.average_cart),
-    revenue: decimal(record.revenue ?? record.sum_sales),
-    revenue_cents: integer(record.revenue_cents) ?? cents(record.revenue ?? record.sum_sales)
+    ...ticketpayCampaignAmounts(record)
   }
 });
+
+/**
+ * Campaign revenue and average cart (audit H16). TicketPAY reports `revenue`,
+ * `sum_sales` and `average_cart` in cents; the euro columns are derived by
+ * dividing by 100, never by multiplying the cents again.
+ */
+export const ticketpayCampaignAmounts = (
+  record: Pick<
+    TicketpayCampaign,
+    "revenue" | "revenue_cents" | "sum_sales" | "average_cart" | "average_cart_cents"
+  >
+): {
+  revenue: string | null;
+  revenue_cents: number | null;
+  average_cart: string | null;
+  average_cart_cents: number | null;
+} => {
+  const revenueCents =
+    integer(record.revenue_cents) ?? wholeCents(record.sum_sales) ?? wholeCents(record.revenue);
+  const averageCartCents = integer(record.average_cart_cents) ?? wholeCents(record.average_cart);
+  return {
+    revenue: euroFromCents(revenueCents),
+    revenue_cents: revenueCents,
+    average_cart: euroFromCents(averageCartCents),
+    average_cart_cents: averageCartCents
+  };
+};
 
 export const ticketpayOrderRow: Row<TicketpayOrder> = (record, pseudonyms) => ({
   ...base("shop_orders", record, pseudonyms),
@@ -144,9 +174,19 @@ export const ticketpayOrderRow: Row<TicketpayOrder> = (record, pseudonyms) => ({
     amount: decimal(record.amount),
     amount_cents: integer(record.amount_cents) ?? cents(record.amount),
     currency_code: text(record.currency),
-    bill_number: text(record.bill_number)
+    bill_number_hmac: pseudonyms.optional("bill-number", record.bill_number),
+    payment_method_code: providerCode(record.payment_method),
+    used_code_hmac: promoCodeHmac(record.used_code, pseudonyms),
+    campaign_code: text(record.campaign),
+    language_code: languageCode(record.language)
   }
 });
+
+/** Redeemed codes are compared case-insensitively: trimmed and upper-cased before hashing. */
+export const promoCodeHmac = (value: unknown, pseudonyms: Pseudonymizer): string | null => {
+  const code = text(value);
+  return code === null ? null : pseudonyms.hmac("promo-code", code.toUpperCase());
+};
 
 export const ticketpayTicketRow: Row<TicketpayTicket> = (record, pseudonyms) => ({
   ...base("tickets", record, pseudonyms),
@@ -169,7 +209,23 @@ export const ticketpayTicketRow: Row<TicketpayTicket> = (record, pseudonyms) => 
     amount_cents: integer(record.amount_cents) ?? cents(record.amount),
     price: decimal(record.price),
     price_cents: integer(record.price_cents) ?? cents(record.price),
-    barcode_hmac: ticketpayBarcodeHmac(record, pseudonyms)
+    barcode_hmac: ticketpayBarcodeHmac(record, pseudonyms),
+    // GET's `externalId` of a ticket pushed by TicketPAY is this ticket id.
+    external_ticket_id_hmac: pseudonyms.hmac(
+      "ticket-external-id",
+      requireSourceId(record.id, "TicketPAY tickets")
+    ),
+    parent_ticket_source_id: sourceId(record.parent_id),
+    channel: enumValue(record.channel),
+    personalize: bool(record.personalize),
+    personalize_status: enumValue(record.personalize_status),
+    personalization_due: timestamp(record.personalization_due),
+    ticket_name: text(record.ticket_name),
+    original_price: decimal(record.original_price),
+    original_price_cents: cents(record.original_price),
+    ticket_fee: decimal(record.ticket_fee),
+    ticket_fee_cents: cents(record.ticket_fee),
+    vat_percentage: decimal(record.vat_percentage)
   }
 });
 
@@ -181,8 +237,11 @@ export const ticketpayTransactionRow: Row<TicketpayTransaction> = (record, pseud
     order_source_id: sourceId(record.shop_order_id),
     status: text(record.status),
     country: text(record.country),
-    // Only the payment method name; the raw payment handle stays in TicketPAY.
-    payment_handle_type: text(record.payment_handle_translated) ?? text(record.payment_handle_type),
+    // `payment_handle` is the payment method code (e.g. `STDCC`); only
+    // code-shaped values are kept, a free-form handle never reaches the store.
+    payment_method_code: providerCode(record.payment_handle),
+    payment_method_label:
+      text(record.payment_handle_translated) ?? text(record.payment_handle_type),
     channel: text(record.channel),
     transaction_type: text(record.transaction_type),
     payout: bool(record.payout),
@@ -210,7 +269,8 @@ export const ticketpayFeeRow: Row<TicketpayFee> = (record, pseudonyms) => ({
     volume_amount_cents: integer(record.volume_amount_cents) ?? cents(record.volume_amount),
     currency_code: text(record.currency),
     payout: bool(record.payout),
-    payout_completed: bool(record.payout_done ?? record.payout_completed)
+    payout_completed: bool(record.payout_done ?? record.payout_completed),
+    percentage: bool(record.percentage)
   }
 });
 

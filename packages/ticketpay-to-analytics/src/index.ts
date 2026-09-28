@@ -552,6 +552,35 @@ const sourceDecimal = (value: string | number | null | undefined): string | unde
   return safeText(value ?? undefined);
 };
 
+/**
+ * TicketPAY reports campaign `revenue`, `sum_sales` and `average_cart` in
+ * cents (audit H16). The cent value is taken as is (rounded to whole cents)
+ * and the euro value is derived from it, never multiplied again.
+ */
+export const ticketpayCampaignCents = (
+  ...values: readonly (string | number | null | undefined)[]
+): number | undefined => {
+  for (const value of values) {
+    const decimal = sourceDecimal(value);
+    if (decimal === undefined || !/^-?\d+(\.\d+)?$/.test(decimal)) continue;
+    const rounded = Math.round(Number(decimal));
+    if (Number.isSafeInteger(rounded)) return rounded;
+  }
+  return undefined;
+};
+
+const euroFromCents = (value: number | undefined): string | undefined => {
+  if (value === undefined) return undefined;
+  const absolute = Math.abs(value);
+  return `${value < 0 ? "-" : ""}${Math.trunc(absolute / 100)}.${String(absolute % 100).padStart(2, "0")}`;
+};
+
+/** A payment method code such as `STDCC`; free-form handles are not codes. */
+const paymentMethodCode = (value: string | null | undefined): string | undefined => {
+  const code = safeText(value)?.toUpperCase();
+  return code !== undefined && /^[A-Z0-9_]{2,32}$/.test(code) ? code : undefined;
+};
+
 /** Provider times are source metadata, never the time our import observed a row. */
 const sourceCreatedAt = (record: TicketpayRecord): string | undefined => record.created_iso;
 
@@ -717,8 +746,17 @@ export const createTicketpayAnalyticsMapper = (
             sanitizeTicketpayDisplayUrl(record.link)
         )
       }),
-    projectCampaignMetric: (record) =>
-      ticketpayCampaignMetricProjectionSchema.parse({
+    projectCampaignMetric: (record) => {
+      const revenueCents = ticketpayCampaignCents(
+        record.revenue_cents,
+        record.sum_sales,
+        record.revenue
+      );
+      const averageCartCents = ticketpayCampaignCents(
+        record.average_cart_cents,
+        record.average_cart
+      );
+      return ticketpayCampaignMetricProjectionSchema.parse({
         ...common("campaign_metric_snapshot", record),
         campaignSourceId: requireSourceId(record.id, "campaign metric"),
         observedAt: fallbackObservedAt,
@@ -727,11 +765,12 @@ export const createTicketpayAnalyticsMapper = (
         ...optional("sales", record.sales ?? record.count_sales ?? undefined),
         ...optional("conversion", sourceDecimal(record.conversion)),
         ...optional("conversionRate", sourceDecimal(record.conversion_rate)),
-        ...optional("averageCart", sourceDecimal(record.average_cart)),
-        ...optional("averageCartCents", record.average_cart_cents ?? undefined),
-        ...optional("revenue", sourceDecimal(record.revenue) ?? sourceDecimal(record.sum_sales)),
-        ...optional("revenueCents", record.revenue_cents ?? undefined)
-      }),
+        ...optional("averageCart", euroFromCents(averageCartCents)),
+        ...optional("averageCartCents", averageCartCents),
+        ...optional("revenue", euroFromCents(revenueCents)),
+        ...optional("revenueCents", revenueCents)
+      });
+    },
     projectOrder: (record) =>
       ticketpayOrderProjectionSchema.parse({
         ...common("order", record),
@@ -756,11 +795,13 @@ export const createTicketpayAnalyticsMapper = (
         ...optional("sourceAmount", sourceDecimal(record.amount)),
         ...optional("amountCents", record.amount_cents),
         ...optional("currency", safeText(record.currency)),
+        // Same priority as the TicketPAY store's payment_method_label: the
+        // documented translation first, then the legacy name, then the code.
         ...optional(
           "paymentHandleCategory",
-          safeText(record.payment_handle_type) ??
-            safeText(record.payment_handle_translated) ??
-            safeText(record.payment_handle)
+          safeText(record.payment_handle_translated) ??
+            safeText(record.payment_handle_type) ??
+            paymentMethodCode(record.payment_handle)
         ),
         ...optional("channel", safeText(record.channel)),
         ...optional("transactionType", safeText(record.transaction_type)),

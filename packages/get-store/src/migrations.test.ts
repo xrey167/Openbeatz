@@ -92,6 +92,27 @@ describe("independent GET Store migrations", () => {
     expect(rates).toContain("ALTER TABLE get.get_tax_rate_project FORCE ROW LEVEL SECURITY");
   });
 
+  it("removes plain text from tickets and positions and stores payments (audit H1, B7)", async () => {
+    const fields = await readFile(migrationPath("0008_ticket_transaction_fields.sql"), "utf8");
+
+    expect(fields).toContain('ADD COLUMN "ticket_barcode_hmac" text');
+    expect(fields).toContain("get_transaction_item_tenant_ticket_barcode_idx");
+    expect(fields).toContain("get_transaction_item_validation_without_ean");
+    expect(fields).toContain("get_transaction_item_name_without_tag_number");
+    expect(fields).toContain("get_ticket_source_name_valid");
+    expect(fields).toContain("get_ticket_type_name_integration_only");
+    for (const column of ["payment_name", "payment_provider", "payment_brand", "payment_variant"])
+      expect(fields).toContain(`ADD COLUMN "${column}" text`);
+    // The flag is filled before the clear company name disappears.
+    expect(fields.indexOf("SET has_company_name")).toBeLessThan(
+      fields.indexOf('DROP COLUMN "holder_company_name"')
+    );
+    expect(fields.indexOf("SET source_name = 'manual'")).toBeLessThan(
+      fields.indexOf("get_ticket_source_name_valid")
+    );
+    expect(fields).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
   it("ships independent reader and writer roles without a direct base-table reader grant", async () => {
     const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
     const readerViews = await readFile(

@@ -26,20 +26,64 @@ PINs, IBANs and ticket links never reach the stores. Matching keys are
 domain-separated HMACs; the barcode and external-ticket-id domains are shared
 by both loaders, so the same barcode produces the same HMAC in both stores.
 
+Redeemed codes (`promo-code`), invoice numbers (`bill-number`), ticket
+barcodes of GET validations and type names of hand-made GET tickets
+(`ticket-type-name`) are HMACs as well; chip numbers in GET position names
+become `[tag]`.
+
+**Plain-text guard.** Every projected row is compared with the personal and
+secret values of its provider record (e-mail, names, street, barcodes,
+receipt and chip numbers). A column that still contains one of them is emptied
+before it is written and counted per `table.column`; the verification then
+fails. Values are never printed.
+
 A record the database rejects (constraint, missing parent) is rolled back to a
 savepoint and counted with the constraint name; the rest of the batch
-continues and the run ends as `partial`.
+continues and the run ends as `partial`. Records read before a provider error
+or an abort are still written.
+
+## Mapping version 2
+
+Every row the loader writes carries `mapping_version = 2` (records, revisions,
+mirror rows, scope and run). Version 2 adds the commercial TicketPAY fields
+(payment method code, redeemed code, campaign, language, ticket line,
+personalization, original price, ticket fee, VAT, fee percentage), the GET
+payment fields and ticket credits, and fixes the campaign amounts (audit H16):
+TicketPAY reports `revenue`, `sum_sales` and `average_cart` in cents, so
+`revenue_cents = revenue_cents ?? sum_sales ?? revenue` (rounded) and
+`revenue = revenue_cents / 100`; `average_cart` likewise. After migrating the
+stores, re-import all events and projects so every row is rewritten.
+
+## Parent links
+
+Optional parent links are resolved after every TicketPAY event and every GET
+project, once more across all events at the end, and also when a run aborts
+(in `finally`), so a broken history run leaves no unlinked rows behind. A
+link whose source id disappeared is cleared. Besides the foreign keys this
+covers the predecessor ticket (`parent_ticket_row_id`), the cancelled record
+of a cancellation (`related_record_row_id`, per `related_resource`) and the
+campaign of an order (only when exactly one campaign of the same event
+matches `campaign_code` by id, link slug or name).
 
 ## Verification
 
 After loading, the tool prints counts and ratios only:
 
-- API records read versus rows written and rows present per mirror table;
+- API records read versus rows written and rows present per mirror table,
+  and per TicketPAY event and GET project (completeness per event);
 - the sum of TicketPAY order amounts and GET real credits, API versus store;
-- foreign-key resolution (ticket → order/product/event, payment → order,
-  tag assignment → GET ticket, position → accounting category);
-- bridge coverage: GET tickets from TicketPAY whose barcode HMAC equals a
-  loaded TicketPAY ticket, and chip sessions that have transactions.
+- foreign-key resolution (ticket → order/product/event/predecessor, payment →
+  order, cancellation → cancelled record, tag assignment → GET ticket,
+  position → accounting category) and, per event, a check that no link is
+  open although its parent is loaded;
+- per event: campaign revenue ≤ paid order volume (H16), paid orders with a
+  payment method code, shop orders whose amount equals Σ (price + ticket fee);
+- the plain-text guard over the stores: e-mail addresses in any text column,
+  clear ticket barcodes of GET validations, chip numbers in position names,
+  staff names as ticket source, type names of hand-made tickets;
+- bridge coverage measured from both stores (barcode and external-id HMAC),
+  independent of what the run read; "nicht gemessen" without the TicketPAY
+  store and without TicketPAY data in the run.
 
 It exits with code 2 when a check fails.
 
@@ -73,3 +117,7 @@ node packages/source-store-loader/dist/cli.cjs --env-file .env --only-get --deri
 
 Run the store migrations first (`pnpm --filter @openbeatz/ticketpay-store migrate`,
 `pnpm --filter @openbeatz/get-store migrate`).
+
+The PostgreSQL round-trip test (`src/store.test.ts`: migrations with rows of
+mapping version 1, backfills, load with synthetic records, verification) runs
+when `SOURCE_STORE_TEST_DATABASE_URL` points to an empty scratch database.

@@ -10,13 +10,22 @@ import type {
 
 import type { MirrorRow } from "./mirror.js";
 import type { Pseudonymizer } from "./pseudonym.js";
-import { decimal, requireSourceId, sourceId, text, timestamp } from "./values.js";
+import {
+  decimal,
+  requireSourceId,
+  sourceId,
+  text,
+  timestamp,
+  withoutTagNumbers
+} from "./values.js";
 
 /**
  * Allowlisted GET projections for `@openbeatz/get-store`. Holder names,
  * e-mail, phone, address, birth date, free-form assignment data, invoice URLs
  * and raw barcodes, tag numbers or receipt numbers never reach the store;
- * matching keys are stored as domain-separated HMACs.
+ * matching keys are stored as domain-separated HMACs. The barcode a
+ * `TicketValidation` position carries in `productEan` is stored only as
+ * `ticket_barcode_hmac`, chip numbers in position names become `[tag]`.
  */
 const project = (projectId: string) => ({
   columns: { project_source_id: projectId },
@@ -63,8 +72,11 @@ export const getTaxRateRow = (record: GetTaxRate, pseudonyms: Pseudonymizer): Mi
 export const ticketSourceName = (value: unknown): string | null => {
   const name = text(value);
   if (name === null) return null;
-  return /^[A-Za-z]+Api_\d+$/.test(name) ? name : "manual";
+  return INTEGRATION_SOURCE_NAME.test(name) ? name : "manual";
 };
+
+/** Name of an importing integration, e.g. `TicketpayNewApi_118605`. */
+export const INTEGRATION_SOURCE_NAME = /^[A-Za-z]+Api_\d+$/;
 
 export const getTicketRow = (
   record: GetTicket,
@@ -72,6 +84,9 @@ export const getTicketRow = (
   projectId: string
 ): MirrorRow => {
   const scope = project(projectId);
+  const sourceName = ticketSourceName(record.sourceName);
+  // Type names of hand-made tickets can name a company or a person (audit H1/M11).
+  const fromIntegration = sourceName !== null && sourceName !== "manual";
   return {
     ...identity("tickets", record.id, pseudonyms, record.updateDate),
     columns: {
@@ -79,10 +94,14 @@ export const getTicketRow = (
       external_id_hmac: pseudonyms.optional("ticket-external-id", record.externalId),
       barcode_hmac: pseudonyms.optional("ticket-barcode", record.barcode),
       master_barcode_hmac: pseudonyms.optional("ticket-barcode", record.masterBarcode),
-      ticket_type_name: text(record.ticketTypeName),
+      ticket_type_name: fromIntegration ? text(record.ticketTypeName) : null,
+      ticket_type_name_hmac: pseudonyms.optional("ticket-type-name", record.ticketTypeName),
+      ticket_type_alias: fromIntegration ? text(record.ticketTypeAlias) : null,
       cancelled: record.cancelled,
-      holder_company_name: text(record.companyName),
-      source_name: ticketSourceName(record.sourceName)
+      has_company_name: text(record.companyName) !== null,
+      source_name: sourceName,
+      real_credits: decimal(record.realCredits),
+      gift_credits: decimal(record.giftCredits)
     },
     requiredParents: scope.requiredParents
   };
@@ -135,48 +154,66 @@ export const getTransactionRow = (
       server_received_at: timestamp(record.serverReceiveDate),
       receipt_number_hmac: pseudonyms.optional("receipt-number", record.receiptNr),
       transaction_type: record.type,
-      tag_session_hmac: pseudonyms.optional("tag-session", record.tagSession)
+      tag_session_hmac: pseudonyms.optional("tag-session", record.tagSession),
+      payment_name: paymentLabel(record.payment?.name),
+      payment_provider: paymentLabel(record.payment?.provider),
+      payment_brand: paymentLabel(record.payment?.brand),
+      payment_variant: paymentLabel(record.payment?.variant)
     },
     requiredParents: scope.requiredParents
   };
 };
+
+const paymentLabel = (value: unknown): string | null => {
+  const label = text(value);
+  return label === null || label.length > 100 ? null : label;
+};
+
+/** Position type whose `productEan` is the scanned ticket's barcode, not a product EAN. */
+export const TICKET_VALIDATION_ITEM_TYPE = "TicketValidation";
 
 export const getTransactionItemRow = (
   item: GetTransactionItem,
   ordinal: number,
   transaction: GetTransaction,
   pseudonyms: Pseudonymizer
-): MirrorRow => ({
-  ...identity(
-    "transaction_items",
-    requireSourceId(item.id, "GET transaction item"),
-    pseudonyms,
-    transaction.updateDate
-  ),
-  columns: {
-    transaction_source_id: transaction.id,
-    item_ordinal: ordinal,
-    item_type: item.type,
-    product_source_id: sourceId(item.productId),
-    product_variant_source_id: sourceId(item.productVariantId),
-    product_key: text(item.productKey),
-    product_variant_key: text(item.productVariantKey),
-    product_ean: text(item.productEan),
-    name: text(item.name),
-    item_count: typeof item.count === "number" ? String(item.count) : null,
-    item_total_credits_gross: decimal(item.itemTotalCreditsGross),
-    item_real_credits_gross: decimal(item.itemRealCreditsGross),
-    item_gift_credits_gross: decimal(item.itemGiftCreditsGross),
-    item_currency_value_gross: decimal(item.itemCurrencyValueGross),
-    tax_rate: decimal(item.taxRateRate),
-    tax_rate_name: text(item.taxRateName),
-    accounting_category_source_id: sourceId(item.accountingCategoryId),
-    accounting_category_name: text(item.accountingCategoryName)
-  },
-  requiredParents: [
-    { column: "transaction_row_id", table: "get.get_transaction", sourceId: transaction.id }
-  ]
-});
+): MirrorRow => {
+  const validation = item.type === TICKET_VALIDATION_ITEM_TYPE;
+  return {
+    ...identity(
+      "transaction_items",
+      requireSourceId(item.id, "GET transaction item"),
+      pseudonyms,
+      transaction.updateDate
+    ),
+    columns: {
+      transaction_source_id: transaction.id,
+      item_ordinal: ordinal,
+      item_type: item.type,
+      product_source_id: sourceId(item.productId),
+      product_variant_source_id: sourceId(item.productVariantId),
+      product_key: text(item.productKey),
+      product_variant_key: text(item.productVariantKey),
+      product_ean: validation ? null : text(item.productEan),
+      ticket_barcode_hmac: validation
+        ? pseudonyms.optional("ticket-barcode", item.productEan)
+        : null,
+      name: withoutTagNumbers(item.name),
+      item_count: typeof item.count === "number" ? String(item.count) : null,
+      item_total_credits_gross: decimal(item.itemTotalCreditsGross),
+      item_real_credits_gross: decimal(item.itemRealCreditsGross),
+      item_gift_credits_gross: decimal(item.itemGiftCreditsGross),
+      item_currency_value_gross: decimal(item.itemCurrencyValueGross),
+      tax_rate: decimal(item.taxRateRate),
+      tax_rate_name: text(item.taxRateName),
+      accounting_category_source_id: sourceId(item.accountingCategoryId),
+      accounting_category_name: text(item.accountingCategoryName)
+    },
+    requiredParents: [
+      { column: "transaction_row_id", table: "get.get_transaction", sourceId: transaction.id }
+    ]
+  };
+};
 
 /**
  * GET master data derived from mirrored movements. The project's key sees no

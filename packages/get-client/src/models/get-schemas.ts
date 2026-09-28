@@ -148,7 +148,12 @@ export const ticketSchema = z
     id: guidSchema,
     externalId: optionalString,
     ticketTypeName: optionalString,
+    /** Alias of the ticket type; for TicketPAY tickets a copy of the TicketPAY product name. */
+    ticketTypeAlias: optionalString,
     cancelled: z.boolean(),
+    /** Credits loaded onto the chip with the ticket (real and gift part). */
+    realCredits: decimalSchema.nullish(),
+    giftCredits: decimalSchema.nullish(),
     updateDate: dateTimeSchema,
     details: optionalString,
     barcode: optionalString,
@@ -330,7 +335,8 @@ export const isGetTaxRate = isWithSchema<GetTaxRate>(taxRateSchema);
 
 export const tagAssignmentTypeSchema = z.enum(["Accredit", "TicketScan"]);
 export const tagAssignmentStatusSchema = z.enum(["Ok", "Revoked"]);
-export const genderSchema = z.enum(["Unknown", "Female", "Male", "Various"]);
+/** GET documents four values; live data also carries `Unspecified`. */
+export const genderSchema = z.enum(["Unknown", "Female", "Male", "Various", "Unspecified"]);
 export type GetTagAssignmentType = z.infer<typeof tagAssignmentTypeSchema>;
 export type GetTagAssignmentStatus = z.infer<typeof tagAssignmentStatusSchema>;
 export type GetGender = z.infer<typeof genderSchema>;
