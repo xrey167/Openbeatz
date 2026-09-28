@@ -11,6 +11,15 @@ ALTER TABLE "get"."get_transaction" ADD COLUMN "payment_variant" text;--> statem
 CREATE INDEX "get_transaction_item_tenant_ticket_barcode_idx" ON "get"."get_transaction_item" USING btree ("tenant_key","ticket_barcode_hmac");--> statement-breakpoint
 -- Hand-written part (audit H1, B7, M10, M15).
 
+-- 0001 forces row level security even for the table owner, and a migration
+-- sets no app.tenant_key. Without lifting FORCE, every backfill UPDATE below
+-- would see 0 rows for an owner without BYPASSRLS (managed PostgreSQL) and the
+-- following CHECKs would fail on the untouched rows. FORCE is lifted only
+-- inside this migration's transaction (same pattern as analytics-store 0002)
+-- and restored at the end of the hand-written part.
+ALTER TABLE get.get_ticket NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE get.get_transaction_item NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+
 -- H1: `sourceName` of hand-made tickets names the staff member. Only the
 -- integration name is kept; everything else becomes `manual`.
 UPDATE get.get_ticket
@@ -59,15 +68,37 @@ ALTER TABLE get.get_transaction_item
   ADD CONSTRAINT get_transaction_item_barcode_only_on_validation
   CHECK (ticket_barcode_hmac IS NULL OR item_type = 'TicketValidation');--> statement-breakpoint
 
--- H1: chip swaps, repairs and money transfers carry chip numbers in their
--- position name (e.g. "…, <tag> -> <tag>"). Chip numbers are identifiers of
--- a person's wristband and are replaced by a placeholder.
+-- H1: chip swaps and money transfers carry chip numbers in their position
+-- name (e.g. "…, <tag> -> <tag>"). Chip numbers are identifiers of a person's
+-- wristband and are replaced by a placeholder. Only these position types are
+-- touched, so EAN or article numbers in the names of other positions survive.
+-- The loader uses the same list (TAG_NUMBER_ITEM_TYPES).
 UPDATE get.get_transaction_item
    SET name = regexp_replace(name, '\m[0-9A-Fa-f]{12,20}\M', '[tag]', 'g')
- WHERE name ~ '\m[0-9A-Fa-f]{12,20}\M';--> statement-breakpoint
+ WHERE item_type IN ('MoneyTransfer', 'TagRestoreToNewTagDest', 'TagRestoreToNewTagSrc')
+   AND name ~ '\m[0-9A-Fa-f]{12,20}\M';--> statement-breakpoint
 ALTER TABLE get.get_transaction_item
   ADD CONSTRAINT get_transaction_item_name_without_tag_number
-  CHECK (name IS NULL OR name !~ '\m[0-9A-Fa-f]{12,20}\M');--> statement-breakpoint
+  CHECK (
+    name IS NULL
+    OR item_type NOT IN ('MoneyTransfer', 'TagRestoreToNewTagDest', 'TagRestoreToNewTagSrc')
+    OR name !~ '\m[0-9A-Fa-f]{12,20}\M'
+  );--> statement-breakpoint
+
+-- H1: a clear product_ean is kept only where it identifies a product
+-- (SellProduct, TopupProduct: GTIN or PLU of a good). Every other position
+-- type, including types GET adds later, stores no clear EAN; the loader uses
+-- the same list (PRODUCT_EAN_ITEM_TYPES).
+UPDATE get.get_transaction_item
+   SET product_ean = NULL
+ WHERE product_ean IS NOT NULL
+   AND item_type NOT IN ('SellProduct', 'TopupProduct');--> statement-breakpoint
+ALTER TABLE get.get_transaction_item
+  ADD CONSTRAINT get_transaction_item_product_ean_types
+  CHECK (product_ean IS NULL OR item_type IN ('SellProduct', 'TopupProduct'));--> statement-breakpoint
+
+ALTER TABLE get.get_ticket FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE get.get_transaction_item FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 
 -- B7: payment method of a transaction; short labels only.
 ALTER TABLE get.get_transaction

@@ -172,6 +172,14 @@ const paymentLabel = (value: unknown): string | null => {
 /** Position type whose `productEan` is the scanned ticket's barcode, not a product EAN. */
 export const TICKET_VALIDATION_ITEM_TYPE = "TicketValidation";
 
+/**
+ * Position types whose `productEan` is a product identifier (GTIN or PLU of a
+ * sold good or top-up product) and is kept in clear text (audit H1, decision
+ * in 5.3). Any other type, including types GET adds later, gets no clear EAN;
+ * the get-store CHECK `get_transaction_item_product_ean_types` enforces it.
+ */
+export const PRODUCT_EAN_ITEM_TYPES: ReadonlySet<string> = new Set(["SellProduct", "TopupProduct"]);
+
 export const getTransactionItemRow = (
   item: GetTransactionItem,
   ordinal: number,
@@ -194,11 +202,11 @@ export const getTransactionItemRow = (
       product_variant_source_id: sourceId(item.productVariantId),
       product_key: text(item.productKey),
       product_variant_key: text(item.productVariantKey),
-      product_ean: validation ? null : text(item.productEan),
+      product_ean: PRODUCT_EAN_ITEM_TYPES.has(item.type) ? text(item.productEan) : null,
       ticket_barcode_hmac: validation
         ? pseudonyms.optional("ticket-barcode", item.productEan)
         : null,
-      name: withoutTagNumbers(item.name),
+      name: withoutTagNumbers(item.name, item.type),
       item_count: typeof item.count === "number" ? String(item.count) : null,
       item_total_credits_gross: decimal(item.itemTotalCreditsGross),
       item_real_credits_gross: decimal(item.itemRealCreditsGross),

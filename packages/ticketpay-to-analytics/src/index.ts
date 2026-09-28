@@ -575,10 +575,14 @@ const euroFromCents = (value: number | undefined): string | undefined => {
   return `${value < 0 ? "-" : ""}${Math.trunc(absolute / 100)}.${String(absolute % 100).padStart(2, "0")}`;
 };
 
-/** A payment method code such as `STDCC`; free-form handles are not codes. */
+/**
+ * A payment method code such as `STDCC`, checked as delivered (two to eight
+ * upper-case letters, the store's rule); free-form handles and payment
+ * references are not codes.
+ */
 const paymentMethodCode = (value: string | null | undefined): string | undefined => {
-  const code = safeText(value)?.toUpperCase();
-  return code !== undefined && /^[A-Z0-9_]{2,32}$/.test(code) ? code : undefined;
+  const code = safeText(value);
+  return code !== undefined && /^[A-Z]{2,8}$/.test(code) ? code : undefined;
 };
 
 /** Provider times are source metadata, never the time our import observed a row. */

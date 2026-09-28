@@ -98,6 +98,17 @@ describe("independent TicketPAY Store migrations", () => {
       expect(fields).toContain(`ADD COLUMN "${column}"`);
     expect(fields).toContain('RENAME COLUMN "payment_handle_type" TO "payment_method_label"');
     expect(fields).toContain('DROP COLUMN "bill_number"');
+    // Backfills lift FORCE RLS for the owner and restore it (owner without BYPASSRLS).
+    for (const table of ["tp_shop_order", "tp_ticket", "tp_cancellation", "tp_campaign"]) {
+      const lifted = fields.indexOf(`ALTER TABLE ticketpay.${table} NO FORCE ROW LEVEL SECURITY`);
+      const restored = fields.indexOf(`ALTER TABLE ticketpay.${table} FORCE ROW LEVEL SECURITY`);
+      expect(lifted).toBeGreaterThan(-1);
+      expect(restored).toBeGreaterThan(fields.lastIndexOf("UPDATE ticketpay."));
+    }
+    expect(fields.indexOf("NO FORCE ROW LEVEL SECURITY")).toBeLessThan(
+      fields.indexOf("UPDATE ticketpay.")
+    );
+    expect(fields).toContain("payment_method_code ~ '^[A-Z]{2,8}$'");
     for (const index of [
       "tp_ticket_tenant_order_idx",
       "tp_fee_tenant_order_idx",

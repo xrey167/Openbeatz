@@ -89,13 +89,13 @@ storing the barcode itself; the column only accepts 64 lowercase hex digits.
 Migration `0007_ticketpay_store_order_ticket_commercial_fields` closes the
 audit gaps B5, B6, B7, H1, H2, H13, H15, H16 and M2:
 
-| Table             | New columns                                                                                                                                                                                                                                                                                                                   |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tp_shop_order`   | `payment_method_code` (`payment_method`, e.g. `STDCC`, `KLPL`), `used_code_hmac` (domain `promo-code`, trimmed and upper-cased), `bill_number_hmac` (domain `bill-number`), `campaign_code`, `campaign_row_id` (only when exactly one campaign of the event matches), `language_code` (ISO 639-1)                             |
-| `tp_ticket`       | `parent_ticket_source_id`/`parent_ticket_row_id` (predecessor of a re-personalized or resold ticket), `channel`, `personalize`, `personalize_status`, `personalization_due`, `ticket_name`, `original_price(_cents)`, `ticket_fee(_cents)`, `vat_percentage`, `external_ticket_id_hmac` (= `get.get_ticket.external_id_hmac`) |
-| `tp_transaction`  | `payment_method_code` (from `payment_handle`, code-shaped values only); `payment_handle_type` is renamed to `payment_method_label` (the translated name)                                                                                                                                                                      |
-| `tp_fee`          | `percentage` (whether `rate` is a percentage)                                                                                                                                                                                                                                                                                 |
-| `tp_cancellation` | `related_record_row_id` is now resolved per `related_resource` (ticket or order)                                                                                                                                                                                                                                              |
+| Table             | New columns                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tp_shop_order`   | `payment_method_code` (`payment_method` as delivered, two to eight upper-case letters, e.g. `STDCC`, `KLPL`), `used_code_hmac` (domain `promo-code`, trimmed and upper-cased), `bill_number_hmac` (domain `bill-number`), `campaign_code` (at most 200 characters, longer values are dropped), `campaign_row_id` (only when exactly one campaign of the event matches), `language_code` (ISO 639-1) |
+| `tp_ticket`       | `parent_ticket_source_id`/`parent_ticket_row_id` (predecessor of a re-personalized or resold ticket), `channel`, `personalize`, `personalize_status`, `personalization_due`, `ticket_name`, `original_price(_cents)`, `ticket_fee(_cents)`, `vat_percentage`, `external_ticket_id_hmac` (= `get.get_ticket.external_id_hmac`)                                                                       |
+| `tp_transaction`  | `payment_method_code` (from `payment_handle`, code-shaped values only); `payment_handle_type` is renamed to `payment_method_label` (the translated name)                                                                                                                                                                                                                                            |
+| `tp_fee`          | `percentage` (whether `rate` is a percentage)                                                                                                                                                                                                                                                                                                                                                       |
+| `tp_cancellation` | `related_record_row_id` is now resolved per `related_resource` (ticket or order)                                                                                                                                                                                                                                                                                                                    |
 
 New indexes: `(tenant_key, order_row_id)` on `tp_ticket` and `tp_fee`
 (`tp_transaction` already has `tp_transaction_tenant_order_created_idx` with
@@ -119,6 +119,17 @@ Backfills with existing data:
 Parent row ids (`parent_ticket_row_id`, `campaign_row_id`,
 `related_record_row_id`) have no pair check: the loader writes the source id
 first and resolves or clears the row id after every event.
+
+**Upgrading a store with data.** Stop every loader process first, or bring it
+to mapping version 2: an old loader still writes `bill_number` and
+`payment_handle_type`, which no longer exist, and its order and payment rows
+would be missing (counted as `rejected`). Let a running load finish; a free
+lock is not enough. Apply the migrations in one transaction (the migrator, or
+`psql -v ON_ERROR_STOP=1 --single-transaction -f …`). The backfills lift
+`FORCE ROW LEVEL SECURITY` on `tp_shop_order`, `tp_ticket`, `tp_cancellation`
+and `tp_campaign` only inside that transaction and restore it at the end, so
+they also work for a table owner without `BYPASSRLS` (managed PostgreSQL).
+Then re-import with mapping version 2.
 
 `ticketpay_history.tp_source_revision` therefore keeps a revision hash and the
 names of changed allowlisted fields, rather than a mutable JSON dump of a

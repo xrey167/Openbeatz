@@ -42,8 +42,15 @@ Migration `0008_ticket_transaction_fields` (audit H1, B7, M10, M15):
   `product_ean` stays `NULL` for validations (CHECK
   `get_transaction_item_validation_without_ean`, index
   `get_transaction_item_tenant_ticket_barcode_idx`).
-- Chip numbers in position names (chip swaps, repairs, money transfers) are
-  replaced by `[tag]`; CHECK `get_transaction_item_name_without_tag_number`.
+- A clear `product_ean` is kept only for `SellProduct` and `TopupProduct`,
+  where it is the GTIN or PLU of a good and carries no personal data (audit
+  H1, decision in section 5.3). Every other position type, including types
+  GET adds later, stores no clear EAN (CHECK
+  `get_transaction_item_product_ean_types`). `get_product` keeps `ean_hmac`.
+- Chip numbers in the names of chip positions (`MoneyTransfer`,
+  `TagRestoreToNewTagDest`, `TagRestoreToNewTagSrc`) are replaced by `[tag]`;
+  CHECK `get_transaction_item_name_without_tag_number` covers these types only,
+  so EAN or article numbers in other position names stay intact.
 - `get_transaction.payment_name`, `payment_provider`, `payment_brand`,
   `payment_variant` from the transaction's `payment`.
 - `get_ticket.source_name` is an integration name (`<Name>Api_<id>`) or
@@ -60,6 +67,17 @@ type names of hand-made tickets are removed, the company flag is derived
 before the column is dropped, clear barcodes of validations are removed and
 chip numbers in names are replaced. HMACs (barcode of validations, type name)
 cannot be computed in SQL and arrive with the re-import (mapping version 2).
+
+**Upgrading a store with data.** Stop every loader process first, or bring it
+to mapping version 2: an old loader writes columns that no longer exist or
+values the new CHECKs reject, and those rows would be missing (counted as
+`rejected`). Let a running load finish; a free lock is not enough. Apply the
+migrations in one transaction (the migrator, or
+`psql -v ON_ERROR_STOP=1 --single-transaction -f …`). The backfills lift
+`FORCE ROW LEVEL SECURITY` on the tables they update only inside that
+transaction and restore it at the end, so they also work for a table owner
+without `BYPASSRLS` (managed PostgreSQL). Then re-import with mapping
+version 2.
 
 ### Tax rates across projects (migration 0007)
 

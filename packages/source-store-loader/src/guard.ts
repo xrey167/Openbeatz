@@ -31,7 +31,19 @@ const SENSITIVE_KEYS = new Set([
   "customer_ip",
   "invoiceUrl",
   "invoicePdfUrl",
-  "ticket_link"
+  "ticket_link",
+  // Audit H1: company and contact names, staff names, invoice numbers and
+  // redeemed codes (stored only as flag or HMAC).
+  "company_name",
+  "companyName",
+  "contactName",
+  "contactEmail",
+  "workerGivenName",
+  "workerFamilyName",
+  "operatorGivenName",
+  "operatorFamilyName",
+  "bill_number",
+  "used_code"
 ]);
 
 /** Short or letter-free values (house numbers, postcodes, amounts) are too ambiguous to compare. */

@@ -28,6 +28,17 @@ CREATE INDEX "tp_ticket_tenant_parent_ticket_idx" ON "ticketpay"."tp_ticket" USI
 CREATE INDEX "tp_ticket_tenant_external_id_hmac_idx" ON "ticketpay"."tp_ticket" USING btree ("tenant_key","external_ticket_id_hmac");--> statement-breakpoint
 -- Hand-written part (audit B5, B6, B7, H1, H2, H13, H15, H16, M2, M19).
 
+-- 0001 forces row level security even for the table owner, and a migration
+-- sets no app.tenant_key. Without lifting FORCE, every backfill UPDATE below
+-- would silently touch 0 rows for an owner without BYPASSRLS (managed
+-- PostgreSQL). FORCE is lifted only inside this migration's transaction
+-- (same pattern as analytics-store 0002) and restored at the end. tp_ticket
+-- is read by the cancellation backfill and needs the same treatment.
+ALTER TABLE ticketpay.tp_shop_order NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_ticket NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_cancellation NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_campaign NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+
 -- B7: the column always held the translated payment method name, never a
 -- handle type. The code itself goes to payment_method_code.
 ALTER TABLE "ticketpay"."tp_transaction" RENAME COLUMN "payment_handle_type" TO "payment_method_label";--> statement-breakpoint
@@ -45,7 +56,7 @@ ALTER TABLE ticketpay.tp_shop_order
   ADD CONSTRAINT tp_shop_order_used_code_hmac_format
   CHECK (used_code_hmac IS NULL OR used_code_hmac ~ '^[a-f0-9]{64}$'),
   ADD CONSTRAINT tp_shop_order_payment_method_code_format
-  CHECK (payment_method_code IS NULL OR payment_method_code ~ '^[A-Z0-9_]{2,32}$'),
+  CHECK (payment_method_code IS NULL OR payment_method_code ~ '^[A-Z]{2,8}$'),
   ADD CONSTRAINT tp_shop_order_language_code_format
   CHECK (language_code IS NULL OR language_code ~ '^[a-z]{2}$'),
   ADD CONSTRAINT tp_shop_order_campaign_code_valid
@@ -53,7 +64,7 @@ ALTER TABLE ticketpay.tp_shop_order
 
 ALTER TABLE ticketpay.tp_transaction
   ADD CONSTRAINT tp_transaction_payment_method_code_format
-  CHECK (payment_method_code IS NULL OR payment_method_code ~ '^[A-Z0-9_]{2,32}$');--> statement-breakpoint
+  CHECK (payment_method_code IS NULL OR payment_method_code ~ '^[A-Z]{2,8}$');--> statement-breakpoint
 
 ALTER TABLE ticketpay.tp_ticket
   ADD CONSTRAINT tp_ticket_external_ticket_id_hmac_format
@@ -116,4 +127,9 @@ UPDATE ticketpay.tp_campaign
    AND (
      (revenue IS NOT NULL AND revenue_cents = round(revenue * 100))
      OR (average_cart IS NOT NULL AND average_cart_cents = round(average_cart * 100))
-   );
+   );--> statement-breakpoint
+
+ALTER TABLE ticketpay.tp_shop_order FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_ticket FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_cancellation FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE ticketpay.tp_campaign FORCE ROW LEVEL SECURITY;

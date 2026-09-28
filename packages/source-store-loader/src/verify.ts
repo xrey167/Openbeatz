@@ -1,6 +1,8 @@
 import type { Pool } from "pg";
 
+import { PRODUCT_EAN_ITEM_TYPES } from "./get-mapping.js";
 import type { ResourceLoadResult, SourceFacts } from "./load.js";
+import { TAG_NUMBER_ITEM_TYPES } from "./values.js";
 
 export interface VerificationCheck {
   readonly name: string;
@@ -61,6 +63,12 @@ const ratio = async (
 const EMAIL_PATTERN = "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}";
 /** A chip (tag) number: 12–20 hex digits as a word. */
 const TAG_NUMBER_PATTERN = "\\m[0-9A-Fa-f]{12,20}\\M";
+/** A chip-like number outside chip positions: 12–20 hex digits with at least one letter and one digit. */
+const CHIP_LIKE_PATTERN = "\\m(?=[0-9A-Fa-f]*[A-Fa-f])(?=[0-9A-Fa-f]*[0-9])[0-9A-Fa-f]{12,20}\\M";
+const sqlList = (values: Iterable<string>): string =>
+  [...values].map((value) => `'${value.replace(/'/g, "''")}'`).join(", ");
+const CHIP_ITEM_TYPES = sqlList(TAG_NUMBER_ITEM_TYPES);
+const EAN_ITEM_TYPES = sqlList(PRODUCT_EAN_ITEM_TYPES);
 const INTEGRATION_SOURCE_NAME = "^[A-Za-z]+Api_[0-9]+$";
 
 export interface PlaintextFinding {
@@ -116,8 +124,16 @@ export const plaintextFindings = async (
         "SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1 AND item_type = 'TicketValidation' AND product_ean IS NOT NULL"
       ],
       [
+        "Klartext-EAN bei Positionstyp ohne Produktbezug",
+        `SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1 AND product_ean IS NOT NULL AND item_type NOT IN (${EAN_ITEM_TYPES})`
+      ],
+      [
         "Chipnummer in Positionsnamen",
-        `SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1 AND name ~ '${TAG_NUMBER_PATTERN}'`
+        `SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1 AND item_type IN (${CHIP_ITEM_TYPES}) AND name ~ '${TAG_NUMBER_PATTERN}'`
+      ],
+      [
+        "Mögliche Chipnummer in anderen Positionsnamen",
+        `SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1 AND item_type NOT IN (${CHIP_ITEM_TYPES}) AND name ~ '${CHIP_LIKE_PATTERN}'`
       ],
       [
         "Freitext statt Integrationsname in get_ticket.source_name",

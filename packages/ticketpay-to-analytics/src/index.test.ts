@@ -242,12 +242,18 @@ describe("TicketPAY analytics projections", () => {
     });
     const withCode = mapper.projectTransaction({
       id: 6,
-      payment_handle: "klpl",
+      payment_handle: "KLPL",
       updated_iso: "2026-09-25T12:00:00.000Z"
     });
     const freeText = mapper.projectTransaction({
       id: 7,
       payment_handle: "not a code",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    // A payment reference is not upper-cased into a code.
+    const reference = mapper.projectTransaction({
+      id: 8,
+      payment_handle: "pi_3AbCdEfGhIjKlMnOpQrStUvW",
       updated_iso: "2026-09-25T12:00:00.000Z"
     });
 
@@ -256,5 +262,6 @@ describe("TicketPAY analytics projections", () => {
     expect(ticketpayCampaignCents(null, "12.6")).toBe(13);
     expect(withCode).toMatchObject({ paymentHandleCategory: "KLPL" });
     expect(freeText).not.toHaveProperty("paymentHandleCategory");
+    expect(reference).not.toHaveProperty("paymentHandleCategory");
   });
 });

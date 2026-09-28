@@ -24,6 +24,7 @@ import {
   integer,
   jsonObject,
   languageCode,
+  boundedText,
   providerCode,
   requireSourceId,
   sourceId,
@@ -31,6 +32,9 @@ import {
   timestamp,
   wholeCents
 } from "./values.js";
+
+/** Upper bound of `tp_shop_order.campaign_code` (CHECK `tp_shop_order_campaign_code_valid`). */
+export const CAMPAIGN_CODE_MAX_LENGTH = 200;
 
 /**
  * Allowlisted TicketPAY projections for `@openbeatz/ticketpay-store`. Names,
@@ -177,7 +181,7 @@ export const ticketpayOrderRow: Row<TicketpayOrder> = (record, pseudonyms) => ({
     bill_number_hmac: pseudonyms.optional("bill-number", record.bill_number),
     payment_method_code: providerCode(record.payment_method),
     used_code_hmac: promoCodeHmac(record.used_code, pseudonyms),
-    campaign_code: text(record.campaign),
+    campaign_code: boundedText(record.campaign, CAMPAIGN_CODE_MAX_LENGTH),
     language_code: languageCode(record.language)
   }
 });

@@ -26,6 +26,7 @@ import {
   ticketpayVoucherRow
 } from "./index.js";
 import {
+  boundedText,
   cents,
   displayUrl,
   enumValue,
@@ -168,7 +169,7 @@ describe("TicketPAY commercial fields (mapping version 2)", () => {
         event_id: 118605,
         channel: "shop",
         paid: true,
-        payment_method: "klpl",
+        payment_method: "KLPL",
         used_code: " xc23xs2 ",
         campaign: 4711,
         language: "de-DE",
@@ -188,6 +189,18 @@ describe("TicketPAY commercial fields (mapping version 2)", () => {
     expect(order.columns).not.toHaveProperty("bill_number");
     expect(JSON.stringify(order)).not.toContain("RE-2026-000123");
     expectNoPersonalData(order);
+  });
+
+  it("drops an overlong campaign value instead of losing the whole order", () => {
+    const order = ticketpayOrderRow(
+      { id: 3256522, event_id: 118605, campaign: "c".repeat(201), payment_method: "klpl" },
+      pseudonyms
+    );
+
+    expect(order.columns.campaign_code).toBeNull();
+    // Codes are checked as delivered; a lower-case value is not a TicketPAY code.
+    expect(order.columns.payment_method_code).toBeNull();
+    expect(order.columns.event_source_id).toBe("118605");
   });
 
   it("stores the ticket line, personalization and commercial ticket fields", () => {
@@ -303,6 +316,49 @@ describe("plain-text guard", () => {
     expect(guarded.row.columns.ticket_name).toBeNull();
     expect(guarded.row.columns.barcode_hmac).toBe(row.columns.barcode_hmac);
     expect(guardPlaintext(row, []).row).toBe(row);
+  });
+
+  it("knows company names, staff names, invoice numbers and redeemed codes (audit H1)", () => {
+    const order = {
+      id: 3256523,
+      event_id: 118605,
+      company_name: "Beispiel Veranstaltungs GmbH",
+      bill_number: "RE-2026-000999",
+      used_code: "CREW2026",
+      campaign: "Beispiel Veranstaltungs GmbH RE-2026-000999 CREW2026"
+    };
+    const secrets = sensitiveValues(order);
+
+    expect(secrets).toEqual(
+      expect.arrayContaining(["Beispiel Veranstaltungs GmbH", "RE-2026-000999", "CREW2026"])
+    );
+    expect(
+      sensitiveValues({
+        companyName: "Muster AG",
+        contactName: "Erika Beispiel",
+        contactEmail: "kontakt@example.test",
+        workerGivenName: "Beispielvorname",
+        workerFamilyName: "Beispielname",
+        operatorGivenName: "Testvorname",
+        operatorFamilyName: "Testname"
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        "Muster AG",
+        "Erika Beispiel",
+        "kontakt@example.test",
+        "Beispielvorname",
+        "Beispielname",
+        "Testvorname",
+        "Testname"
+      ])
+    );
+
+    // A mapping mistake that copies them into another column is caught.
+    const guarded = guardPlaintext(ticketpayOrderRow(order, pseudonyms), secrets);
+    expect(guarded.redactedColumns).toEqual(["campaign_code"]);
+    expect(guarded.row.columns.campaign_code).toBeNull();
+    expect(guarded.row.columns.bill_number_hmac).toMatch(/^[a-f0-9]{64}$/);
   });
 });
 
@@ -443,6 +499,30 @@ describe("GET store projections", () => {
     });
     expect(sale.columns).toMatchObject({ product_ean: "4001234567890", ticket_barcode_hmac: null });
     expect(swap.columns.name).toBe("Tagswap, [tag] -> [tag]");
+    // A clear EAN only for product positions; an EAN number in a product name stays.
+    const transfer = getTransactionItemRow(
+      {
+        id: "55555555-5555-4555-8555-555555555505",
+        type: "MoneyTransfer",
+        name: "Umbuchung",
+        productEan: "4001234567890"
+      },
+      3,
+      transaction,
+      pseudonyms
+    );
+    expect(transfer.columns).toMatchObject({ product_ean: null, ticket_barcode_hmac: null });
+    const namedSale = getTransactionItemRow(
+      {
+        id: "55555555-5555-4555-8555-555555555506",
+        type: "SellProduct",
+        name: "Pfand 4001234567890"
+      },
+      4,
+      transaction,
+      pseudonyms
+    );
+    expect(namedSale.columns.name).toBe("Pfand 4001234567890");
     expect(getTransactionRow(transaction, pseudonyms, projectId).columns).toMatchObject({
       payment_name: "Karte",
       payment_provider: "SumUp",
@@ -607,15 +687,29 @@ describe("loader helpers", () => {
     expect(euroFromCents(17133281)).toBe("171332.81");
     expect(euroFromCents(-5)).toBe("-0.05");
     expect(euroFromCents(null)).toBeNull();
-    expect(providerCode("stdcc")).toBe("STDCC");
+    expect(providerCode("STDCC")).toBe("STDCC");
+    expect(providerCode("TPCCVC")).toBe("TPCCVC");
+    // Checked as delivered: no upper-casing that would turn references into codes.
+    expect(providerCode("stdcc")).toBeNull();
+    expect(providerCode("pi_3AbCdEfGhIjKlMnOpQrStUvW")).toBeNull();
+    expect(providerCode("PI_3ABCDEFGHIJKLMNOPQRSTUVW")).toBeNull();
     expect(providerCode("pay pal")).toBeNull();
+    expect(boundedText("x".repeat(200), 200)).toBe("x".repeat(200));
+    expect(boundedText("x".repeat(201), 200)).toBeNull();
     expect(languageCode("EN")).toBe("en");
     expect(languageCode("de_AT")).toBe("de");
     expect(languageCode("deutsch")).toBeNull();
     expect(enumValue("Personalization_Payment")).toBe("personalization_payment");
     expect(enumValue("a b")).toBeNull();
-    expect(withoutTagNumbers("Aufladung 5.0 Credits von Tag: 04a1b2c3d4e5f6")).toBe(
-      "Aufladung 5.0 Credits von Tag: [tag]"
+    expect(
+      withoutTagNumbers("Aufladung 5.0 Credits von Tag: 04a1b2c3d4e5f6", "MoneyTransfer")
+    ).toBe("Aufladung 5.0 Credits von Tag: [tag]");
+    expect(
+      withoutTagNumbers("Tagswap, 04A1B2C3D4E5F6 -> 04F6E5D4C3B2A1", "TagRestoreToNewTagSrc")
+    ).toBe("Tagswap, [tag] -> [tag]");
+    // EAN or article numbers in the names of other positions stay intact.
+    expect(withoutTagNumbers("Wasser 0,5l 4006381333931", "SellProduct")).toBe(
+      "Wasser 0,5l 4006381333931"
     );
   });
 

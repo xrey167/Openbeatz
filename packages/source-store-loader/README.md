@@ -28,12 +28,17 @@ by both loaders, so the same barcode produces the same HMAC in both stores.
 
 Redeemed codes (`promo-code`), invoice numbers (`bill-number`), ticket
 barcodes of GET validations and type names of hand-made GET tickets
-(`ticket-type-name`) are HMACs as well; chip numbers in GET position names
-become `[tag]`.
+(`ticket-type-name`) are HMACs as well; chip numbers in the names of GET chip
+positions (money transfers, chip swaps) become `[tag]`. A clear product EAN is
+kept only for `SellProduct` and `TopupProduct` positions. Payment method codes
+are taken as delivered (two to eight upper-case letters); anything else, such
+as a payment reference, is dropped. Campaign values longer than 200
+characters are dropped instead of losing the order.
 
 **Plain-text guard.** Every projected row is compared with the personal and
 secret values of its provider record (e-mail, names, street, barcodes,
-receipt and chip numbers). A column that still contains one of them is emptied
+receipt and chip numbers, company and contact names, staff names, invoice
+numbers, redeemed codes). A column that still contains one of them is emptied
 before it is written and counted per `table.column`; the verification then
 fails. Values are never printed.
 
@@ -79,7 +84,9 @@ After loading, the tool prints counts and ratios only:
 - per event: campaign revenue ≤ paid order volume (H16), paid orders with a
   payment method code, shop orders whose amount equals Σ (price + ticket fee);
 - the plain-text guard over the stores: e-mail addresses in any text column,
-  clear ticket barcodes of GET validations, chip numbers in position names,
+  clear ticket barcodes of GET validations, clear EANs on position types
+  without product, chip numbers in chip positions and chip-like numbers in
+  other position names,
   staff names as ticket source, type names of hand-made tickets;
 - bridge coverage measured from both stores (barcode and external-id HMAC),
   independent of what the run read; "nicht gemessen" without the TicketPAY
@@ -116,8 +123,10 @@ node packages/source-store-loader/dist/cli.cjs --env-file .env --only-get --deri
 ```
 
 Run the store migrations first (`pnpm --filter @openbeatz/ticketpay-store migrate`,
-`pnpm --filter @openbeatz/get-store migrate`).
+`pnpm --filter @openbeatz/get-store migrate`). Stop loaders of mapping version
+1 before, and let running loads finish (see the store READMEs).
 
 The PostgreSQL round-trip test (`src/store.test.ts`: migrations with rows of
-mapping version 1, backfills, load with synthetic records, verification) runs
+mapping version 1, backfills run as a table owner without superuser or
+`BYPASSRLS`, load with synthetic records, verification) runs
 when `SOURCE_STORE_TEST_DATABASE_URL` points to an empty scratch database.

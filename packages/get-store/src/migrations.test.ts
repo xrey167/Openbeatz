@@ -110,6 +110,20 @@ describe("independent GET Store migrations", () => {
     expect(fields.indexOf("SET source_name = 'manual'")).toBeLessThan(
       fields.indexOf("get_ticket_source_name_valid")
     );
+    // Backfills lift FORCE RLS for the owner and restore it (owner without BYPASSRLS).
+    for (const table of ["get_ticket", "get_transaction_item"]) {
+      expect(fields.indexOf(`ALTER TABLE get.${table} NO FORCE ROW LEVEL SECURITY`)).toBeLessThan(
+        fields.indexOf("UPDATE get.")
+      );
+      expect(fields.indexOf(`ALTER TABLE get.${table} FORCE ROW LEVEL SECURITY`)).toBeGreaterThan(
+        fields.lastIndexOf("UPDATE get.")
+      );
+    }
+    // Chip numbers are scrubbed only in chip positions; clear EANs only on products.
+    expect(fields).toContain("get_transaction_item_product_ean_types");
+    expect(fields).toMatch(
+      /item_type IN \('MoneyTransfer', 'TagRestoreToNewTagDest', 'TagRestoreToNewTagSrc'\)\s+AND name ~/
+    );
     expect(fields).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
   });
 

@@ -52,8 +52,27 @@ const migrationFiles = async (store: string): Promise<string[]> =>
     .filter((name) => name.endsWith(".sql"))
     .sort();
 
+/**
+ * Migrations run as MIGRATION_OWNER: the owner of every table, but neither
+ * superuser nor BYPASSRLS, like the admin user of a managed PostgreSQL. With
+ * FORCE ROW LEVEL SECURITY a backfill that forgets to lift it sees 0 rows.
+ */
+const MIGRATION_OWNER = "source_store_test_owner";
+
 const apply = async (pool: pg.Pool, store: string, file: string): Promise<void> => {
-  await pool.query(await readFile(resolve(packages, store, "migrations", file), "utf8"));
+  const sql = await readFile(resolve(packages, store, "migrations", file), "utf8");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL ROLE ${MIGRATION_OWNER}`);
+    await client.query(sql);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 /** An async iterable over fixed records; `failAfter` simulates a provider error. */
@@ -139,6 +158,17 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
   beforeAll(async () => {
     pool = new pg.Pool({ connectionString: databaseUrl, max: 3 });
     for (const schema of SCHEMAS) await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await pool.query(
+      `DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${MIGRATION_OWNER}') THEN
+           CREATE ROLE ${MIGRATION_OWNER} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+         END IF;
+       END $$`
+    );
+    await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
+    await pool.query(
+      `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO ${MIGRATION_OWNER}', current_database()); END $$`
+    );
     for (const file of (await migrationFiles("ticketpay-store")).filter((f) => f < "0007"))
       await apply(pool, "ticketpay-store", file);
     for (const file of (await migrationFiles("get-store")).filter((f) => f < "0008"))
@@ -234,7 +264,14 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
             "TagRestoreToNewTagDest",
             "Tagswap, 04A1B2C3D4E5F6 -> 04F6E5D4C3B2A1",
             null
-          ]
+          ],
+          [
+            "55555555-5555-4555-8555-555555555596",
+            "SellProduct",
+            "Pfand 4006381333931",
+            "4006381333931"
+          ],
+          ["55555555-5555-4555-8555-555555555597", "MoneyTransfer", "Umbuchung", "4006381333931"]
         ] as const
       ).map(
         ([id, type, name, ean], ordinal) =>
@@ -269,7 +306,31 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
   });
 
   afterAll(async () => {
-    await pool?.end();
+    if (pool !== undefined) {
+      for (const schema of SCHEMAS) await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await pool.query(`DROP OWNED BY ${MIGRATION_OWNER}`);
+      await pool.query(`DROP ROLE IF EXISTS ${MIGRATION_OWNER}`);
+      await pool.end();
+    }
+  });
+
+  it("runs the backfills as a table owner without BYPASSRLS and restores FORCE", async () => {
+    const [owner] = await rows<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1",
+      [MIGRATION_OWNER]
+    );
+    expect(owner).toEqual({ rolsuper: false, rolbypassrls: false });
+    const tables = await rows<{ name: string; owner: string; forced: boolean }>(
+      `SELECT n.nspname || '.' || c.relname AS name, pg_get_userbyid(c.relowner) AS owner,
+              c.relforcerowsecurity AS forced
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE (n.nspname, c.relname) IN (('ticketpay', 'tp_shop_order'), ('ticketpay', 'tp_ticket'), ('ticketpay', 'tp_cancellation'),
+              ('ticketpay', 'tp_campaign'), ('get', 'get_ticket'), ('get', 'get_transaction_item'))
+        ORDER BY 1`
+    );
+    expect(tables).toHaveLength(6);
+    for (const table of tables)
+      expect(table).toMatchObject({ owner: MIGRATION_OWNER, forced: true });
   });
 
   it("backfills the TicketPAY store: cents, cancelled records, no invoice numbers", async () => {
@@ -315,8 +376,21 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
     );
     expect(items).toEqual([
       { item_type: "TicketValidation", name: "Festivalticket", product_ean: null },
-      { item_type: "TagRestoreToNewTagDest", name: "Tagswap, [tag] -> [tag]", product_ean: null }
+      { item_type: "TagRestoreToNewTagDest", name: "Tagswap, [tag] -> [tag]", product_ean: null },
+      // EAN numbers of products survive in names and as product EAN; other types lose the EAN.
+      { item_type: "SellProduct", name: "Pfand 4006381333931", product_ean: "4006381333931" },
+      { item_type: "MoneyTransfer", name: "Umbuchung", product_ean: null }
     ]);
+    await expect(
+      pool.query(
+        "UPDATE get.get_transaction_item SET product_ean = '4006381333931' WHERE item_ordinal = 3"
+      )
+    ).rejects.toThrow(/get_transaction_item_product_ean_types/);
+    await expect(
+      pool.query(
+        "UPDATE get.get_transaction_item SET name = 'Tagswap, 04A1B2C3D4E5F6' WHERE item_ordinal = 1"
+      )
+    ).rejects.toThrow(/get_transaction_item_name_without_tag_number/);
     await expect(
       pool.query("UPDATE get.get_ticket SET source_name = 'Added by Erika Musterfrau (TL)'")
     ).rejects.toThrow(/get_ticket_source_name_valid/);
@@ -324,7 +398,7 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
       pool.query(
         "UPDATE get.get_transaction_item SET product_ean = '992LFU8HB' WHERE item_ordinal = 0"
       )
-    ).rejects.toThrow(/get_transaction_item_validation_without_ean/);
+    ).rejects.toThrow(/get_transaction_item_(product_ean_types|validation_without_ean)/);
     expect(await plaintextFindings(pool, TENANT, "get")).toEqual([]);
   });
 
