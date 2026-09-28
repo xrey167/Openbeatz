@@ -366,4 +366,26 @@ describe("TicketPAY live contract", () => {
       items: [{ related_to: 4 }]
     });
   });
+
+  it("terminates with minWindowMs of 0 or below by treating it as one second", async () => {
+    const sameSecond = boundaryRecords.slice(0, 12).map((r) => ({
+      ...r,
+      created_iso: "2026-03-01T10:00:00Z"
+    }));
+    for (const minWindowMs of [0, -5, Number.NaN]) {
+      await expect(
+        readAll(
+          sameSecond,
+          {},
+          {
+            from: "2026-03-01T10:00:00Z",
+            to: "2026-03-01T10:00:00Z",
+            perPage: 4,
+            capThreshold: 10,
+            minWindowMs
+          }
+        )
+      ).rejects.toBeInstanceOf(ValidationError);
+    }
+  });
 });

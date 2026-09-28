@@ -46,7 +46,7 @@ export interface TicketpayWindowedExportOptions extends TicketpayRequestOptions 
   readonly perPage?: number;
   /** A window whose `total` reaches this value is split (default `TICKETPAY_TOTAL_CAP`). */
   readonly capThreshold?: number;
-  /** Smallest window; a capped window at this size is reported instead of split (default 1 s). */
+  /** Smallest window; a capped window at this size is reported instead of split (default and floor 1 s; smaller values are raised to 1 s). */
   readonly minWindowMs?: number;
   /** Observes every window that is read completely, e.g. for progress or audit output. */
   readonly onWindow?: (window: {
@@ -154,7 +154,13 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
     options: TicketpayWindowedExportOptions = {}
   ): AsyncGenerator<z.output<T>, void, undefined> {
     const capThreshold = options.capThreshold ?? TICKETPAY_TOTAL_CAP;
-    const minWindowSeconds = Math.ceil((options.minWindowMs ?? 1_000) / 1_000) - 1;
+    // Windows are whole seconds, so the smallest splittable unit is one second;
+    // a smaller (or non-finite) minimum would split a single second forever.
+    const requestedMinWindowMs = options.minWindowMs ?? 1_000;
+    const minWindowMs = Number.isFinite(requestedMinWindowMs)
+      ? Math.max(1_000, requestedMinWindowMs)
+      : 1_000;
+    const minWindowSeconds = Math.ceil(minWindowMs / 1_000) - 1;
     const perPage = options.perPage ?? 500;
     const request = options.signal === undefined ? {} : { signal: options.signal };
     const start = Math.floor(
