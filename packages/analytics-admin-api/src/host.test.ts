@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +15,7 @@ import {
   type EmailVerificationDeliveryPort,
   type FinanceReconciliationPort,
   type LiveTicketpayDetailLoader,
+  type PasswordHasherPort,
   type PasswordResetDeliveryPort
 } from "./index.js";
 
@@ -381,12 +383,27 @@ const finance: FinanceReconciliationPort = {
   }
 };
 
+/**
+ * Production hashing is memory-hard argon2id (about 250 ms per derivation on an idle machine and
+ * several seconds under CPU load), so almost every test would otherwise spend its time there. Only
+ * the test that asserts the production hash format opts into the real hasher.
+ */
+const fastPasswordHasher: PasswordHasherPort = {
+  hash: (password) =>
+    Promise.resolve(`test-hash$${createHash("sha256").update(password).digest("base64url")}`),
+  verify: (password, encodedHash) =>
+    Promise.resolve(
+      encodedHash === `test-hash$${createHash("sha256").update(password).digest("base64url")}`
+    )
+};
+
 const start = async (
   liveRawDetailsEnabled = false,
   configOverrides: Partial<AnalyticsAdminApiConfig> = {},
   dependencies: {
     readonly verificationDelivery?: EmailVerificationDeliveryPort | undefined;
     readonly clock?: (() => Date) | undefined;
+    readonly useProductionPasswordHashing?: boolean | undefined;
   } = {}
 ) => {
   auditEvents.length = 0;
@@ -405,6 +422,8 @@ const start = async (
     liveDetails: liveLoader,
     verificationDelivery: dependencies.verificationDelivery ?? delivery,
     passwordResetDelivery,
+    passwordHasher:
+      dependencies.useProductionPasswordHashing === true ? undefined : fastPasswordHasher,
     config: {
       liveRawDetailsEnabled,
       sessionTtlSeconds: 3_600,
@@ -443,7 +462,11 @@ describe("analytics admin API", () => {
   });
 
   it("registers an unverified account, verifies it, and creates an opaque protected session", async () => {
-    const { api, baseUrl } = await start();
+    const { api, accounts, baseUrl } = await start(
+      false,
+      {},
+      { useProductionPasswordHashing: true }
+    );
     servers.push(api.server);
 
     const registration = await fetch(`${baseUrl}/v1/auth/register`, {
@@ -460,6 +483,9 @@ describe("analytics admin API", () => {
       verificationRequired: true
     });
     expect(deliveryTokens).toHaveLength(1);
+    await expect(accounts.getPasswordCredentialSnapshot("account-1")).resolves.toMatchObject({
+      passwordHash: expect.stringMatching(/^argon2id\$v=1\$m=65536,t=3,p=4\$/) as unknown
+    });
 
     const beforeVerification = await fetch(`${baseUrl}/v1/auth/login`, {
       method: "POST",
@@ -525,7 +551,9 @@ describe("analytics admin API", () => {
     });
     expect(logout.status).toBe(204);
     expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
-  });
+    // Three real argon2id derivations (register, rejected login, login) at about 250 ms each on an
+    // idle machine; CPU contention multiplies that, so this single test gets an explicit budget.
+  }, 60_000);
 
   it("keeps a failed verification delivery recoverable through a non-enumerating, cooldown-limited resend", async () => {
     let current = new Date("2026-09-25T12:00:00.000Z");

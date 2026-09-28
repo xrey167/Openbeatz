@@ -96,6 +96,7 @@ export {
   type EmailVerificationDeliveryPort,
   type FinanceReconciliationPort,
   type LiveTicketpayDetailLoader,
+  type PasswordHasherPort,
   type PasswordResetDeliveryPort
 } from "./host.js";
 export {
