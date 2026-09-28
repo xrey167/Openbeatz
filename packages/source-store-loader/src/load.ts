@@ -566,8 +566,14 @@ export const loadGetStore = async (
           "tax_rates",
           "get.get_tax_rate",
           fromArray(taxRates),
-          (r) => getTaxRateRow(r, p, projectId)
+          (r) => getTaxRateRow(r, p)
         )
+      );
+      await linkTaxRatesToProject(
+        input.pool,
+        context.tenantKey,
+        projectId,
+        taxRates.map((rate) => rate.id)
       );
       results.push(
         await loadResource(
@@ -630,6 +636,28 @@ export const loadGetStore = async (
     );
     throw error;
   }
+};
+
+/** Records that a project's tax-rate endpoint returned these rates; one rate can serve many projects. */
+const linkTaxRatesToProject = async (
+  pool: Pool,
+  tenantKey: string,
+  projectId: string,
+  taxRateIds: readonly string[]
+): Promise<void> => {
+  if (taxRateIds.length === 0) return;
+  await withTenant(pool, tenantKey, (client) =>
+    client.query(
+      `INSERT INTO get.get_tax_rate_project
+         (tenant_key, tax_rate_row_id, project_row_id, tax_rate_source_id, project_source_id)
+       SELECT $1, r.row_id, p.row_id, r.source_id, p.source_id
+         FROM get.get_tax_rate r JOIN get.get_project p ON p.tenant_key = $1 AND p.source_id = $2
+        WHERE r.tenant_key = $1 AND r.source_id = ANY($3::text[])
+       ON CONFLICT (tenant_key, tax_rate_row_id, project_row_id)
+       DO UPDATE SET last_seen_at = clock_timestamp()`,
+      [tenantKey, projectId, [...taxRateIds]]
+    )
+  );
 };
 
 /** Fills nullable parent row ids once parents and children are both in the GET store. */

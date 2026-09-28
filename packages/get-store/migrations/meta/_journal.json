@@ -50,6 +50,13 @@
       "when": 1790607526131,
       "tag": "0006_derived_master_data",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790614650320,
+      "tag": "0007_tax_rate_projects",
+      "breakpoints": true
     }
   ]
 }

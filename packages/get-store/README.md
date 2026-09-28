@@ -31,6 +31,13 @@ only when it is carried by the validated GET contract or by the endpoint's
 project-scoped request path. Missing parents remain unresolved; neither names,
 e-mail addresses, dates, nor a product label may create a guessed join.
 
+### Tax rates across projects (migration 0007)
+
+GET tax rates belong to the account: every project returns the same rate ids.
+`get_tax_rate` therefore has no project column. `get_tax_rate_project` records
+each project whose tax-rate endpoint returned a rate, with first and last
+sighting. Before 0007 each load moved the rate to the last loaded project.
+
 ### Master data derived from movements (migration 0006)
 
 Some GET keys see no units, sites, product lists or products: the OB26 key
@@ -44,11 +51,11 @@ matching.
 
 Each of these tables has a `derivation` column:
 
-| Value | Meaning |
-|---|---|
-| `provider` (default) | read from the GET master-data endpoint |
-| `transactions` | unit or site rebuilt from `get_transaction` |
-| `transaction_items` | product or variant rebuilt from `get_transaction_item` |
+| Value                | Meaning                                                |
+| -------------------- | ------------------------------------------------------ |
+| `provider` (default) | read from the GET master-data endpoint                 |
+| `transactions`       | unit or site rebuilt from `get_transaction`            |
+| `transaction_items`  | product or variant rebuilt from `get_transaction_item` |
 
 The latest observed name wins. A derived site has status `Unknown`. A derived
 product's type follows its positions (`SellProduct` → `Debit`,

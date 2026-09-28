@@ -48,6 +48,7 @@ describe("independent GET store Drizzle schema", () => {
       "get_transaction",
       "get_transaction_item",
       "get_tax_rate",
+      "get_tax_rate_project",
       "get_tag_assignment",
       "get_tag_blacklist",
       "get_tag_change",
@@ -89,6 +90,16 @@ describe("independent GET store Drizzle schema", () => {
     expect(columnNames(getTicket)).not.toContain("barcode");
     expect(columnNames(getTagAssignment)).not.toContain("email");
     expect(columnNames(getCompany)).not.toContain("contact_email");
+  });
+
+  it("links account-wide tax rates to projects instead of owning one project", () => {
+    expect(columnNames(getStoreSchema.getTaxRate)).not.toContain("project_row_id");
+    expect(foreignKeyPairs(getStoreSchema.getTaxRateProject)).toEqual(
+      expect.arrayContaining([
+        "tenant_key,tax_rate_row_id->tenant_key,row_id",
+        "tenant_key,project_row_id->tenant_key,row_id"
+      ])
+    );
   });
 
   it("uses tenant-safe foreign keys only where the GET contract or request scope proves a relation", () => {

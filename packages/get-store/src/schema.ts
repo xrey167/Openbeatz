@@ -797,22 +797,51 @@ export const getTransactionItem = getSchema.table(
   ]
 );
 
+/** GET tax rates belong to the account and are reused by every project. */
 export const getTaxRate = getSchema.table(
   "get_tax_rate",
   {
     ...mirrorIdentityColumns(),
-    projectSourceId: text("project_source_id").notNull(),
-    projectRowId: uuid("project_row_id").notNull(),
     name: text("name"),
     rate: numeric("rate").notNull()
   },
+  (table) => [...mirrorIdentityConstraints(table, "get_tax_rate")]
+);
+
+/** The projects whose tax-rate endpoint returned a rate; one rate can serve many projects. */
+export const getTaxRateProject = getSchema.table(
+  "get_tax_rate_project",
+  {
+    rowId: uuid("row_id").primaryKey().defaultRandom(),
+    tenantKey: text("tenant_key").notNull(),
+    taxRateRowId: uuid("tax_rate_row_id").notNull(),
+    projectRowId: uuid("project_row_id").notNull(),
+    taxRateSourceId: text("tax_rate_source_id").notNull(),
+    projectSourceId: text("project_source_id").notNull(),
+    firstSeenAt: timestamptz("first_seen_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    lastSeenAt: timestamptz("last_seen_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
   (table) => [
-    ...mirrorIdentityConstraints(table, "get_tax_rate"),
+    unique("get_tax_rate_project_tenant_pair_unique").on(
+      table.tenantKey,
+      table.taxRateRowId,
+      table.projectRowId
+    ),
     foreignKey({
-      name: "get_tax_rate_project_tenant_fk",
+      name: "get_tax_rate_project_rate_tenant_fk",
+      columns: [table.tenantKey, table.taxRateRowId],
+      foreignColumns: [getTaxRate.tenantKey, getTaxRate.rowId]
+    }),
+    foreignKey({
+      name: "get_tax_rate_project_project_tenant_fk",
       columns: [table.tenantKey, table.projectRowId],
       foreignColumns: [getProject.tenantKey, getProject.rowId]
-    })
+    }),
+    index("get_tax_rate_project_tenant_project_idx").on(table.tenantKey, table.projectRowId)
   ]
 );
 
@@ -1681,6 +1710,7 @@ export const getStoreSchema = {
   transaction,
   getTransactionItem,
   getTaxRate,
+  getTaxRateProject,
   getTagAssignment,
   getTagBlacklist,
   getTagChange,

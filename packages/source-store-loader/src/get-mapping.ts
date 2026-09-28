@@ -49,18 +49,11 @@ export const getAccountingCategoryRow = (
   columns: { category_key: text(record.key), name: text(record.name) }
 });
 
-export const getTaxRateRow = (
-  record: GetTaxRate,
-  pseudonyms: Pseudonymizer,
-  projectId: string
-): MirrorRow => {
-  const scope = project(projectId);
-  return {
-    ...identity("tax_rates", record.id, pseudonyms, record.updateDate),
-    columns: { ...scope.columns, name: text(record.name), rate: decimal(record.rate) },
-    requiredParents: scope.requiredParents
-  };
-};
+/** Tax rates are account-wide in GET; the project link lives in `get_tax_rate_project`. */
+export const getTaxRateRow = (record: GetTaxRate, pseudonyms: Pseudonymizer): MirrorRow => ({
+  ...identity("tax_rates", record.id, pseudonyms, record.updateDate),
+  columns: { name: text(record.name), rate: decimal(record.rate) }
+});
 
 /**
  * GET's `sourceName` names the importing integration (`TicketpayNewApi_<event>`)

@@ -81,6 +81,17 @@ describe("independent GET Store migrations", () => {
     expect(derived).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
   });
 
+  it("links account-wide tax rates to every project that uses them", async () => {
+    const rates = await readFile(migrationPath("0007_tax_rate_projects.sql"), "utf8");
+
+    expect(rates).toContain('CREATE TABLE "get"."get_tax_rate_project"');
+    expect(rates).toContain("get_tax_rate_project_tenant_pair_unique");
+    expect(rates.indexOf('INSERT INTO "get"."get_tax_rate_project"')).toBeLessThan(
+      rates.indexOf('DROP COLUMN "project_source_id"')
+    );
+    expect(rates).toContain("ALTER TABLE get.get_tax_rate_project FORCE ROW LEVEL SECURITY");
+  });
+
   it("ships independent reader and writer roles without a direct base-table reader grant", async () => {
     const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
     const readerViews = await readFile(
