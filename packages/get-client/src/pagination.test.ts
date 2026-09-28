@@ -244,3 +244,39 @@ describe("GET transaction contract", () => {
     expect(isGetTransactionItem({ id: projectId, type: "SellProduct", count: "2" })).toBe(false);
   });
 });
+
+describe("GET live pagination", () => {
+  it("sends back only the token of the documented next URL and skips repeated records", async () => {
+    const second = "123e4567-e89b-12d3-a456-426614174002";
+    const { transport, requests } = recordingTransport((request) =>
+      request.query?.next === undefined
+        ? {
+            data: [
+              { id: ticketId, cancelled: false, updateDate },
+              { id: projectId, cancelled: false, updateDate }
+            ],
+            next: `https://api.get.systems/projects/${projectId}/tickets?limit=2&next=MjAyNi0wNy0xN1QxMToyMDowNlo%3D`,
+            nextAvailable: true
+          }
+        : {
+            // GET repeats a record that shares its update time with the previous page.
+            data: [
+              { id: projectId, cancelled: false, updateDate },
+              { id: second, cancelled: false, updateDate }
+            ],
+            nextAvailable: false
+          }
+    );
+    const client = new GetClient(transport);
+
+    const ids = (await collect(client.projects.tickets.iterate(projectId, { limit: 2 }))).map(
+      (t) => t.id
+    );
+
+    expect(requests.map((request) => request.query?.next)).toEqual([
+      undefined,
+      "MjAyNi0wNy0xN1QxMToyMDowNlo="
+    ]);
+    expect(ids).toEqual([ticketId, projectId, second]);
+  });
+});

@@ -352,6 +352,31 @@ importers:
         specifier: ^0.31.8
         version: 0.31.11
 
+  packages/source-store-loader:
+    dependencies:
+      "@openbeatz/get-client":
+        specifier: workspace:^
+        version: link:../get-client
+      "@openbeatz/integration-core":
+        specifier: workspace:^
+        version: link:../integration-core
+      "@openbeatz/ticketpay-client":
+        specifier: workspace:^
+        version: link:../ticketpay-client
+      pg:
+        specifier: ^8.16.3
+        version: 8.23.0
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      "@types/node":
+        specifier: ^24.0.0
+        version: 24.13.6
+      "@types/pg":
+        specifier: ^8.23.1
+        version: 8.23.1
+
   packages/source-sync-service:
     dependencies:
       "@openbeatz/get-client":

@@ -351,13 +351,14 @@ export class GetClient {
     request: PageRequest
   ): AsyncGenerator<T, void, undefined> {
     const seen = new Set<Cursor>(request.cursor === undefined ? [] : [request.cursor]);
+    const yielded = new Set<string>();
     let cursor = request.cursor;
     do {
       const page = await readPage({
         ...request,
         ...(cursor === undefined ? {} : { cursor })
       });
-      for (const item of page.items) yield item;
+      for (const item of page.items) if (firstSighting(item, yielded)) yield item;
       cursor = nextUnseenCursor(page.nextCursor, seen);
     } while (cursor !== undefined);
   }
@@ -394,7 +395,7 @@ export class GetClient {
       pageSchema(itemSchema)
     );
     if (payload.nextAvailable && payload.next !== undefined) {
-      return { items: payload.data, nextCursor: createCursor(payload.next) };
+      return { items: payload.data, nextCursor: createCursor(nextToken(payload.next)) };
     }
     return { items: payload.data };
   }
@@ -408,6 +409,7 @@ export class GetClient {
   ): AsyncGenerator<T, void, undefined> {
     let cursor: Cursor | undefined = request?.cursor;
     const seen = new Set<Cursor>(cursor === undefined ? [] : [cursor]);
+    const yielded = new Set<string>();
     do {
       const page = await this.list(
         path,
@@ -419,7 +421,7 @@ export class GetClient {
         itemSchema,
         filterQuery
       );
-      for (const item of page.items) yield item;
+      for (const item of page.items) if (firstSighting(item, yielded)) yield item;
       cursor = nextUnseenCursor(page.nextCursor, seen);
     } while (cursor !== undefined);
   }
@@ -464,6 +466,32 @@ const assertValidPageRequest = (request: PageRequest): void => {
  * Returns the following cursor, or raises when GET hands out a cursor that was
  * already read; otherwise a provider fault would loop over the same page forever.
  */
+/**
+ * GET returns `next` as a complete URL (`/projects/…?limit=…&next=<token>`);
+ * only the token may be sent back as the `next` query parameter. A bare token
+ * is accepted as well.
+ */
+export const nextToken = (value: string): string => {
+  if (!value.includes("?")) return value;
+  try {
+    return new URL(value, "https://api.get.systems").searchParams.get("next") ?? value;
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * GET may repeat a record on the following page when records share an update
+ * time. Iterators yield every record id once.
+ */
+const firstSighting = (item: unknown, yielded: Set<string>): boolean => {
+  const id = (item as { readonly id?: unknown }).id;
+  if (typeof id !== "string") return true;
+  if (yielded.has(id)) return false;
+  yielded.add(id);
+  return true;
+};
+
 const nextUnseenCursor = (cursor: Cursor | undefined, seen: Set<Cursor>): Cursor | undefined => {
   if (cursor === undefined) return undefined;
   if (seen.has(cursor)) {
