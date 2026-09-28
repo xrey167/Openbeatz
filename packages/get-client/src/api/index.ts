@@ -5,8 +5,10 @@
  * executable client surface. Data contracts live in `@openbeatz/get-client/models`.
  */
 export {
+  GET_MAX_PAGE_SIZE,
   GetClient,
   createGetClient,
+  nextToken,
   type GetClientConfig,
   type GetClientOptions,
   type GetTagAssignmentFilter,

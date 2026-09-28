@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ValidationError, type HttpRequest, type HttpTransport } from "@openbeatz/integration-core";
-import { GetClient } from "./api/index.js";
+import { GET_MAX_PAGE_SIZE, GetClient } from "./api/index.js";
 import { isGetTransactionItem } from "./models/index.js";
 import { GetApiError, GetFetchTransport } from "./transport/index.js";
 
@@ -36,7 +36,7 @@ describe("GET client filters", () => {
     const client = new GetClient({ request });
 
     await expect(
-      client.projects.transactions.list(projectId, { limit: 600, siteIds: ["site-1"] })
+      client.projects.transactions.list(projectId, { limit: 6_000, siteIds: ["site-1"] })
     ).rejects.toBeInstanceOf(ValidationError);
     await expect(client.projects.tickets.list(projectId, { limit: 0 })).rejects.toBeInstanceOf(
       ValidationError
@@ -147,10 +147,39 @@ describe("GET client iterators", () => {
     ]);
   });
 
-  it("stops with a validation error when GET repeats a cursor", async () => {
-    const { transport, requests } = recordingTransport(() => ({
+  it("re-reads a stuck cursor at the maximum page size and treats a repeat there as the end", async () => {
+    const second = "123e4567-e89b-12d3-a456-426614174002";
+    const { transport, requests } = recordingTransport((request) => {
+      // GET cannot advance past records sharing one position unless the page is large enough.
+      if (request.query?.next === undefined)
+        return { data: [{ id: projectId, updateDate }], next: "position-1", nextAvailable: true };
+      if (request.query.limit === GET_MAX_PAGE_SIZE)
+        return {
+          data: [
+            { id: projectId, updateDate },
+            { id: second, updateDate }
+          ],
+          next: "position-1",
+          nextAvailable: true
+        };
+      return { data: [{ id: projectId, updateDate }], next: "position-1", nextAvailable: true };
+    });
+    const client = new GetClient(transport);
+
+    const ids = (await collect(client.projects.iterate({ limit: 1 }))).map((p) => p.id);
+
+    expect(ids).toEqual([projectId, second]);
+    expect(requests.map((request) => [request.query?.next, request.query?.limit])).toEqual([
+      [undefined, 1],
+      ["position-1", 1],
+      ["position-1", GET_MAX_PAGE_SIZE]
+    ]);
+  });
+
+  it("reports a cursor cycle as a provider fault", async () => {
+    const { transport } = recordingTransport((request) => ({
       data: [{ id: projectId, updateDate }],
-      next: "cursor-loop",
+      next: request.query?.next === "a" ? "b" : "a",
       nextAvailable: true
     }));
     const client = new GetClient(transport);
@@ -161,7 +190,6 @@ describe("GET client iterators", () => {
     await expect(
       collect(client.iteratePages(client.projects.list, { limit: 1 }))
     ).rejects.toBeInstanceOf(ValidationError);
-    expect(requests.length).toBe(4);
   });
 });
 

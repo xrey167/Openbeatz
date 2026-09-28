@@ -350,17 +350,12 @@ export class GetClient {
     readPage: (request: PageRequest) => Promise<Page<T>>,
     request: PageRequest
   ): AsyncGenerator<T, void, undefined> {
-    const seen = new Set<Cursor>(request.cursor === undefined ? [] : [request.cursor]);
-    const yielded = new Set<string>();
-    let cursor = request.cursor;
-    do {
-      const page = await readPage({
-        ...request,
-        ...(cursor === undefined ? {} : { cursor })
-      });
-      for (const item of page.items) if (firstSighting(item, yielded)) yield item;
-      cursor = nextUnseenCursor(page.nextCursor, seen);
-    } while (cursor !== undefined);
+    yield* walkCursorPages(
+      (limit, cursor) =>
+        readPage({ ...request, limit, ...(cursor === undefined ? {} : { cursor }) }),
+      request.limit,
+      request.cursor
+    );
   }
 
   private async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
@@ -407,23 +402,21 @@ export class GetClient {
     itemSchema: z.ZodType<T>,
     filterQuery: FilterQuery = noFilterQuery
   ): AsyncGenerator<T, void, undefined> {
-    let cursor: Cursor | undefined = request?.cursor;
-    const seen = new Set<Cursor>(cursor === undefined ? [] : [cursor]);
-    const yielded = new Set<string>();
-    do {
-      const page = await this.list(
-        path,
-        {
-          limit: request?.limit ?? this.defaultPageSize,
-          ...(request?.signal === undefined ? {} : { signal: request.signal }),
-          ...(cursor === undefined ? {} : { cursor })
-        },
-        itemSchema,
-        filterQuery
-      );
-      for (const item of page.items) if (firstSighting(item, yielded)) yield item;
-      cursor = nextUnseenCursor(page.nextCursor, seen);
-    } while (cursor !== undefined);
+    yield* walkCursorPages(
+      (limit, cursor) =>
+        this.list(
+          path,
+          {
+            limit,
+            ...(request?.signal === undefined ? {} : { signal: request.signal }),
+            ...(cursor === undefined ? {} : { cursor })
+          },
+          itemSchema,
+          filterQuery
+        ),
+      request?.limit ?? this.defaultPageSize,
+      request?.cursor
+    );
   }
 }
 
@@ -457,8 +450,10 @@ const tagAssignmentFilterQuery =
   };
 
 const assertValidPageRequest = (request: PageRequest): void => {
-  if (!Number.isInteger(request.limit) || request.limit < 1 || request.limit > 500) {
-    throw new ValidationError("GET page limit must be an integer between 1 and 500");
+  if (!Number.isInteger(request.limit) || request.limit < 1 || request.limit > GET_MAX_PAGE_SIZE) {
+    throw new ValidationError(
+      `GET page limit must be an integer between 1 and ${GET_MAX_PAGE_SIZE}`
+    );
   }
 };
 
@@ -492,14 +487,47 @@ const firstSighting = (item: unknown, yielded: Set<string>): boolean => {
   return true;
 };
 
-const nextUnseenCursor = (cursor: Cursor | undefined, seen: Set<Cursor>): Cursor | undefined => {
-  if (cursor === undefined) return undefined;
-  if (seen.has(cursor)) {
-    throw new ValidationError("GET pagination returned a cursor that was already read");
+/** GET never returns more than this many records per page, whatever `limit` asks for. */
+export const GET_MAX_PAGE_SIZE = 5_000;
+
+/**
+ * Walks GET's cursor pages. GET's `next` token is a position in update-time
+ * order: when more records than the page size share one position, GET hands
+ * back the same token and the walk cannot advance. The same position is then
+ * re-read once at the maximum page size (5 000), which gets past bulk-imported
+ * blocks. At the maximum page size a repeated token is GET's end-of-data
+ * signal (`nextAvailable` stays true on the last page). A token that reappears
+ * later (a cycle) is a provider fault and is reported. Every record id is
+ * yielded once, because GET repeats records across page boundaries.
+ */
+async function* walkCursorPages<T>(
+  read: (limit: number, cursor: Cursor | undefined) => Promise<Page<T>>,
+  initialLimit: number,
+  start: Cursor | undefined
+): AsyncGenerator<T, void, undefined> {
+  const yielded = new Set<string>();
+  const used = new Set<Cursor>(start === undefined ? [] : [start]);
+  let cursor = start;
+  let limit = initialLimit;
+  for (;;) {
+    const page = await read(limit, cursor);
+    for (const item of page.items) if (firstSighting(item, yielded)) yield item;
+    const next = page.nextCursor;
+    if (next === undefined) return;
+    if (next === cursor) {
+      if (limit < GET_MAX_PAGE_SIZE) {
+        limit = GET_MAX_PAGE_SIZE;
+        continue;
+      }
+      return;
+    }
+    if (used.has(next)) {
+      throw new ValidationError("GET pagination returned a cursor that was already read");
+    }
+    used.add(next);
+    cursor = next;
   }
-  seen.add(cursor);
-  return cursor;
-};
+}
 
 export const createGetClient = (options: GetClientOptions): GetClient => {
   const transport = new GetFetchTransport(options);

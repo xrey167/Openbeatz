@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import type { GetClient, GetProject, GetTransaction } from "@openbeatz/get-client";
+import {
+  GET_MAX_PAGE_SIZE,
+  type GetClient,
+  type GetProject,
+  type GetTransaction
+} from "@openbeatz/get-client";
 import type { Cursor } from "@openbeatz/integration-core";
 import type { TicketpayApi } from "@openbeatz/ticketpay-client";
 import type { Pool, PoolClient } from "pg";
@@ -504,8 +509,9 @@ export const loadGetStore = async (
   );
   const results: ResourceLoadResult[] = [];
   const p = context.pseudonyms;
+  // GET returns at most 5 000 records per page; the largest page also gets past bulk-imported blocks.
   const request = {
-    limit: 500,
+    limit: GET_MAX_PAGE_SIZE,
     ...(context.signal === undefined ? {} : { signal: context.signal })
   };
   try {
