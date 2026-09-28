@@ -1084,6 +1084,55 @@ describe.skipIf(databaseUrl === undefined)(
         }, /neither a package/);
       });
 
+      it("serializes concurrent share allocations of one package", async () => {
+        const { pkg, first, second } = await writer(async (client) => ({
+          pkg: await insertItem(client, { category: "ERL-ZUS-DIE", kind: "package" }),
+          first: await insertItem(client, { category: "ERL-ZUS-DIE" }),
+          second: await insertItem(client, { category: "ERL-ZUS-DIE" })
+        }));
+        const share = (client: Client, component: string) =>
+          client.query(
+            `INSERT INTO openbeatz.ob_item_package_component
+             (tenant_key, package_item_row_id, component_item_row_id, allocation_basis, allocation_value)
+             VALUES (current_setting('app.tenant_key'), $1, $2, 'share_basis_points', 6000)`,
+            [pkg.row_id, component]
+          );
+        const begin = async () => {
+          const client = await pool.connect();
+          await client.query("BEGIN");
+          await client.query("SET LOCAL ROLE openbeatz_store_writer");
+          await client.query("SELECT set_config('app.tenant_key', $1, true)", [TENANT]);
+          return client;
+        };
+        const a = await begin();
+        const b = await begin();
+        try {
+          await share(a, first.row_id);
+          // Blocks on the package lock until the first transaction ends.
+          const blocked = share(b, second.row_id).then(
+            () => "inserted",
+            (error: Error) => error.message
+          );
+          await new Promise((done) => setTimeout(done, 300));
+          await a.query("COMMIT");
+          expect(await blocked).toMatch(/exceed 10000 basis points/);
+        } finally {
+          await a.query("ROLLBACK").catch(() => undefined);
+          await b.query("ROLLBACK").catch(() => undefined);
+          a.release();
+          b.release();
+        }
+        const total = await writer((client) =>
+          one<{ total: string }>(
+            client,
+            `SELECT SUM(allocation_value) AS total FROM openbeatz.ob_item_package_component
+             WHERE package_item_row_id = $1`,
+            [pkg.row_id]
+          )
+        );
+        expect(Number(total.total)).toBe(6000);
+      });
+
       it("keeps review entries masked and unique per source key and reason", async () => {
         const entry = (client: Client, label: string) =>
           client.query(

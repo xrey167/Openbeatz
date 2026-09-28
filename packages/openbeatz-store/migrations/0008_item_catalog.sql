@@ -1405,6 +1405,14 @@ BEGIN
      AND package.edition_event_row_id <> NEW.event_row_id THEN
     RAISE EXCEPTION 'Components of an edition-bound package belong to its edition';
   END IF;
+  -- Serialize share checks per package and event: under READ COMMITTED two
+  -- concurrent inserts would otherwise both see the old sum and both pass.
+  IF NEW.allocation_basis = 'share_basis_points' THEN
+    PERFORM pg_advisory_xact_lock(
+      hashtextextended('ob_item_package_component:' || NEW.tenant_key || ':' || NEW.package_item_row_id::text
+        || ':' || COALESCE(NEW.event_row_id::text, ''), 0)
+    );
+  END IF;
   SELECT COALESCE(SUM(allocation_value), 0) INTO share_total
   FROM openbeatz.ob_item_package_component
   WHERE tenant_key = NEW.tenant_key
