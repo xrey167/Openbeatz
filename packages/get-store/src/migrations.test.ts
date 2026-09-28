@@ -90,6 +90,32 @@ describe("independent GET Store migrations", () => {
       rates.indexOf('DROP COLUMN "project_source_id"')
     );
     expect(rates).toContain("ALTER TABLE get.get_tax_rate_project FORCE ROW LEVEL SECURITY");
+    // The copy reads get_tax_rate: FORCE is lifted before it and restored before the column goes away (audit M2).
+    expect(rates).toContain("SET LOCAL lock_timeout");
+    expect(rates.indexOf("ALTER TABLE get.get_tax_rate NO FORCE ROW LEVEL SECURITY")).toBeLessThan(
+      rates.indexOf('INSERT INTO "get"."get_tax_rate_project"')
+    );
+    expect(rates.indexOf("ALTER TABLE get.get_tax_rate FORCE ROW LEVEL SECURITY")).toBeLessThan(
+      rates.indexOf('DROP COLUMN "project_source_id"')
+    );
+  });
+
+  it("repairs tax rate links lost by a 0007 that ran under forced RLS (audit M2)", async () => {
+    const repair = await readFile(
+      migrationPath("0009_tax_rate_project_backfill_repair.sql"),
+      "utf8"
+    );
+
+    expect(repair).toContain("SET LOCAL lock_timeout");
+    for (const table of ["get_tax_rate", "get_tax_rate_project", "get_project"]) {
+      expect(repair.indexOf(`ALTER TABLE get.${table} NO FORCE ROW LEVEL SECURITY`)).toBeLessThan(
+        repair.indexOf("INSERT INTO get.get_tax_rate_project")
+      );
+      expect(repair.indexOf(`ALTER TABLE get.${table} FORCE ROW LEVEL SECURITY`)).toBeGreaterThan(
+        repair.indexOf("RAISE WARNING")
+      );
+    }
+    expect(repair).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
   });
 
   it("removes plain text from tickets and positions and stores payments (audit H1, B7)", async () => {

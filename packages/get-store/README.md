@@ -74,10 +74,22 @@ values the new CHECKs reject, and those rows would be missing (counted as
 `rejected`). Let a running load finish; a free lock is not enough. Apply the
 migrations in one transaction (the migrator, or
 `psql -v ON_ERROR_STOP=1 --single-transaction -f …`). The backfills lift
-`FORCE ROW LEVEL SECURITY` on the tables they update only inside that
+`FORCE ROW LEVEL SECURITY` on the tables they read or update (0007:
+`get_tax_rate`; 0008: `get_ticket`, `get_transaction_item`) only inside that
 transaction and restore it at the end, so they also work for a table owner
-without `BYPASSRLS` (managed PostgreSQL). Then re-import with mapping
+without `BYPASSRLS` (managed PostgreSQL). A migration sets no
+`app.tenant_key`; without this a backfill would see 0 rows under forced RLS.
+Each of these migrations sets `lock_timeout = '10s'` for its transaction, so it
+fails instead of queueing behind a running loader. Then re-import with mapping
 version 2.
+
+A store that applied the old 0007 as such an owner copied no tax-rate links
+before the project column was dropped. Migration 0009 repairs it forward-only:
+a tenant with one project gets every link back exactly; for a tenant with
+several projects the lost column cannot be recovered, 0009 raises a WARNING with
+the number of unlinked rates, and the next load links them (the loader reads the
+tax rates of every project on each load). On a healthy store 0009 changes
+nothing.
 
 ### Tax rates across projects (migration 0007)
 
