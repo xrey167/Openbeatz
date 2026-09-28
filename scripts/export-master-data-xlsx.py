@@ -3,7 +3,16 @@
 
 Each table becomes one worksheet whose columns are exactly the table's columns,
 in table order. Movement data (orders, tickets, transactions, positions, fees)
-and person-related tables are not exported.
+and person tables (buyers, ticket holders, chip users) are not exported.
+
+Personal data: unit and site names (`get.get_unit.name`, `get.get_site.name`)
+are exported unchanged and can contain names of natural persons (sole traders,
+GbR partners). Treat the output as personal data under the GDPR.
+
+Besides one workbook per source (`ticketpay-stammdaten.xlsx`,
+`get-stammdaten.xlsx`), every table is also written to its own Excel list
+(`<source>/<table>.xlsx`, e.g. `ticketpay/tp_event.xlsx`) with exactly the
+table's columns and rows.
 
 Usage:
   TICKETPAY_STORE_DATABASE_URL=postgresql://... GET_STORE_DATABASE_URL=postgresql://... \
@@ -116,7 +125,40 @@ def rows(url: str, tenant: str, schema: str, table: str, cols: list[tuple[str, s
     ]
 
 
+HEADER_FILL = PatternFill("solid", fgColor="DDE7F3")
+
+
+def fill_sheet(sheet, cols: list[tuple[str, str]], data: list[list[object]]) -> None:
+    sheet.append([name for name, _ in cols])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+        cell.fill = HEADER_FILL
+    for record in data:
+        sheet.append(record)
+    sheet.freeze_panes = "A2"
+    if cols:
+        sheet.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(len(data) + 1, 1)}"
+    for index, (name, data_type) in enumerate(cols, start=1):
+        width = max([len(name)] + [len(str(record[index - 1])) for record in data[:500] if record[index - 1] is not None])
+        sheet.column_dimensions[get_column_letter(index)].width = min(max(width + 2, 10), 60)
+        if data_type in TIMESTAMP_TYPES:
+            for row_cells in sheet.iter_rows(min_row=2, min_col=index, max_col=index):
+                for cell in row_cells:
+                    cell.number_format = "yyyy-mm-dd hh:mm:ss"
+
+
+def write_table_workbook(path: str, table: str, cols: list[tuple[str, str]], data: list[list[object]]) -> None:
+    """One Excel list per table: a single sheet named after the table."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = table[:31]
+    fill_sheet(sheet, cols, data)
+    workbook.save(path)
+
+
 def write_workbook(path: str, url: str, tenant: str, tables: list[tuple[str, str, str, str]], source: str) -> None:
+    table_dir = os.path.join(os.path.dirname(path), source.lower())
+    os.makedirs(table_dir, exist_ok=True)
     workbook = Workbook()
     overview = workbook.active
     overview.title = "Uebersicht"
@@ -126,28 +168,14 @@ def write_workbook(path: str, url: str, tenant: str, tables: list[tuple[str, str
     overview.append(["Blatt", "Tabelle", "Beschreibung", "Zeilen"])
     for cell in overview[1] + overview[3]:
         cell.font = Font(bold=True)
-    header_fill = PatternFill("solid", fgColor="DDE7F3")
     for schema, table, sheet_name, description in tables:
         cols = columns(url, tenant, schema, table)
         data = rows(url, tenant, schema, table, cols)
         overview.append([sheet_name, f"{schema}.{table}", description, len(data)])
-        sheet = workbook.create_sheet(sheet_name)
-        sheet.append([name for name, _ in cols])
-        for cell in sheet[1]:
-            cell.font = Font(bold=True)
-            cell.fill = header_fill
-        for record in data:
-            sheet.append(record)
-        sheet.freeze_panes = "A2"
-        if cols:
-            sheet.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(len(data) + 1, 1)}"
-        for index, (name, data_type) in enumerate(cols, start=1):
-            width = max([len(name)] + [len(str(record[index - 1])) for record in data[:500] if record[index - 1] is not None])
-            sheet.column_dimensions[get_column_letter(index)].width = min(max(width + 2, 10), 60)
-            if data_type in TIMESTAMP_TYPES:
-                for row_cells in sheet.iter_rows(min_row=2, min_col=index, max_col=index):
-                    for cell in row_cells:
-                        cell.number_format = "yyyy-mm-dd hh:mm:ss"
+        fill_sheet(workbook.create_sheet(sheet_name), cols, data)
+        table_path = os.path.join(table_dir, f"{table}.xlsx")
+        write_table_workbook(table_path, table, cols, data)
+        print(f"{table_path}: {len(data)} Zeilen")
     for index, width in enumerate([22, 34, 80, 10], start=1):
         overview.column_dimensions[get_column_letter(index)].width = width
     workbook.save(path)

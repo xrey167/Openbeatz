@@ -27,6 +27,12 @@ export default defineConfig({
       ),
       "@openbeatz/analytics-admin-api": fileURLToPath(
         new URL("./packages/analytics-admin-api/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/source-store-loader": fileURLToPath(
+        new URL("./packages/source-store-loader/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/identity-resolution": fileURLToPath(
+        new URL("./packages/identity-resolution/src/index.ts", import.meta.url)
       )
     }
   },

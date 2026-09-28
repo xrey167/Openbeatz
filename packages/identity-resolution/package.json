@@ -1,0 +1,43 @@
+{
+  "name": "@openbeatz/identity-resolution",
+  "version": "0.1.0",
+  "description": "SSO-less customer matching for OpenBeatz: normalizers, HMAC identity keys, exact multi-attribute rules, guarded clustering, review queue and customer mapping into the OpenBeatz Store.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-identity-resolution": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "resolve": "node dist/cli.cjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/get-client": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/source-store-loader": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^",
+    "libphonenumber-js": "1.13.14",
+    "pg": "^8.16.3",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1"
+  }
+}

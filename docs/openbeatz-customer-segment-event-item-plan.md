@@ -201,16 +201,19 @@ nach 500xx: 50000–50004, 50010, 50011, 50020, 50030–50032, 50040, 50100–50
 
 Neu vergeben in diesem Plan:
 
-| Bereich              | Nummern     | Verwendung                                                                                                                     |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Einrichtung          | 50005–50009 | Verarbeitungszweck, Merkmaldefinition, Kennzahlen-Berechnungsversion, Berechnungslauf, PLZ-Gebiet                              |
-| Debitor              | 50012–50017 | Merkmalposten, Consent-Projektion, Datenschutzvorgang, Kennzahlen-Snapshot, Festivalstatistik, Festival-Kategoriestatistik     |
-| Debitor (reserviert) | 50018–50019 | **reserviert für die Identitätsauflösung** (z. B. Match-Kandidat, Zusammenführungsposten); hier nicht entworfen                |
-| Veranstaltung        | 50021–50024 | Festival (Reihe), Veranstaltungsort, Veranstaltungstag, Veranstaltungsreferenz                                                 |
-| Artikel              | 50033–50038 | Artikelkategorie, Artikelmerkmal, Artikelmerkmalzuordnung, Artikelzuordnungsregel, Artikel-Prüfposten, Quellkategoriezuordnung |
-| Segmente             | 50050–50054 | Segmentkopf, Segmentregelzeile, Segmentzugehörigkeitsposten, Segmentexportposten, Segmentfeldkatalog                           |
+| Bereich             | Nummern     | Verwendung                                                                                                                     |
+| ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Einrichtung         | 50005–50009 | Verarbeitungszweck, Merkmaldefinition, Kennzahlen-Berechnungsversion, Berechnungslauf, PLZ-Gebiet                              |
+| Debitor             | 50012–50017 | Merkmalposten, Consent-Projektion, Datenschutzvorgang, Kennzahlen-Snapshot, Festivalstatistik, Festival-Kategoriestatistik     |
+| Identitätsauflösung | 50018–50019 | **umgesetzt** (Migration `0006`): Match-Kandidat `ob_identity_edge`, Zusammenführungsposten `ob_customer_merge_log`            |
+| Identitätsauflösung | 50061–50066 | **umgesetzt** (Migration `0006`): Beobachtung, Schlüssel, Schlüsselstatistik, Cannot-Link, Cluster, Clustermitglied            |
+| Veranstaltung       | 50021–50024 | Festival (Reihe), Veranstaltungsort, Veranstaltungstag, Veranstaltungsreferenz                                                 |
+| Artikel             | 50033–50038 | Artikelkategorie, Artikelmerkmal, Artikelmerkmalzuordnung, Artikelzuordnungsregel, Artikel-Prüfposten, Quellkategoriezuordnung |
+| Segmente            | 50050–50054 | Segmentkopf, Segmentregelzeile, Segmentzugehörigkeitsposten, Segmentexportposten, Segmentfeldkatalog                           |
 
-Danach frei: 50025–50029, 50039, 50041–50049, 50055–50099, 50103–50109, 50112–50119,
+Der Artikelplan (`docs/openbeatz-article-structure-plan.md`) belegt zusätzlich 50039, 50041–50046 und 50055–50060.
+
+Danach frei: 50025–50029, 50047–50049, 50067–50099, 50103–50109, 50112–50119,
 50122–50199.
 
 ### 2.2 Grundsätze für den Kunden

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   openbeatzFinanceApprovalStatusValues,
   openbeatzFinancialStatusValues,
+  openbeatzIdentityRoleValues,
   openbeatzImportSystemValues,
   openbeatzPostingKindValues,
   openbeatzSourceBridgeKeyTypeValues,
@@ -184,13 +185,15 @@ export const openbeatzSourceLinkSchema = z
     masterKind: z.enum(["customer", "item", "event"]),
     masterRowId: uuidSchema,
     sourceRecordRowId: uuidSchema,
-    linkMethod: z.enum(["source_verified", "manual_verified"]),
+    linkMethod: z.enum(["source_verified", "manual_verified", "rule_verified"]),
     linkStatus: z.enum(["active", "superseded", "rejected"]),
     evidenceReference: z.string().trim().min(1).max(500).optional(),
     linkedBy: z.string().trim().min(1).max(256).optional(),
     linkedAt: utcTimestampSchema,
     supersededAt: utcTimestampSchema.optional(),
-    mappingVersion: z.number().int().positive().default(1)
+    mappingVersion: z.number().int().positive().default(1),
+    identityMemberRowId: uuidSchema.optional(),
+    identityRole: z.enum(openbeatzIdentityRoleValues).optional()
   })
   .strict()
   .superRefine((value, context) => {
@@ -199,6 +202,17 @@ export const openbeatzSourceLinkSchema = z
         code: "custom",
         path: ["evidenceReference"],
         message: "Manual verified links require evidence"
+      });
+    if (
+      value.linkMethod === "rule_verified" &&
+      (value.masterKind !== "customer" ||
+        value.identityMemberRowId === undefined ||
+        value.evidenceReference !== `identity-member:${value.identityMemberRowId}`)
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["identityMemberRowId"],
+        message: "Rule verified links are customer links evidenced by their identity cluster member"
       });
     if (value.linkStatus === "superseded" && value.supersededAt === undefined)
       context.addIssue({
@@ -323,7 +337,12 @@ export const openbeatzPostingDraftSchema = z
     customerRowId: uuidSchema.optional(),
     itemRowId: uuidSchema.optional(),
     eventRowId: uuidSchema.optional(),
-    relationResolution: z.enum(["source_verified", "manual_verified", "unresolved"]),
+    relationResolution: z.enum([
+      "source_verified",
+      "manual_verified",
+      "rule_verified",
+      "unresolved"
+    ]),
     customerDelta: z.number().int().default(0),
     itemQuantityDelta: sourceNumericSchema.default(0),
     ticketDelta: z.number().int().default(0),

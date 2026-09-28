@@ -39,7 +39,26 @@ GRANT SELECT ON openbeatz_analytics.v_openbeatz_customer_overview,
   openbeatz_analytics.v_openbeatz_sync_health
   TO openbeatz_store_reader;
 
+-- Identity resolution (migration 0006): only the writer (matcher) reaches the
+-- restricted schema; readers see nothing but the identity views below.
+REVOKE ALL ON SCHEMA openbeatz_identity FROM PUBLIC;
+GRANT USAGE ON SCHEMA openbeatz_identity TO openbeatz_store_writer;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA openbeatz_identity TO openbeatz_store_writer;
+GRANT DELETE ON openbeatz_identity.ob_identity_key_stat TO openbeatz_store_writer;
+-- GDPR erasure is the only way to remove identity keys (SECURITY DEFINER, tenant-scoped).
+GRANT EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID),
+  openbeatz_identity.erase_customer(UUID)
+  TO openbeatz_store_writer;
+GRANT SELECT ON openbeatz_analytics.v_openbeatz_customer_resolved,
+  openbeatz_analytics.v_openbeatz_identity_review_queue,
+  openbeatz_analytics.v_openbeatz_customer_identity,
+  openbeatz_analytics.v_openbeatz_customer_journey,
+  openbeatz_analytics.v_openbeatz_identity_quality
+  TO openbeatz_store_reader;
+
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz
+  GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;
+ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_identity
   GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_link
   GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;
