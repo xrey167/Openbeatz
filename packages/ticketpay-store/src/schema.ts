@@ -561,10 +561,13 @@ export const tpTicket = ticketpaySchema.table(
     amount: numeric("amount"),
     amountCents: bigintExact("amount_cents"),
     price: numeric("price"),
-    priceCents: bigintExact("price_cents")
+    priceCents: bigintExact("price_cents"),
+    /** Tenant HMAC of the barcode; equals get.get_ticket.barcode_hmac for the same ticket. */
+    barcodeHmac: text("barcode_hmac")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "tp_ticket"),
+    index("tp_ticket_tenant_barcode_hmac_idx").on(table.tenantKey, table.barcodeHmac),
     foreignKey({
       name: "tp_ticket_event_tenant_fk",
       columns: [table.tenantKey, table.eventRowId],

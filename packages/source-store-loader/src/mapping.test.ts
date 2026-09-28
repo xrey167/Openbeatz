@@ -89,7 +89,8 @@ describe("TicketPAY store projections", () => {
       product_source_id: "11708",
       price: "129.9",
       price_cents: 12990,
-      checked_in: true
+      checked_in: true,
+      barcode_hmac: ticketpayBarcodeHmac({ id: 1, barcode_value: "992LFU8HB" }, pseudonyms)
     });
     expectNoPersonalData(order);
     expectNoPersonalData(ticket);

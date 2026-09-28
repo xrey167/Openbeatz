@@ -78,6 +78,11 @@ handles, customer e-mail addresses, and arbitrary raw provider payloads. If
 those values are ever needed, expose them behind a separate audited live-detail
 service rather than adding them to this mirror by accident.
 
+The only barcode-derived value is `tp_ticket.barcode_hmac` (migration 0006): a
+tenant-keyed HMAC of the barcode, computed with the same secret and domain as
+`get.get_ticket.barcode_hmac`. It lets both stores be joined per ticket without
+storing the barcode itself; the column only accepts 64 lowercase hex digits.
+
 `ticketpay_history.tp_source_revision` therefore keeps a revision hash and the
 names of changed allowlisted fields, rather than a mutable JSON dump of a
 TicketPAY response.

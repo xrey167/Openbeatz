@@ -61,6 +61,17 @@ describe("independent TicketPAY Store migrations", () => {
     expect(reconciliation).toContain("v_ticketpay_finance_report");
   });
 
+  it("stores the ticket barcode only as a format-checked HMAC", async () => {
+    const barcode = await readFile(
+      migrationPath("0006_ticketpay_store_ticket_barcode_hmac.sql"),
+      "utf8"
+    );
+
+    expect(barcode).toContain('ADD COLUMN "barcode_hmac" text');
+    expect(barcode).toContain("tp_ticket_tenant_barcode_hmac_idx");
+    expect(barcode).toContain("barcode_hmac ~ '^[a-f0-9]{64}$'");
+  });
+
   it("removes unsafe raw fields and adds parent-child origin consistency in dependency order", async () => {
     const guards = await readFile(
       migrationPath("0004_ticketpay_store_ledger_origin_and_privacy_guards.sql"),

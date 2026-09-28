@@ -168,7 +168,8 @@ export const ticketpayTicketRow: Row<TicketpayTicket> = (record, pseudonyms) => 
     amount: decimal(record.amount),
     amount_cents: integer(record.amount_cents) ?? cents(record.amount),
     price: decimal(record.price),
-    price_cents: integer(record.price_cents) ?? cents(record.price)
+    price_cents: integer(record.price_cents) ?? cents(record.price),
+    barcode_hmac: ticketpayBarcodeHmac(record, pseudonyms)
   }
 });
 

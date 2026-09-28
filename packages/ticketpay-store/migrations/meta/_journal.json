@@ -43,6 +43,13 @@
       "when": 1790364096869,
       "tag": "0005_ticketpay_store_reader_view_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790607092299,
+      "tag": "0006_ticketpay_store_ticket_barcode_hmac",
+      "breakpoints": true
     }
   ]
 }
