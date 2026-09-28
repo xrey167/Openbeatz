@@ -68,6 +68,19 @@ describe("independent GET Store migrations", () => {
     expect(items).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
   });
 
+  it("marks master data derived from movements and keeps provider rows strict", async () => {
+    const derived = await readFile(migrationPath("0006_derived_master_data.sql"), "utf8");
+
+    for (const table of ["get_product", "get_product_variant", "get_site", "get_unit"])
+      expect(derived).toContain(
+        `ALTER TABLE "get"."${table}" ADD COLUMN "derivation" text DEFAULT 'provider' NOT NULL`
+      );
+    expect(derived).toContain("CHECK (derivation IN ('provider', 'transaction_items'))");
+    expect(derived).toContain("CHECK (derivation IN ('provider', 'transactions'))");
+    expect(derived).toContain("get_product_variant_provider_flags_check");
+    expect(derived).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
   it("ships independent reader and writer roles without a direct base-table reader grant", async () => {
     const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
     const readerViews = await readFile(

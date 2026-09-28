@@ -42,7 +42,10 @@ export const verifyStores = async (input: {
   readonly getPool?: Pool | undefined;
   readonly results: readonly ResourceLoadResult[];
   readonly facts: SourceFacts;
+  /** False when nothing was read from the APIs (e.g. `--derive-get`), so provider sums are not compared. */
+  readonly factsFromProviders?: boolean;
 }): Promise<VerificationReport> => {
+  const compareFacts = input.factsFromProviders ?? true;
   const t = input.tenantKey;
   const checks: VerificationCheck[] = [];
   const tableCounts: Record<string, number> = {};
@@ -79,7 +82,7 @@ export const verifyStores = async (input: {
     });
   }
 
-  if (input.ticketpayPool !== undefined) {
+  if (compareFacts && input.ticketpayPool !== undefined) {
     const pool = input.ticketpayPool;
     const orderCents = Number(
       await scalar(
@@ -124,12 +127,13 @@ export const verifyStores = async (input: {
         "SELECT COALESCE(sum(real_credits_gross), 0)::text AS value FROM get.get_transaction WHERE tenant_key = $1"
       )
     );
-    checks.push({
-      name: "Summe GET real Credits",
-      expected: input.facts.getRealCredits.toFixed(2),
-      actual: realCredits.toFixed(2),
-      ok: Math.abs(realCredits - input.facts.getRealCredits) < 0.005
-    });
+    if (compareFacts)
+      checks.push({
+        name: "Summe GET real Credits",
+        expected: input.facts.getRealCredits.toFixed(2),
+        actual: realCredits.toFixed(2),
+        ok: Math.abs(realCredits - input.facts.getRealCredits) < 0.005
+      });
     const items = Number(
       await scalar(
         pool,
@@ -137,12 +141,13 @@ export const verifyStores = async (input: {
         "SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1"
       )
     );
-    checks.push({
-      name: "GET-Transaktionspositionen",
-      expected: String(input.facts.getTransactionItems),
-      actual: String(items),
-      ok: items === input.facts.getTransactionItems
-    });
+    if (compareFacts)
+      checks.push({
+        name: "GET-Transaktionspositionen",
+        expected: String(input.facts.getTransactionItems),
+        actual: String(items),
+        ok: items === input.facts.getTransactionItems
+      });
     for (const [label, sql] of [
       [
         "Tag-Zuordnung → GET-Ticket",
@@ -155,6 +160,18 @@ export const verifyStores = async (input: {
       [
         "Position → Buchungskategorie",
         "SELECT count(accounting_category_row_id)::text || '/' || count(accounting_category_source_id)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1"
+      ],
+      [
+        "Position → GET-Variante",
+        "SELECT count(product_variant_row_id)::text || '/' || count(product_variant_source_id)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1"
+      ],
+      [
+        "Transaktion → Standort (Site)",
+        "SELECT count(site_row_id)::text || '/' || count(site_source_id)::text AS value FROM get.get_transaction WHERE tenant_key = $1"
+      ],
+      [
+        "Transaktion → Einheit (Unit)",
+        "SELECT count(unit_row_id)::text || '/' || count(unit_source_id)::text AS value FROM get.get_transaction WHERE tenant_key = $1"
       ],
       [
         "Position → GET-Produkt",
@@ -173,6 +190,7 @@ export const verifyStores = async (input: {
     }
 
     // Bridge coverage: the same barcode HMAC exists on both sides.
+    if (!compareFacts) return { checks, tableCounts, linkage };
     const client = await pool.connect();
     try {
       await client.query("BEGIN");

@@ -382,7 +382,11 @@ export const getUnit = getSchema.table(
     companySourceId: text("company_source_id"),
     name: text("name"),
     accessNumber: integer("access_number"),
-    managerQuery: text("manager_query")
+    managerQuery: text("manager_query"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_unit"),
@@ -479,7 +483,11 @@ export const getSite = getSchema.table(
     checkOutAreaSourceId: text("check_out_area_source_id"),
     checkOutAreaRowId: uuid("check_out_area_row_id"),
     name: text("name"),
-    status: text("status", { enum: ["Unknown", "Initialized", "Active", "Archived"] }).notNull()
+    status: text("status", { enum: ["Unknown", "Initialized", "Active", "Archived"] }).notNull(),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_site"),
@@ -573,7 +581,12 @@ export const getProduct = getSchema.table(
     color: text("color"),
     productType: text("product_type").notNull(),
     externalIdHmac: text("external_id_hmac"),
-    eanHmac: text("ean_hmac")
+    eanHmac: text("ean_hmac"),
+    productKey: text("product_key"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_product"),
@@ -601,10 +614,15 @@ export const getProductVariant = getSchema.table(
     externalIdHmac: text("external_id_hmac"),
     priceInCredits: numeric("price_in_credits"),
     giftPartCredits: numeric("gift_part_credits"),
-    enableFieldQuery: boolean("enable_field_query").notNull(),
+    enableFieldQuery: boolean("enable_field_query"),
     accountingCategoryName: text("accounting_category_name"),
     taxRate: numeric("tax_rate").notNull(),
-    isDefault: boolean("is_default").notNull()
+    isDefault: boolean("is_default"),
+    variantKey: text("variant_key"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_product_variant"),

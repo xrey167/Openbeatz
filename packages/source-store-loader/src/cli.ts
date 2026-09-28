@@ -9,6 +9,7 @@ import pg from "pg";
 import { parseLoaderConfig } from "./config.js";
 import {
   createLoadContext,
+  deriveGetStore,
   emptySourceFacts,
   loadGetStore,
   loadTicketpayStore,
@@ -30,6 +31,8 @@ const run = async (): Promise<void> => {
       ? "get"
       : undefined;
   const config = parseLoaderConfig(process.env, only);
+  // --derive-get only rebuilds GET master data from the movements already in the store.
+  const deriveOnly = process.argv.includes("--derive-get");
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   const context = createLoadContext(config.tenantKey, config.hmacSecret, {
@@ -47,7 +50,7 @@ const run = async (): Promise<void> => {
       ? undefined
       : new pg.Pool({ connectionString: config.get.databaseUrl, max: 2 });
   try {
-    if (config.ticketpay !== undefined && ticketpayPool !== undefined) {
+    if (!deriveOnly && config.ticketpay !== undefined && ticketpayPool !== undefined) {
       results.push(
         ...(await loadTicketpayStore(
           {
@@ -61,7 +64,9 @@ const run = async (): Promise<void> => {
         ))
       );
     }
-    if (config.get !== undefined && getPool !== undefined) {
+    if (deriveOnly && config.get !== undefined && getPool !== undefined) {
+      results.push(...(await deriveGetStore(getPool, context, config.get.projectIds)));
+    } else if (config.get !== undefined && getPool !== undefined) {
       results.push(
         ...(await loadGetStore(
           {
@@ -79,7 +84,8 @@ const run = async (): Promise<void> => {
       ticketpayPool,
       getPool,
       results,
-      facts
+      facts,
+      factsFromProviders: !deriveOnly
     });
     process.stdout.write(formatVerification(report, results));
     if (report.checks.some((check) => !check.ok)) process.exitCode = 2;

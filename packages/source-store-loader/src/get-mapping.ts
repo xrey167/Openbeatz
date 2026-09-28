@@ -173,3 +173,121 @@ export const getTransactionItemRow = (
     { column: "transaction_row_id", table: "get.get_transaction", sourceId: transaction.id }
   ]
 });
+
+/**
+ * GET master data derived from mirrored movements. The project's key sees no
+ * units, sites, product lists or products, so the store reconstructs them from
+ * the ids and names that every transaction and position carries. Rows are
+ * marked with `derivation` and never replace a row read from the provider.
+ */
+export interface DerivedGetUnit {
+  readonly unitId: string;
+  readonly projectId: string;
+  readonly name: string | null;
+}
+
+export interface DerivedGetSite {
+  readonly siteId: string;
+  readonly projectId: string;
+  readonly unitId: string | null;
+  readonly name: string | null;
+}
+
+export interface DerivedGetProduct {
+  readonly productId: string;
+  readonly projectId: string;
+  readonly name: string | null;
+  readonly productKey: string | null;
+  readonly ean: string | null;
+  readonly itemType: string;
+}
+
+export interface DerivedGetProductVariant {
+  readonly variantId: string;
+  readonly productId: string;
+  readonly ordinal: number;
+  readonly variantKey: string | null;
+  readonly taxRate: string | null;
+  readonly accountingCategoryName: string | null;
+}
+
+/** Position types that sell a product debit the chip; top-up products credit it. */
+const productTypeByItemType: Readonly<Record<string, "Debit" | "Credit">> = {
+  SellProduct: "Debit",
+  TopupProduct: "Credit"
+};
+
+const derived = (resource: string, id: string, pseudonyms: Pseudonymizer) => ({
+  sourceId: id,
+  sourceHmac: pseudonyms.hmac(`source:get:${resource}`, id),
+  sourceCreatedAt: null,
+  sourceUpdatedAt: null
+});
+
+export const getDerivedUnitRow = (record: DerivedGetUnit, pseudonyms: Pseudonymizer): MirrorRow => {
+  const scope = project(record.projectId);
+  return {
+    ...derived("units", record.unitId, pseudonyms),
+    columns: { ...scope.columns, name: text(record.name), derivation: "transactions" },
+    requiredParents: scope.requiredParents
+  };
+};
+
+export const getDerivedSiteRow = (record: DerivedGetSite, pseudonyms: Pseudonymizer): MirrorRow => {
+  const scope = project(record.projectId);
+  return {
+    ...derived("sites", record.siteId, pseudonyms),
+    columns: {
+      ...scope.columns,
+      unit_source_id: sourceId(record.unitId),
+      name: text(record.name),
+      status: "Unknown",
+      derivation: "transactions"
+    },
+    requiredParents: scope.requiredParents
+  };
+};
+
+export const getDerivedProductRow = (
+  record: DerivedGetProduct,
+  pseudonyms: Pseudonymizer
+): MirrorRow => {
+  const productType = productTypeByItemType[record.itemType];
+  if (productType === undefined)
+    throw new TypeError(`no product type for position type ${record.itemType}`);
+  const scope = project(record.projectId);
+  return {
+    ...derived("products", record.productId, pseudonyms),
+    columns: {
+      ...scope.columns,
+      name: text(record.name),
+      product_type: productType,
+      product_key: text(record.productKey),
+      ean_hmac: pseudonyms.optional("product-ean", record.ean),
+      derivation: "transaction_items"
+    },
+    requiredParents: scope.requiredParents
+  };
+};
+
+export const getDerivedProductVariantRow = (
+  record: DerivedGetProductVariant,
+  pseudonyms: Pseudonymizer
+): MirrorRow => {
+  const taxRate = decimal(record.taxRate);
+  if (taxRate === null) throw new TypeError("variant without tax rate");
+  return {
+    ...derived("product_variants", record.variantId, pseudonyms),
+    columns: {
+      product_source_id: record.productId,
+      variant_ordinal: record.ordinal,
+      variant_key: text(record.variantKey),
+      tax_rate: taxRate,
+      accounting_category_name: text(record.accountingCategoryName),
+      derivation: "transaction_items"
+    },
+    requiredParents: [
+      { column: "product_row_id", table: "get.get_product", sourceId: record.productId }
+    ]
+  };
+};

@@ -17,7 +17,11 @@ import {
   getTaxRateRow,
   getTicketRow,
   getTransactionItemRow,
-  getTransactionRow
+  getTransactionRow,
+  getDerivedProductRow,
+  getDerivedProductVariantRow,
+  getDerivedSiteRow,
+  getDerivedUnitRow
 } from "./get-mapping.js";
 import {
   getStoreLayout,
@@ -492,7 +496,11 @@ const GET_RESOURCES = [
   "tickets",
   "tag_assignments",
   "transactions",
-  "transaction_items"
+  "transaction_items",
+  "units",
+  "sites",
+  "products",
+  "product_variants"
 ] as const;
 
 export const loadGetStore = async (
@@ -605,49 +613,237 @@ export const loadGetStore = async (
       facts.getTransactionItems += items;
       results.push(transactions);
     }
-    await withTenant(input.pool, context.tenantKey, async (client) => {
-      const t = context.tenantKey;
-      await resolveParent(
-        client,
-        t,
-        "get.get_tag_assignment",
-        "ticket_row_id",
-        "ticket_source_id",
-        "get.get_ticket"
-      );
-      await resolveParent(
-        client,
-        t,
-        "get.get_transaction_item",
-        "accounting_category_row_id",
-        "accounting_category_source_id",
-        "get.get_accounting_category"
-      );
-      await resolveParent(
-        client,
-        t,
-        "get.get_transaction_item",
-        "product_row_id",
-        "product_source_id",
-        "get.get_product"
-      );
-      await resolveParent(
-        client,
-        t,
-        "get.get_transaction",
-        "site_row_id",
-        "site_source_id",
-        "get.get_site"
-      );
-      await resolveParent(
-        client,
-        t,
-        "get.get_transaction",
-        "unit_row_id",
-        "unit_source_id",
-        "get.get_unit"
-      );
-    });
+    results.push(...(await deriveGetMasterData(run, context)));
+    await resolveGetParents(input.pool, context.tenantKey);
+    await finishRun(
+      run,
+      context.tenantKey,
+      results.some((r) => r.rejected > 0) ? "partial" : "published"
+    );
+    return results;
+  } catch (error) {
+    await finishRun(
+      run,
+      context.tenantKey,
+      "failed",
+      error instanceof Error ? error.name : "unknown"
+    );
+    throw error;
+  }
+};
+
+/** Fills nullable parent row ids once parents and children are both in the GET store. */
+const resolveGetParents = async (pool: Pool, tenantKey: string): Promise<void> =>
+  withTenant(pool, tenantKey, async (client) => {
+    const t = tenantKey;
+    await resolveParent(
+      client,
+      t,
+      "get.get_tag_assignment",
+      "ticket_row_id",
+      "ticket_source_id",
+      "get.get_ticket"
+    );
+    await resolveParent(
+      client,
+      t,
+      "get.get_transaction_item",
+      "accounting_category_row_id",
+      "accounting_category_source_id",
+      "get.get_accounting_category"
+    );
+    await resolveParent(
+      client,
+      t,
+      "get.get_transaction_item",
+      "product_row_id",
+      "product_source_id",
+      "get.get_product"
+    );
+    await resolveParent(
+      client,
+      t,
+      "get.get_transaction",
+      "site_row_id",
+      "site_source_id",
+      "get.get_site"
+    );
+    await resolveParent(
+      client,
+      t,
+      "get.get_transaction",
+      "unit_row_id",
+      "unit_source_id",
+      "get.get_unit"
+    );
+    await resolveParent(
+      client,
+      t,
+      "get.get_transaction_item",
+      "product_variant_row_id",
+      "product_variant_source_id",
+      "get.get_product_variant"
+    );
+    await resolveParent(client, t, "get.get_site", "unit_row_id", "unit_source_id", "get.get_unit");
+  });
+
+interface DerivedQueryRow {
+  readonly [column: string]: string | number | null;
+}
+
+const queryRows = async (
+  run: StoreRun,
+  tenantKey: string,
+  sql: string
+): Promise<DerivedQueryRow[]> =>
+  withTenant(
+    run.pool,
+    tenantKey,
+    async (client) => (await client.query<DerivedQueryRow>(sql, [tenantKey])).rows
+  );
+
+const str = (value: string | number | null | undefined): string | null =>
+  value === null || value === undefined ? null : String(value);
+
+/** Skips ids the provider itself delivered; a derived row never overwrites a provider row. */
+const notFromProvider = (table: string, idColumn: string): string =>
+  `NOT EXISTS (SELECT 1 FROM ${table} m WHERE m.tenant_key = $1 AND m.source_id = ${idColumn} AND m.derivation = 'provider')`;
+
+/**
+ * Reconstructs GET units, sites, products and product variants from the
+ * mirrored transactions and positions (latest observed name wins), because the
+ * provider's master-data endpoints return nothing for this key.
+ */
+const deriveGetMasterData = async (
+  run: StoreRun,
+  context: LoadContext
+): Promise<ResourceLoadResult[]> => {
+  const t = context.tenantKey;
+  const p = context.pseudonyms;
+  const results: ResourceLoadResult[] = [];
+  const units = await queryRows(
+    run,
+    t,
+    `SELECT DISTINCT ON (tx.unit_source_id) tx.unit_source_id AS unit_id, tx.project_source_id AS project_id,
+            tx.unit_name AS name
+       FROM get.get_transaction tx
+      WHERE tx.tenant_key = $1 AND tx.unit_source_id IS NOT NULL
+        AND ${notFromProvider("get.get_unit", "tx.unit_source_id")}
+      ORDER BY tx.unit_source_id, (tx.unit_name IS NULL), tx.transaction_at DESC NULLS LAST, tx.row_id DESC`
+  );
+  results.push(
+    await loadResource(run, context, "units", "get.get_unit", fromArray(units), (r) =>
+      getDerivedUnitRow(
+        { unitId: String(r.unit_id), projectId: String(r.project_id), name: str(r.name) },
+        p
+      )
+    )
+  );
+  const sites = await queryRows(
+    run,
+    t,
+    `SELECT DISTINCT ON (tx.site_source_id) tx.site_source_id AS site_id, tx.project_source_id AS project_id,
+            tx.unit_source_id AS unit_id, tx.site_name AS name
+       FROM get.get_transaction tx
+      WHERE tx.tenant_key = $1 AND tx.site_source_id IS NOT NULL
+        AND ${notFromProvider("get.get_site", "tx.site_source_id")}
+      ORDER BY tx.site_source_id, (tx.site_name IS NULL), tx.transaction_at DESC NULLS LAST, tx.row_id DESC`
+  );
+  results.push(
+    await loadResource(run, context, "sites", "get.get_site", fromArray(sites), (r) =>
+      getDerivedSiteRow(
+        {
+          siteId: String(r.site_id),
+          projectId: String(r.project_id),
+          unitId: str(r.unit_id),
+          name: str(r.name)
+        },
+        p
+      )
+    )
+  );
+  const products = await queryRows(
+    run,
+    t,
+    `SELECT DISTINCT ON (i.product_source_id) i.product_source_id AS product_id,
+            tx.project_source_id AS project_id, i.name, i.product_key, i.product_ean AS ean, i.item_type
+       FROM get.get_transaction_item i
+       JOIN get.get_transaction tx ON tx.tenant_key = i.tenant_key AND tx.row_id = i.transaction_row_id
+      WHERE i.tenant_key = $1 AND i.product_source_id IS NOT NULL
+        AND ${notFromProvider("get.get_product", "i.product_source_id")}
+      ORDER BY i.product_source_id, (i.name IS NULL), tx.transaction_at DESC NULLS LAST, i.row_id DESC`
+  );
+  results.push(
+    await loadResource(run, context, "products", "get.get_product", fromArray(products), (r) =>
+      getDerivedProductRow(
+        {
+          productId: String(r.product_id),
+          projectId: String(r.project_id),
+          name: str(r.name),
+          productKey: str(r.product_key),
+          ean: str(r.ean),
+          itemType: String(r.item_type)
+        },
+        p
+      )
+    )
+  );
+  const variants = await queryRows(
+    run,
+    t,
+    `SELECT v.*, (row_number() OVER (PARTITION BY v.product_id ORDER BY v.variant_id) - 1)::int AS ordinal
+       FROM (SELECT DISTINCT ON (i.product_variant_source_id) i.product_variant_source_id AS variant_id,
+                    i.product_source_id AS product_id, i.product_variant_key AS variant_key,
+                    i.tax_rate::text AS tax_rate, i.accounting_category_name
+               FROM get.get_transaction_item i
+               JOIN get.get_transaction tx ON tx.tenant_key = i.tenant_key AND tx.row_id = i.transaction_row_id
+              WHERE i.tenant_key = $1 AND i.product_variant_source_id IS NOT NULL
+                AND i.product_source_id IS NOT NULL
+                AND ${notFromProvider("get.get_product_variant", "i.product_variant_source_id")}
+              ORDER BY i.product_variant_source_id, tx.transaction_at DESC NULLS LAST, i.row_id DESC) v`
+  );
+  results.push(
+    await loadResource(
+      run,
+      context,
+      "product_variants",
+      "get.get_product_variant",
+      fromArray(variants),
+      (r) =>
+        getDerivedProductVariantRow(
+          {
+            variantId: String(r.variant_id),
+            productId: String(r.product_id),
+            ordinal: Number(r.ordinal),
+            variantKey: str(r.variant_key),
+            taxRate: str(r.tax_rate),
+            accountingCategoryName: str(r.accounting_category_name)
+          },
+          p
+        )
+    )
+  );
+  return results;
+};
+
+const GET_DERIVED_RESOURCES = ["units", "sites", "products", "product_variants"] as const;
+
+/** Derives GET master data from what the store already holds, without reading the API. */
+export const deriveGetStore = async (
+  pool: Pool,
+  context: LoadContext,
+  projectIds: readonly string[]
+): Promise<ResourceLoadResult[]> => {
+  const run = await startRun(
+    pool,
+    getStoreLayout,
+    context.tenantKey,
+    GET_DERIVED_RESOURCES,
+    projectIds
+  );
+  try {
+    const results = await deriveGetMasterData(run, context);
+    await resolveGetParents(pool, context.tenantKey);
     await finishRun(
       run,
       context.tenantKey,

@@ -63,5 +63,13 @@ node packages/source-store-loader/dist/cli.cjs --env-file .env            # both
 node packages/source-store-loader/dist/cli.cjs --env-file .env --only-get
 ```
 
+`--derive-get` reads no API: it rebuilds GET units, sites, products and
+product variants from the transactions and positions already in the GET store
+(see the GET store README). A full GET load runs the same step at its end.
+
+```bash
+node packages/source-store-loader/dist/cli.cjs --env-file .env --only-get --derive-get
+```
+
 Run the store migrations first (`pnpm --filter @openbeatz/ticketpay-store migrate`,
 `pnpm --filter @openbeatz/get-store migrate`).

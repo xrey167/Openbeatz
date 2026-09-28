@@ -31,6 +31,32 @@ only when it is carried by the validated GET contract or by the endpoint's
 project-scoped request path. Missing parents remain unresolved; neither names,
 e-mail addresses, dates, nor a product label may create a guessed join.
 
+### Master data derived from movements (migration 0006)
+
+Some GET keys see no units, sites, product lists or products: the OB26 key
+returns empty lists for all of them. Every transaction still carries the GET
+ids and names of its unit and site, and every position carries its product id,
+variant id, product key, EAN, tax rate and accounting category. The loader
+therefore rebuilds `get_unit`, `get_site`, `get_product` and
+`get_product_variant` from the mirrored movements, using the provider's own
+ids, so positions and transactions resolve their parents without any name
+matching.
+
+Each of these tables has a `derivation` column:
+
+| Value | Meaning |
+|---|---|
+| `provider` (default) | read from the GET master-data endpoint |
+| `transactions` | unit or site rebuilt from `get_transaction` |
+| `transaction_items` | product or variant rebuilt from `get_transaction_item` |
+
+The latest observed name wins. A derived site has status `Unknown`. A derived
+product's type follows its positions (`SellProduct` → `Debit`,
+`TopupProduct` → `Credit`), and the EAN is stored only as `ean_hmac`. Derived
+variants leave `enable_field_query`, `is_default` and the price empty because
+positions do not carry them; the database requires those flags only for
+provider rows. A derived row never overwrites a provider row.
+
 `get_tag_state` and `get_tag_overview` are physical tables because their
 response contracts exist, but their capability is disabled by default: GET
 does not provide a safe account-wide directory for them. An importer may only

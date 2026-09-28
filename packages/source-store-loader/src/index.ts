@@ -3,6 +3,7 @@ export { parseLoaderConfig, type LoaderConfig } from "./config.js";
 export * from "./get-mapping.js";
 export {
   createLoadContext,
+  deriveGetStore,
   emptySourceFacts,
   loadGetStore,
   loadTicketpayStore,

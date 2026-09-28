@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   createPseudonymizer,
+  getDerivedProductRow,
+  getDerivedProductVariantRow,
+  getDerivedSiteRow,
+  getDerivedUnitRow,
   getTagAssignmentRow,
   getTicketRow,
   getTransactionItemRow,
@@ -217,6 +221,87 @@ describe("GET store projections", () => {
       ]
     });
     for (const row of [ticket, assignment, transactionRow, item]) expectNoPersonalData(row);
+  });
+});
+
+describe("GET master data derived from movements", () => {
+  it("marks derived rows, maps position types and never stores the raw EAN", () => {
+    const productId = "66666666-6666-4666-8666-666666666601";
+    const product = getDerivedProductRow(
+      {
+        productId,
+        projectId,
+        name: "Bier 0,4 l",
+        productKey: "BEER04",
+        ean: "4001234567890",
+        itemType: "SellProduct"
+      },
+      pseudonyms
+    );
+    const topUp = getDerivedProductRow(
+      {
+        productId,
+        projectId,
+        name: "Aufladung",
+        productKey: null,
+        ean: null,
+        itemType: "TopupProduct"
+      },
+      pseudonyms
+    );
+    const variant = getDerivedProductVariantRow(
+      {
+        variantId: "77777777-7777-4777-8777-777777777701",
+        productId,
+        ordinal: 0,
+        variantKey: "BEER04-DEFAULT",
+        taxRate: "19",
+        accountingCategoryName: "Getränke"
+      },
+      pseudonyms
+    );
+    const unit = getDerivedUnitRow(
+      { unitId: "88888888-8888-4888-8888-888888888801", projectId, name: "Gastro Nord" },
+      pseudonyms
+    );
+    const site = getDerivedSiteRow(
+      {
+        siteId: "99999999-9999-4999-8999-999999999901",
+        projectId,
+        unitId: "88888888-8888-4888-8888-888888888801",
+        name: "Bar 3"
+      },
+      pseudonyms
+    );
+
+    expect(product.columns).toMatchObject({
+      product_type: "Debit",
+      product_key: "BEER04",
+      derivation: "transaction_items"
+    });
+    expect(product.columns.ean_hmac).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(product)).not.toContain("4001234567890");
+    expect(topUp.columns.product_type).toBe("Credit");
+    expect(variant).toMatchObject({
+      columns: { tax_rate: "19", variant_ordinal: 0, derivation: "transaction_items" },
+      requiredParents: [{ column: "product_row_id", table: "get.get_product", sourceId: productId }]
+    });
+    expect(variant.columns).not.toHaveProperty("is_default");
+    expect(unit.columns).toMatchObject({ name: "Gastro Nord", derivation: "transactions" });
+    expect(site.columns).toMatchObject({ status: "Unknown", derivation: "transactions" });
+    expect(() =>
+      getDerivedProductRow(
+        {
+          productId,
+          projectId,
+          name: null,
+          productKey: null,
+          ean: null,
+          itemType: "TicketValidation"
+        },
+        pseudonyms
+      )
+    ).toThrow("no product type");
   });
 });
 
