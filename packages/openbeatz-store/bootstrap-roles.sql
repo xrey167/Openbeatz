@@ -83,6 +83,10 @@ GRANT SELECT ON openbeatz_analytics.v_openbeatz_event_reference,
   openbeatz_analytics.v_openbeatz_posting_setup
   TO openbeatz_store_reader;
 
+-- Multi-hop links (migration 0009): chip sessions (50111) are written by the
+-- projector (covered by the openbeatz grants above); readers see the view only.
+GRANT SELECT ON openbeatz_analytics.v_openbeatz_chip_session TO openbeatz_store_reader;
+
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz
   GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_identity

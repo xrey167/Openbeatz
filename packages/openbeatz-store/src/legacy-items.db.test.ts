@@ -123,6 +123,9 @@ describe.skipIf(databaseUrl === undefined)(
     });
 
     it("lets the reference catalog seed run over the parked rows", async () => {
+      // Later migrations first: the role bootstrap grants on their objects too.
+      for (const tag of tags.slice(tags.indexOf("0008_item_catalog") + 1))
+        await scratch.query(await migrationFile(tag));
       await scratch.query(await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8"));
       await scratch.query("BEGIN");
       try {

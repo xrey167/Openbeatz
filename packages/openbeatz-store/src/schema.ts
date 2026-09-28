@@ -137,8 +137,13 @@ export const openbeatzSourceRelationKindValues = [
   "transaction",
   "ticket",
   "site",
-  "unit"
+  "unit",
+  /** GET transaction → primary tag assignment of its chip session (migration 0009). */
+  "tag_session"
 ] as const;
+
+/** 50111 chip session: with an admission ticket, an assignment without ticket, or no assignment. */
+export const openbeatzChipSessionKindValues = ["ticket", "no_ticket", "unassigned"] as const;
 
 export const openbeatzSourceRelationMethodValues = ["source_verified", "manual_verified"] as const;
 export const openbeatzSourceRelationStatusValues = ["active", "superseded", "rejected"] as const;
@@ -2169,6 +2174,79 @@ export const eventReference = openbeatzLinkSchema.table(
       table.tenantKey,
       table.referenceSystem,
       table.referenceNo
+    )
+  ]
+);
+
+/**
+ * 50111 OB Chip Session (migration 0009). One GET tag session per project,
+ * keyed by its HMAC: the primary tag assignment (primary identity, otherwise
+ * the first assignment with an admission ticket), its GET ticket and the
+ * bridged TicketPAY ticket, with counts. Written by the projector; it carries
+ * no personal data and no chip number.
+ */
+export const chipSession = openbeatzSchema.table(
+  "ob_chip_session",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    tagSessionHmac: text("tag_session_hmac").notNull(),
+    /** `get:projects` source record of the session. */
+    projectSourceRecordRowId: uuid("project_source_record_row_id").notNull(),
+    eventRowId: uuid("event_row_id"),
+    sessionKind: text("session_kind", { enum: openbeatzChipSessionKindValues }).notNull(),
+    /** `get:tag_assignments` source record the transactions of the session relate to. */
+    primaryAssignmentRecordRowId: uuid("primary_assignment_record_row_id"),
+    /** `get:tickets` source record of the primary assignment. */
+    primaryTicketRecordRowId: uuid("primary_ticket_record_row_id"),
+    /** `ticketpay:tickets` source record bridged to the primary GET ticket. */
+    bridgedTicketRecordRowId: uuid("bridged_ticket_record_row_id"),
+    assignmentCount: integer("assignment_count").notNull().default(0),
+    ticketCount: integer("ticket_count").notNull().default(0),
+    transactionCount: integer("transaction_count").notNull().default(0),
+    firstTransactionAt: timestamptz("first_transaction_at"),
+    lastTransactionAt: timestamptz("last_transaction_at"),
+    observedAt: timestamptz("observed_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_chip_session_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_chip_session_tenant_project_session_unique").on(
+      table.tenantKey,
+      table.projectSourceRecordRowId,
+      table.tagSessionHmac
+    ),
+    foreignKey({
+      name: "ob_chip_session_project_record_tenant_fk",
+      columns: [table.tenantKey, table.projectSourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_chip_session_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_chip_session_assignment_record_tenant_fk",
+      columns: [table.tenantKey, table.primaryAssignmentRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_chip_session_ticket_record_tenant_fk",
+      columns: [table.tenantKey, table.primaryTicketRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_chip_session_bridged_record_tenant_fk",
+      columns: [table.tenantKey, table.bridgedTicketRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    index("ob_chip_session_tenant_event_idx").on(table.tenantKey, table.eventRowId),
+    index("ob_chip_session_tenant_assignment_idx").on(
+      table.tenantKey,
+      table.primaryAssignmentRecordRowId
     )
   ]
 );

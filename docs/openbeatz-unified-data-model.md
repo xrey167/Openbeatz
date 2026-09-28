@@ -40,7 +40,7 @@ die Verknüpfungsschicht (`ob_source_record`, `ob_source_observation`,
 | 50030 OB Item                           | `openbeatz.ob_item`, erweitert in Migration 0008                                               |
 | 50031–50039, 50041–50046 Artikelkatalog | **umgesetzt** (ohne 50040 Verkaufsstelle): Variante, Referenz, Kategorie usw. (Migration 0008) |
 | 50055–50060 Buchungsgruppen             | **umgesetzt**: `openbeatz_ledger`, Status `pruefung` (Migration 0008)                          |
-| 50100–50121 Belege                      | **neu**: typisierte Belegtabellen statt nur `source_resource`-Texten                           |
+| 50100–50121 Belege                      | **neu**: typisierte Belegtabellen; 50111 Chip-Session umgesetzt (Migration 0009)               |
 | 50200–50203 Posten                      | Sichten bzw. Spezialisierungen von `openbeatz_ledger.ob_posting_line`                          |
 
 **Systembrücke (umgesetzt):** `openbeatz_link.validate_source_relation_origin`
@@ -269,7 +269,7 @@ Kurzfassung:
 | 50101 | OB Sales Line                 | Verkaufszeile                | Beleg       | TicketPAY Tickets/Artikel/Gebühren                      |
 | 50102 | OB Payment                    | Zahlung                      | Beleg       | TicketPAY `transactions`                                |
 | 50110 | OB Admission Ticket           | Eintrittskarte               | Beleg       | TicketPAY `tickets` + GET `tickets`                     |
-| 50111 | OB Chip Session               | Chip-Session                 | Beleg       | GET `tag-assignments`                                   |
+| 50111 | OB Chip Session               | Chip-Session                 | Beleg       | GET-Tag-Session je Projekt, Projektor (0009)            |
 | 50120 | OB POS Entry                  | Kassenbeleg                  | Beleg       | GET `transactions`                                      |
 | 50121 | OB POS Entry Line             | Kassenbelegzeile             | Beleg       | GET `finances` → `get.get_transaction_item`             |
 | 50200 | OB Cust. Ledger Entry         | Debitorenposten              | Posten      | aus 50100, 50102, 50120                                 |
@@ -280,7 +280,16 @@ Kurzfassung:
 Reserviert: 50005–50009 und 50012–50017 (Debitor, Segmentplan), 50050–50054
 (Segmente). Die Nummern 50021–50046 und 50055–50060 folgen dem Artikelplan
 (`docs/openbeatz-article-structure-plan.md` §3.1); 50040 (Verkaufsstelle) ist
-noch nicht umgesetzt.
+noch nicht umgesetzt. 50111 (Chip-Session) kommt mit Migration 0009
+(`multi_hop_links`) vor den übrigen Belegen, weil die mehrstufige Linkprüfung
+und der Projektor sie brauchen; 50100–50110 und 50120–50121 folgen mit den
+Belegen (T-35).
+
+**Befüllung:** `@openbeatz/openbeatz-projector` schreibt 50001–50004, 50020–50024,
+50030–50046 (Artikel nur aus der geprüften OB26-Zuordnung und als
+Systemartikel; alles andere als Vorschlag in 50037) und 50111. Die
+Identitätstabellen 50011, 50018, 50019 und 50061–50066 schreibt
+`@openbeatz/identity-resolution` nach dem Projektor.
 
 ## Konsistenzregeln
 

@@ -25,7 +25,9 @@
       "@openbeatz/ticketpay-mcp": ["packages/ticketpay-mcp/src/index.ts"],
       "@openbeatz/customer-journey": ["packages/customer-journey/src/index.ts"],
       "@openbeatz/source-store-loader": ["packages/source-store-loader/src/index.ts"],
-      "@openbeatz/identity-resolution": ["packages/identity-resolution/src/index.ts"]
+      "@openbeatz/identity-resolution": ["packages/identity-resolution/src/index.ts"],
+      "@openbeatz/openbeatz-store": ["packages/openbeatz-store/src/index.ts"],
+      "@openbeatz/openbeatz-projector": ["packages/openbeatz-projector/src/index.ts"]
     },
     "target": "ES2024",
     "lib": ["ES2024", "DOM"],

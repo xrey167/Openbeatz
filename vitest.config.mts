@@ -33,6 +33,12 @@ export default defineConfig({
       ),
       "@openbeatz/identity-resolution": fileURLToPath(
         new URL("./packages/identity-resolution/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/openbeatz-store": fileURLToPath(
+        new URL("./packages/openbeatz-store/src/index.ts", import.meta.url)
+      ),
+      "@openbeatz/openbeatz-projector": fileURLToPath(
+        new URL("./packages/openbeatz-projector/src/index.ts", import.meta.url)
       )
     }
   },

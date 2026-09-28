@@ -169,9 +169,10 @@ describe("independent OpenBeatz Store migrations", () => {
     expect(journal.entries.map((entry) => entry.idx)).toEqual(
       journal.entries.map((_, index) => index)
     );
-    expect(journal.entries.slice(-2).map((entry) => entry.tag)).toEqual([
+    expect(journal.entries.slice(-3).map((entry) => entry.tag)).toEqual([
       "0007_event_master",
-      "0008_item_catalog"
+      "0008_item_catalog",
+      "0009_multi_hop_links"
     ]);
     const whens = journal.entries.map((entry) => entry.when);
     expect([...whens].sort((a, b) => a - b)).toEqual(whens);
@@ -184,11 +185,13 @@ describe("independent OpenBeatz Store migrations", () => {
         prevId: string;
         tables: Record<string, { columns: Record<string, unknown> }>;
       };
-    const [identity, eventMaster, itemCatalog] = await Promise.all(
-      ["0006", "0007", "0008"].map(snapshot)
+    const [identity, eventMaster, itemCatalog, multiHop] = await Promise.all(
+      ["0006", "0007", "0008", "0009"].map(snapshot)
     );
     expect(eventMaster?.prevId).toBe(identity?.id);
     expect(itemCatalog?.prevId).toBe(eventMaster?.id);
+    expect(multiHop?.prevId).toBe(itemCatalog?.id);
+    expect(Object.keys(multiHop?.tables ?? {})).toContain("openbeatz.ob_chip_session");
     expect(Object.keys(itemCatalog?.tables["openbeatz.ob_item"]?.columns ?? {})).not.toContain(
       "base_unit"
     );
@@ -269,5 +272,29 @@ describe("independent OpenBeatz Store migrations", () => {
     expect(roles).not.toMatch(
       /ON ALL TABLES IN SCHEMA openbeatz(_link|_ledger)? TO openbeatz_store_reader/
     );
+  });
+
+  it("checks master links along whitelisted multi-hop paths (0009)", async () => {
+    const links = await readFile(migrationPath("0009_multi_hop_links.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    expect(links).toContain('"openbeatz"."ob_chip_session"');
+    expect(links).toContain("'tag_session'");
+    expect(links).toContain("CREATE OR REPLACE FUNCTION openbeatz_link.master_link_path_steps()");
+    expect(links).toContain("CREATE OR REPLACE FUNCTION openbeatz_link.has_master_link(");
+    expect(links).toContain("WHERE walk.step_no < 4");
+    expect(links).toContain("step.hop = ''bridge''");
+    expect(links).toContain(
+      "openbeatz_link.link_path_tier_ok($3, walk.hop_methods, link.link_method)"
+    );
+    // The whitelist names the four chains of the audit (B4).
+    for (const path of ["TP-TICKET-ORDER", "TP-FEE-ORDER", "GET-ITEM-CHIP", "GET-TX-CHIP"])
+      expect(links).toContain(`'${path}'`);
+    expect(links).toContain("CREATE TRIGGER ob_source_bridge_event_valid");
+    expect(links).toContain("CREATE TRIGGER ob_event_source_link_bridge_event_valid");
+    expect(links).toContain("ALTER TABLE openbeatz.ob_chip_session FORCE ROW LEVEL SECURITY");
+    expect(links).toContain("transaction_relation.relation_kind = 'tag_session'");
+    expect(links).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    expect(roles).toContain("openbeatz_analytics.v_openbeatz_chip_session");
   });
 });

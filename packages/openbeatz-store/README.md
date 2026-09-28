@@ -237,6 +237,33 @@ The SQL cases run against PostgreSQL 16 when
 uses the same connection to create and drop its own database and applies 0008
 over synthetic items written under 0000–0007.
 
+## Multi-hop links and chip sessions (migration 0009)
+
+- Relation kind `tag_session`: a GET transaction relates to the primary tag
+  assignment of its chip session (only `get:transactions` →
+  `get:tag_assignments`).
+- `openbeatz.ob_chip_session` (50111): one GET tag session per project with
+  its primary assignment, GET ticket, bridged TicketPAY ticket and counts
+  (session HMAC only; `v_openbeatz_chip_session` shows no key).
+- `has_master_link` checks paths from the whitelist
+  `openbeatz_link.master_link_path_steps()`: at most 4 active hops over
+  relations of the listed kinds and the ticket bridge (either direction), the
+  proving link may sit on any record of the path. Tiers
+  (`link_path_tier_ok`): `source_verified` needs only source-verified hops and
+  link, `manual_verified` at least one manual element and no rule link,
+  `rule_verified` any verified link over source- or manually verified hops.
+  Paths: ticket/fee/payment → order; GET position → transaction → project
+  (event); GET position → transaction → chip session → GET ticket →
+  TicketPAY ticket; GET transaction → … → TicketPAY order; tag assignment and
+  GET ticket → TicketPAY ticket → order; plus the one-hop rule of the master
+  kind.
+- Bridged tickets must belong to the same canonical event: checked when a
+  bridge, an event link or an event relation is written.
+
+`src/multi-hop.db.test.ts` creates its own scratch database from
+`OPENBEATZ_STORE_TEST_DATABASE_URL`. The records are written by
+`@openbeatz/openbeatz-projector`.
+
 ## Movements, postings, and analytics
 
 `openbeatz_ledger.ob_posting_line` is append-only and receives its `entry_no`
