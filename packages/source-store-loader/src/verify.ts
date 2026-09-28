@@ -15,12 +15,17 @@ export interface VerificationReport {
   readonly linkage: Readonly<Record<string, string>>;
 }
 
-const scalar = async (pool: Pool, tenantKey: string, sql: string): Promise<string> => {
+const scalar = async (
+  pool: Pool,
+  tenantKey: string,
+  sql: string,
+  extra: readonly unknown[] = []
+): Promise<string> => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.tenant_key', $1, true)", [tenantKey]);
-    const result = await client.query<{ value: string | null }>(sql, [tenantKey]);
+    const result = await client.query<{ value: string | null }>(sql, [tenantKey, ...extra]);
     await client.query("COMMIT");
     return result.rows[0]?.value ?? "0";
   } finally {
@@ -44,7 +49,12 @@ export const verifyStores = async (input: {
   readonly facts: SourceFacts;
   /** False when nothing was read from the APIs (e.g. `--derive-get`), so provider sums are not compared. */
   readonly factsFromProviders?: boolean;
+  /** Events and projects of this run; provider sums are compared only within them. */
+  readonly ticketpayEventIds?: readonly (string | number)[];
+  readonly getProjectIds?: readonly string[];
 }): Promise<VerificationReport> => {
+  const events = input.ticketpayEventIds?.map(String) ?? null;
+  const projects = input.getProjectIds ?? null;
   const compareFacts = input.factsFromProviders ?? true;
   const t = input.tenantKey;
   const checks: VerificationCheck[] = [];
@@ -88,7 +98,8 @@ export const verifyStores = async (input: {
       await scalar(
         pool,
         t,
-        "SELECT COALESCE(sum(amount_cents), 0)::text AS value FROM ticketpay.tp_shop_order WHERE tenant_key = $1"
+        "SELECT COALESCE(sum(amount_cents), 0)::text AS value FROM ticketpay.tp_shop_order WHERE tenant_key = $1 AND ($2::text[] IS NULL OR event_source_id = ANY($2::text[]))",
+        [events]
       )
     );
     checks.push({
@@ -124,7 +135,8 @@ export const verifyStores = async (input: {
       await scalar(
         pool,
         t,
-        "SELECT COALESCE(sum(real_credits_gross), 0)::text AS value FROM get.get_transaction WHERE tenant_key = $1"
+        "SELECT COALESCE(sum(real_credits_gross), 0)::text AS value FROM get.get_transaction WHERE tenant_key = $1 AND ($2::text[] IS NULL OR project_source_id = ANY($2::text[]))",
+        [projects]
       )
     );
     if (compareFacts)
@@ -138,7 +150,10 @@ export const verifyStores = async (input: {
       await scalar(
         pool,
         t,
-        "SELECT count(*)::text AS value FROM get.get_transaction_item WHERE tenant_key = $1"
+        `SELECT count(*)::text AS value FROM get.get_transaction_item i
+          JOIN get.get_transaction tx ON tx.tenant_key = i.tenant_key AND tx.row_id = i.transaction_row_id
+         WHERE i.tenant_key = $1 AND ($2::text[] IS NULL OR tx.project_source_id = ANY($2::text[]))`,
+        [projects]
       )
     );
     if (compareFacts)

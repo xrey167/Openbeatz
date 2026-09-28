@@ -85,7 +85,9 @@ const run = async (): Promise<void> => {
       getPool,
       results,
       facts,
-      factsFromProviders: !deriveOnly
+      factsFromProviders: !deriveOnly,
+      ...(config.ticketpay === undefined ? {} : { ticketpayEventIds: config.ticketpay.eventIds }),
+      ...(config.get === undefined ? {} : { getProjectIds: config.get.projectIds })
     });
     process.stdout.write(formatVerification(report, results));
     if (report.checks.some((check) => !check.ok)) process.exitCode = 2;
