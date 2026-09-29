@@ -246,23 +246,35 @@ export const runBridge = async (context: JobContext): Promise<BridgeResult> => {
         LEFT JOIN openbeatz_link.ob_source_record AS gt
           ON gt.tenant_key = $1 AND gt.source_system = 'get'
          AND gt.source_resource = 'get:tickets' AND gt.source_record_hmac = input.get_hmac`;
-      // Active bridges that now point elsewhere give way first.
+      // Active bridges that now point elsewhere give way first. Two equality
+      // joins over the materialized input (an OR join would compare every
+      // bridge with every input row).
       const stale = await client.query(
-        `WITH input AS (${inputSql})
+        `WITH input AS MATERIALIZED (${inputSql}),
+         candidates AS (
+           SELECT bridge.row_id
+           FROM input
+           JOIN openbeatz_link.ob_source_bridge AS bridge
+             ON bridge.tenant_key = $1 AND bridge.from_source_record_row_id = input.from_row_id
+            AND bridge.to_source_record_row_id <> input.to_row_id
+           WHERE input.to_row_id IS NOT NULL
+           UNION
+           SELECT bridge.row_id
+           FROM input
+           JOIN openbeatz_link.ob_source_bridge AS bridge
+             ON bridge.tenant_key = $1 AND bridge.to_source_record_row_id = input.to_row_id
+            AND bridge.from_source_record_row_id <> input.from_row_id
+           WHERE input.from_row_id IS NOT NULL
+         )
          UPDATE openbeatz_link.ob_source_bridge AS bridge
             SET relation_status = 'superseded', superseded_at = clock_timestamp()
-           FROM input
-          WHERE bridge.tenant_key = $1 AND bridge.relation_status = 'active'
-            AND bridge.relation_method = 'source_verified'
-            AND input.from_row_id IS NOT NULL AND input.to_row_id IS NOT NULL
-            AND (
-              (bridge.from_source_record_row_id = input.from_row_id AND bridge.to_source_record_row_id <> input.to_row_id)
-              OR (bridge.to_source_record_row_id = input.to_row_id AND bridge.from_source_record_row_id <> input.from_row_id)
-            )`,
+           FROM candidates
+          WHERE bridge.tenant_key = $1 AND bridge.row_id = candidates.row_id
+            AND bridge.relation_status = 'active' AND bridge.relation_method = 'source_verified'`,
         parameters
       );
       const written = await client.query<{ inserted: boolean }>(
-        `WITH input AS (${inputSql})
+        `WITH input AS MATERIALIZED (${inputSql})
          INSERT INTO openbeatz_link.ob_source_bridge
            (tenant_key, from_source_record_row_id, to_source_record_row_id, bridge_key_type, bridge_key_hmac,
             relation_method, relation_status, evidence_reference, verified_at, mapping_version)
