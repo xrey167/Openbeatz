@@ -390,6 +390,12 @@ const steps = {
   },
 
   async project(context) {
+    if (context.options.sources.length < 2) {
+      say(
+        "  Übersprungen: Der Projektor verlangt einen fertigen Lauf in beiden Quell-Stores und braucht beide Quellen."
+      );
+      return;
+    }
     const code = await runCommand(
       "node",
       ["packages/openbeatz-projector/dist/cli.cjs", "--env-file", noEnvironmentFile],

@@ -46,7 +46,7 @@ Revisionen für geänderte Datensätze, ein erneuter Lauf aktualisiert also den 
 pnpm local:setup --dry-run                  # nur anzeigen, was passieren würde
 pnpm local:setup --only load,project        # Daten neu laden und projizieren
 pnpm local:setup --events 118605             # nur ein TicketPAY-Event
-pnpm local:setup --sources ticketpay         # nur TicketPAY (die Identitätsauflösung braucht beide Quellen)
+pnpm local:setup --sources ticketpay         # nur TicketPAY (Projektion und Identitätsauflösung brauchen beide Quellen und werden dann übersprungen)
 pnpm local:setup --postgres-url postgresql://benutzer:kennwort@host:5432   # eigener Server statt Docker
 pnpm local:status                            # Stand der Schritte und Zeilenzahlen
 pnpm local:down                              # PostgreSQL stoppen, die Daten bleiben
