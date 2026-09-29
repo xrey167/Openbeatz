@@ -217,7 +217,7 @@ describe("TicketPAY commercial fields (mapping version 2)", () => {
         ticket_name: "Festivalticket inkl. Camping",
         price: 129.9,
         original_price: "139.90",
-        ticket_fee: 4.9,
+        ticket_fee: 490,
         vat_percentage: 7,
         barcode_value: "992LFU8HB"
       },
@@ -243,7 +243,7 @@ describe("TicketPAY commercial fields (mapping version 2)", () => {
       ticket_name: "Festivalticket inkl. Camping",
       original_price: "139.90",
       original_price_cents: 13990,
-      ticket_fee: "4.9",
+      ticket_fee: "490",
       ticket_fee_cents: 490,
       vat_percentage: "7"
     });

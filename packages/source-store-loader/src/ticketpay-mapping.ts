@@ -228,7 +228,8 @@ export const ticketpayTicketRow: Row<TicketpayTicket> = (record, pseudonyms) => 
     original_price: decimal(record.original_price),
     original_price_cents: cents(record.original_price),
     ticket_fee: decimal(record.ticket_fee),
-    ticket_fee_cents: cents(record.ticket_fee),
+    // TicketPAY liefert ticket_fee bereits in Cent (490 = 4,90 Euro), nicht in Euro.
+    ticket_fee_cents: wholeCents(record.ticket_fee),
     vat_percentage: decimal(record.vat_percentage)
   }
 });

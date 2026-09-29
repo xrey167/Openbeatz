@@ -465,7 +465,7 @@ describe.skipIf(databaseUrl === undefined)("source stores (PostgreSQL)", () => {
         shop_order_id: 800001,
         source_item_id: 300001,
         price: 129.9,
-        ticket_fee: 4.9,
+        ticket_fee: 490,
         barcode_value: "992LFU8HA",
         channel: "shop",
         personalize: true,

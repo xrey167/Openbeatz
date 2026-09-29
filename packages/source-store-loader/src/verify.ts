@@ -369,7 +369,8 @@ export const verifyStores = async (input: {
            FROM ticketpay.tp_shop_order WHERE tenant_key = $1 AND event_source_id = $2`,
         [event]
       );
-      // B6: order amount = Σ (ticket price + ticket fee) of its tickets.
+      // B6: basic term of the order amount = Σ (ticket price + ticket fee) of its tickets
+      // (both in cents; the full rule with premium, shipping, gift wrap and code is in audit 6.1).
       linkage[`Shop-Aufträge = Σ(Preis + Ticketgebühr) [${event}]`] = await ratio(
         pool,
         t,
