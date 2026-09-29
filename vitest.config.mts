@@ -46,7 +46,8 @@ export default defineConfig({
     include: [
       "packages/*/src/**/*.test.{ts,mjs}",
       "scripts/odoo-ob26-audit.test.mjs",
-      "scripts/odoo-demo-smoke.test.mjs"
+      "scripts/odoo-demo-smoke.test.mjs",
+      "scripts/local-instance/*.test.mjs"
     ],
     coverage: { reporter: ["text", "html"] }
   }
