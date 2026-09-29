@@ -10,14 +10,15 @@ import { itemCategorySeeds, seedReferenceCatalog } from "./reference-data.js";
 
 /**
  * SQL cases for the event master (0007) and item catalog (0008) against
- * PostgreSQL 16. Set OPENBEATZ_STORE_TEST_DATABASE_URL to an empty scratch
- * database; the suite applies every journal migration and bootstrap-roles.sql
- * and uses a fresh tenant per run. Only synthetic data.
+ * PostgreSQL 16. Set OPENBEATZ_STORE_TEST_DATABASE_URL to a connection that may
+ * create databases; the suite creates its own scratch database, applies every
+ * journal migration and bootstrap-roles.sql, and drops it again. Only synthetic data.
  */
 const databaseUrl = process.env.OPENBEATZ_STORE_TEST_DATABASE_URL;
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TENANT = `catalog-${randomUUID().slice(0, 8)}`;
 const OTHER_TENANT = `${TENANT}-other`;
+const scratchName = `ob_catalog_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 
 type Client = pg.PoolClient;
 type Role = "openbeatz_store_writer" | "openbeatz_store_reader";
@@ -32,6 +33,7 @@ const variantOf = (item: { readonly variants: Record<string, string> }, code: st
 describe.skipIf(databaseUrl === undefined)(
   "OpenBeatz Store event master and item catalog (PostgreSQL)",
   () => {
+    let admin: pg.Client;
     let pool: pg.Pool;
 
     const asRole = async <T>(role: Role, tenant: string, work: (client: Client) => Promise<T>) => {
@@ -186,19 +188,19 @@ describe.skipIf(databaseUrl === undefined)(
       ).then((row) => row.row_id);
 
     beforeAll(async () => {
-      pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
-      const installed = await pool.query<{ present: boolean }>(
-        "SELECT to_regclass('openbeatz.ob_item_variant') IS NOT NULL AS present"
-      );
-      if (installed.rows[0]?.present !== true) {
-        const journal = JSON.parse(
-          await readFile(resolve(packageRoot, "migrations/meta/_journal.json"), "utf8")
-        ) as { entries: { tag: string }[] };
-        for (const entry of journal.entries)
-          await pool.query(
-            await readFile(resolve(packageRoot, "migrations", `${entry.tag}.sql`), "utf8")
-          );
-      }
+      admin = new pg.Client({ connectionString: databaseUrl });
+      await admin.connect();
+      await admin.query(`CREATE DATABASE ${scratchName}`);
+      const url = new URL(databaseUrl as string);
+      url.pathname = `/${scratchName}`;
+      pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
+      const journal = JSON.parse(
+        await readFile(resolve(packageRoot, "migrations/meta/_journal.json"), "utf8")
+      ) as { entries: { tag: string }[] };
+      for (const entry of journal.entries)
+        await pool.query(
+          await readFile(resolve(packageRoot, "migrations", `${entry.tag}.sql`), "utf8")
+        );
       await pool.query(await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8"));
       for (const tenant of [TENANT, OTHER_TENANT])
         await asRole("openbeatz_store_writer", tenant, async (client) => {
@@ -213,6 +215,8 @@ describe.skipIf(databaseUrl === undefined)(
 
     afterAll(async () => {
       await pool?.end();
+      await admin?.query(`DROP DATABASE IF EXISTS ${scratchName}`);
+      await admin?.end();
     });
 
     describe("reference catalog seed", () => {

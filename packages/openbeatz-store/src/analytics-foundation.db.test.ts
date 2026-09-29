@@ -20,6 +20,7 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const suffix = randomUUID().slice(0, 8);
 const TENANT = `analytics-${suffix}`;
 const OTHER_TENANT = `analytics-other-${suffix}`;
+const GATE_TENANT = `analytics-gate-${suffix}`;
 const scratchName = `ob_analytics_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 const SALES_ORDER_OBJECT_NO = 50076;
 
@@ -357,11 +358,168 @@ describe.skipIf(databaseUrl === undefined)(
         ])
       );
       expect(Number(removed.purged)).toBe(1);
-      await expect(
-        job((client) =>
-          client.query("SELECT openbeatz_analytics.purge_calc_run($1)", [second.row_id])
+      // Facts that a pointer still names are never purged, not even from a published run.
+      const kept = await job((client) =>
+        one<{ purged: string }>(client, "SELECT openbeatz_analytics.purge_calc_run($1) AS purged", [
+          second.row_id
+        ])
+      );
+      expect(Number(kept.purged)).toBe(0);
+      await writer(async (client) => {
+        const remaining = await one<{ total: string }>(
+          client,
+          "SELECT count(*) AS total FROM openbeatz_analytics.v_fact_sales_order WHERE calc_run_row_id = $1",
+          [second.row_id]
+        );
+        expect(Number(remaining.total)).toBe(1);
+      });
+    });
+
+    it("purges the orphaned facts of replaced partitions from a run that is still published", async () => {
+      const editionA = await writer((client) => createEvent(client));
+      const editionB = await writer((client) => createEvent(client));
+      const recordRowId = await writer((client) => createRecord(client));
+      const secondRecordRowId = await writer((client) => createRecord(client));
+      const first = await job(async (client) => {
+        const created = await createRun(client, "orphan-purge");
+        for (const [edition, source] of [
+          [editionA, recordRowId],
+          [editionB, secondRecordRowId]
+        ] as const) {
+          await client.query(
+            `INSERT INTO openbeatz_sync.ob_calc_run_partition
+               (tenant_key, calc_run_row_id, object_no, edition_event_row_id, row_count, content_hash, gate_status)
+             VALUES (current_setting('app.tenant_key'), $1, $2, $3, 1, $4, 'passed')`,
+            [created.row_id, SALES_ORDER_OBJECT_NO, edition, hex32()]
+          );
+          await insertSalesOrder(client, created.row_id, edition, source);
+        }
+        return created;
+      });
+      await publish(first.row_id, first.fence);
+      const second = await job(async (client) => {
+        const created = await createRun(client, "orphan-purge");
+        await createPartition(client, created.row_id, editionA);
+        await insertSalesOrder(client, created.row_id, editionA, recordRowId);
+        return created;
+      });
+      await publish(second.row_id, second.fence);
+
+      // The first run still owns the pointer of edition B, so it stays published with one orphaned edition.
+      const purged = await job((client) =>
+        one<{ purged: string }>(client, "SELECT openbeatz_analytics.purge_calc_run($1) AS purged", [
+          first.row_id
+        ])
+      );
+      expect(Number(purged.purged)).toBe(1);
+      await writer(async (client) => {
+        const remaining = await client.query<{ edition_event_row_id: string }>(
+          `SELECT edition_event_row_id FROM openbeatz_analytics.ob_fact_sales_order
+            WHERE calc_run_row_id = $1`,
+          [first.row_id]
+        );
+        expect(remaining.rows.map((row) => row.edition_event_row_id)).toEqual([editionB]);
+      });
+    });
+
+    it("keeps the calc version of a run immutable once it is set", async () => {
+      const created = await job((client) => createRun(client, "version-immutable"));
+      await job(async (client) => {
+        const changed = await rejection(
+          client,
+          "UPDATE openbeatz_sync.ob_calc_run SET calc_version_code = 'KPI-2026.2' WHERE row_id = $1",
+          [created.row_id]
+        );
+        expect(changed?.code).toBe("23514");
+      });
+    });
+
+    it("rejects a partition whose recorded row count does not match the facts", async () => {
+      const wrongCount = await preparedRun("verify-count");
+      await job((client) =>
+        client.query(
+          "UPDATE openbeatz_sync.ob_calc_run_partition SET row_count = 5 WHERE calc_run_row_id = $1",
+          [wrongCount.runRowId]
         )
-      ).rejects.toMatchObject({ code: "23514" });
+      );
+      await expect(publish(wrongCount.runRowId, wrongCount.fence)).rejects.toMatchObject({
+        code: "23514",
+        message: expect.stringContaining("records 5 rows")
+      });
+    });
+
+    it("blocks publication when an active blocking gate has no passing result", async () => {
+      await seed(GATE_TENANT);
+      await writer(async (client) => {
+        await approveDefault(client);
+        await client.query(
+          `UPDATE openbeatz_analytics.ob_quality_check SET status = 'active'
+            WHERE tenant_key = current_setting('app.tenant_key') AND check_code IN ('Q-01', 'Q-09')`
+        );
+      }, GATE_TENANT);
+      const prepare = async (scope: string) => {
+        const eventRowId = await writer((client) => createEvent(client), GATE_TENANT);
+        const recordRowId = await writer((client) => createRecord(client), GATE_TENANT);
+        return job(async (client) => {
+          const created = await createRun(client, scope);
+          await createPartition(client, created.row_id, eventRowId);
+          await insertSalesOrder(client, created.row_id, eventRowId, recordRowId);
+          return { ...created, eventRowId };
+        }, GATE_TENANT);
+      };
+      const record = (
+        client: Client,
+        runRowId: string,
+        code: string,
+        result: string,
+        eventRowId: string | null
+      ) =>
+        client.query(
+          `INSERT INTO openbeatz_analytics.ob_quality_check_result
+             (tenant_key, calc_run_row_id, check_code, edition_event_row_id, result, reason_code)
+           VALUES (current_setting('app.tenant_key'), $1, $2, $3, $4, 'synthetic')`,
+          [runRowId, code, eventRowId, result]
+        );
+      const tryPublish = (run: { row_id: string; fence: string }) =>
+        job(
+          (client) =>
+            client.query("SELECT openbeatz_analytics.publish_calc_run($1, $2)", [
+              run.row_id,
+              run.fence
+            ]),
+          GATE_TENANT
+        );
+
+      const missing = await prepare("gate-missing");
+      await expect(tryPublish(missing)).rejects.toMatchObject({
+        code: "23514",
+        message: expect.stringContaining("Q-01, Q-09")
+      });
+
+      const unmeasured = await prepare("gate-unmeasured");
+      await job(async (client) => {
+        await record(client, unmeasured.row_id, "Q-01", "pass", unmeasured.eventRowId);
+        await record(client, unmeasured.row_id, "Q-09", "not_measurable", null);
+      }, GATE_TENANT);
+      await expect(tryPublish(unmeasured)).rejects.toMatchObject({
+        code: "23514",
+        message: expect.stringContaining("Q-09")
+      });
+
+      const otherEdition = await prepare("gate-other-edition");
+      const strayEdition = await writer((client) => createEvent(client), GATE_TENANT);
+      await job(async (client) => {
+        await record(client, otherEdition.row_id, "Q-01", "pass", strayEdition);
+        await record(client, otherEdition.row_id, "Q-09", "pass", null);
+      }, GATE_TENANT);
+      await expect(tryPublish(otherEdition)).rejects.toMatchObject({ code: "23514" });
+
+      const complete = await prepare("gate-complete");
+      await job(async (client) => {
+        await record(client, complete.row_id, "Q-01", "warn", complete.eventRowId);
+        await record(client, complete.row_id, "Q-09", "pass", null);
+      }, GATE_TENANT);
+      await expect(tryPublish(complete)).resolves.toBeDefined();
     });
 
     it("keeps facts immutable and rejects writers with a stale fence", async () => {

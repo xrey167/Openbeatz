@@ -1278,6 +1278,13 @@ BEGIN
     RAISE EXCEPTION 'calc run % has immutable input columns', OLD.row_id USING ERRCODE = '23514';
   END IF;
 
+  -- The version of a run is set once; facts carry it from their first row on and the pointers
+  -- written at publication must name the same version.
+  IF OLD.calc_version_code IS NOT NULL AND NEW.calc_version_code IS DISTINCT FROM OLD.calc_version_code THEN
+    RAISE EXCEPTION 'calc run % keeps its calc version %', OLD.row_id, OLD.calc_version_code
+      USING ERRCODE = '23514';
+  END IF;
+
   IF OLD.status = 'running' THEN
     IF NEW.status = 'published'
        AND NOT openbeatz_analytics.calc_context_matches('openbeatz.publish_calc_run', OLD.row_id::text) THEN
@@ -1538,6 +1545,11 @@ DECLARE
   partition_count BIGINT;
   open_partition_count BIGINT;
   blocking_failure_count BIGINT;
+  missing_gate_codes TEXT;
+  partition_row RECORD;
+  fact_table TEXT;
+  fact_row_count BIGINT;
+  foreign_version_count BIGINT;
   publication_time TIMESTAMPTZ;
 BEGIN
   IF tenant IS NULL OR tenant = '' THEN
@@ -1603,17 +1615,103 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- Every active blocking gate must have been measured and passed. A missing result is as blocking as
+  -- a failed one, and so is a gate that could not be measured. Reconciliation checks do not block
+  -- publication (they block the finance release only). An edition-scoped gate must cover every built
+  -- edition, either with its own result or with a result that is not tied to an edition.
+  SELECT string_agg(check_definition.check_code, ', ' ORDER BY check_definition.check_code)
+  INTO missing_gate_codes
+  FROM openbeatz_analytics.ob_quality_check AS check_definition
+  WHERE check_definition.tenant_key = tenant
+    AND check_definition.status = 'active'
+    AND check_definition.severity = 'blocking'
+    AND check_definition.check_class IN ('quality_gate', 'privacy_gate')
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM openbeatz_analytics.ob_quality_check_result AS result
+        WHERE result.tenant_key = tenant AND result.calc_run_row_id = current_run.row_id
+          AND result.check_code = check_definition.check_code
+      )
+      OR EXISTS (
+        SELECT 1 FROM openbeatz_analytics.ob_quality_check_result AS result
+        WHERE result.tenant_key = tenant AND result.calc_run_row_id = current_run.row_id
+          AND result.check_code = check_definition.check_code
+          AND result.result NOT IN ('pass', 'warn')
+      )
+      OR (
+        check_definition.scope = 'edition'
+        AND EXISTS (
+          SELECT 1
+          FROM openbeatz_sync.ob_calc_run_partition AS built
+          WHERE built.tenant_key = tenant AND built.calc_run_row_id = current_run.row_id
+            AND built.outcome = 'built'
+            AND NOT EXISTS (
+              SELECT 1 FROM openbeatz_analytics.ob_quality_check_result AS result
+              WHERE result.tenant_key = tenant AND result.calc_run_row_id = current_run.row_id
+                AND result.check_code = check_definition.check_code
+                AND (result.edition_event_row_id IS NULL
+                     OR result.edition_event_row_id = built.edition_event_row_id)
+            )
+        )
+      )
+    );
+  IF missing_gate_codes IS NOT NULL THEN
+    RAISE EXCEPTION 'calc run %: blocking gates without a passing result: %', current_run.row_id, missing_gate_codes
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- The gate status of a partition is written by the job itself, so the recorded row count is verified
+  -- against the facts the run really holds, and no fact may carry another version than the pointer will name.
+  FOR partition_row IN
+    SELECT partition_definition.object_no, partition_definition.row_count, partition_definition.edition_event_row_id
+    FROM openbeatz_sync.ob_calc_run_partition AS partition_definition
+    WHERE partition_definition.tenant_key = tenant
+      AND partition_definition.calc_run_row_id = current_run.row_id
+      AND partition_definition.outcome = 'built'
+  LOOP
+    fact_table := CASE partition_row.object_no
+      WHEN 50076 THEN 'ob_fact_sales_order'
+      WHEN 50077 THEN 'ob_fact_ticket_line'
+      WHEN 50078 THEN 'ob_fact_fee_line'
+      WHEN 50079 THEN 'ob_fact_payment'
+      WHEN 50080 THEN 'ob_fact_pos_line'
+      WHEN 50081 THEN 'ob_fact_credit_movement'
+      WHEN 50082 THEN 'ob_fact_checkin_event'
+      WHEN 50083 THEN 'ob_fact_admission'
+      WHEN 50084 THEN 'ob_fact_chip_session'
+      ELSE NULL
+    END;
+    CONTINUE WHEN fact_table IS NULL;
+    EXECUTE format(
+      'SELECT count(*) FILTER (WHERE calc_version_code = $4), count(*) FILTER (WHERE calc_version_code <> $4)
+         FROM openbeatz_analytics.%I
+        WHERE tenant_key = $1 AND calc_run_row_id = $2 AND edition_event_row_id = $3',
+      fact_table
+    ) INTO fact_row_count, foreign_version_count
+      USING tenant, current_run.row_id, partition_row.edition_event_row_id, current_run.calc_version_code;
+    IF foreign_version_count > 0 THEN
+      RAISE EXCEPTION 'calc run %: % rows of % carry another calc version than %',
+        current_run.row_id, foreign_version_count, fact_table, current_run.calc_version_code
+        USING ERRCODE = '23514';
+    END IF;
+    IF fact_row_count <> partition_row.row_count THEN
+      RAISE EXCEPTION 'calc run %: partition % records % rows but the run holds % rows in %',
+        current_run.row_id, partition_row.object_no, partition_row.row_count, fact_row_count, fact_table
+        USING ERRCODE = '23514';
+    END IF;
+  END LOOP;
+
   publication_time := clock_timestamp();
   PERFORM set_config('openbeatz.publish_calc_run', current_run.row_id::text, true);
 
   INSERT INTO openbeatz_analytics.ob_calc_partition_current
     (tenant_key, object_no, calc_version_code, edition_event_row_id, calc_run_row_id, published_at)
-  SELECT tenant, partition_row.object_no, current_run.calc_version_code,
-         partition_row.edition_event_row_id, current_run.row_id, publication_time
-  FROM openbeatz_sync.ob_calc_run_partition AS partition_row
-  WHERE partition_row.tenant_key = tenant
-    AND partition_row.calc_run_row_id = current_run.row_id
-    AND partition_row.outcome = 'built'
+  SELECT tenant, built_partition.object_no, current_run.calc_version_code,
+         built_partition.edition_event_row_id, current_run.row_id, publication_time
+  FROM openbeatz_sync.ob_calc_run_partition AS built_partition
+  WHERE built_partition.tenant_key = tenant
+    AND built_partition.calc_run_row_id = current_run.row_id
+    AND built_partition.outcome = 'built'
   ON CONFLICT (tenant_key, object_no, calc_version_code, edition_event_row_id)
   DO UPDATE SET calc_run_row_id = EXCLUDED.calc_run_row_id, published_at = EXCLUDED.published_at;
 
@@ -1638,7 +1736,10 @@ $$;
 
 --> statement-breakpoint
 -- Removes the fact rows of a run that no pointer references. Superseded runs are the normal case;
--- failed and gate-failed runs leave rows behind as well and are cleaned the same way.
+-- failed and gate-failed runs leave rows behind as well and are cleaned the same way. A published run
+-- keeps the partitions its pointers still name, but the facts of partitions a later run replaced
+-- (the run is superseded only when no pointer is left) are orphans and are removed per partition:
+-- only fact rows without a pointer to this run, version and edition are deleted.
 CREATE OR REPLACE FUNCTION openbeatz_analytics.purge_calc_run(p_calc_run_row_id UUID)
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -1648,7 +1749,7 @@ AS $$
 DECLARE
   tenant TEXT := current_setting('app.tenant_key', true);
   run_status TEXT;
-  fact_table TEXT;
+  fact_target RECORD;
   removed_row_count BIGINT;
   total_row_count BIGINT := 0;
 BEGIN
@@ -1662,10 +1763,10 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'calc run % does not exist for the tenant', p_calc_run_row_id USING ERRCODE = '23503';
   END IF;
-  IF run_status NOT IN ('superseded', 'failed', 'gates_failed') THEN
+  IF run_status NOT IN ('published', 'superseded', 'failed', 'gates_failed') THEN
     RAISE EXCEPTION 'calc run % is % and cannot be purged', p_calc_run_row_id, run_status USING ERRCODE = '23514';
   END IF;
-  IF EXISTS (
+  IF run_status <> 'published' AND EXISTS (
     SELECT 1 FROM openbeatz_analytics.ob_calc_partition_current
     WHERE tenant_key = tenant AND calc_run_row_id = p_calc_run_row_id
   ) THEN
@@ -1674,15 +1775,24 @@ BEGIN
   END IF;
 
   PERFORM set_config('openbeatz.purge_calc_run', p_calc_run_row_id::text, true);
-  FOREACH fact_table IN ARRAY ARRAY[
-    'ob_fact_sales_order', 'ob_fact_ticket_line', 'ob_fact_fee_line', 'ob_fact_payment',
-    'ob_fact_pos_line', 'ob_fact_credit_movement', 'ob_fact_checkin_event', 'ob_fact_admission',
-    'ob_fact_chip_session'
-  ] LOOP
+  FOR fact_target IN
+    SELECT * FROM (VALUES
+      ('ob_fact_sales_order', 50076), ('ob_fact_ticket_line', 50077), ('ob_fact_fee_line', 50078),
+      ('ob_fact_payment', 50079), ('ob_fact_pos_line', 50080), ('ob_fact_credit_movement', 50081),
+      ('ob_fact_checkin_event', 50082), ('ob_fact_admission', 50083), ('ob_fact_chip_session', 50084)
+    ) AS target(table_name, object_no)
+  LOOP
     EXECUTE format(
-      'DELETE FROM openbeatz_analytics.%I WHERE tenant_key = $1 AND calc_run_row_id = $2',
-      fact_table
-    ) USING tenant, p_calc_run_row_id;
+      'DELETE FROM openbeatz_analytics.%I AS fact
+        WHERE fact.tenant_key = $1 AND fact.calc_run_row_id = $2
+          AND NOT EXISTS (
+            SELECT 1 FROM openbeatz_analytics.ob_calc_partition_current AS pointer
+            WHERE pointer.tenant_key = fact.tenant_key AND pointer.calc_run_row_id = fact.calc_run_row_id
+              AND pointer.object_no = $3 AND pointer.calc_version_code = fact.calc_version_code
+              AND pointer.edition_event_row_id = fact.edition_event_row_id
+          )',
+      fact_target.table_name
+    ) USING tenant, p_calc_run_row_id, fact_target.object_no;
     GET DIAGNOSTICS removed_row_count = ROW_COUNT;
     total_row_count := total_row_count + removed_row_count;
   END LOOP;
@@ -2170,16 +2280,34 @@ END
 $$;
 --> statement-breakpoint
 -- Seed the foundation data for tenants that already exist (new tenants call the seed function on onboarding).
+-- The tenants are read while row level security is not forced: a table owner without BYPASSRLS
+-- sees no row of a forced table while app.tenant_key is unset, and the loop would silently seed nothing.
+-- Forcing is restored right after the tenant list has been collected.
+ALTER TABLE openbeatz.ob_event NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE openbeatz.ob_customer NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE openbeatz_sync.ob_import_run NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE TEMPORARY TABLE ob_analytics_existing_tenant AS
+SELECT tenant_key FROM openbeatz.ob_event
+UNION
+SELECT tenant_key FROM openbeatz.ob_customer
+UNION
+SELECT tenant_key FROM openbeatz_sync.ob_import_run;
+--> statement-breakpoint
+ALTER TABLE openbeatz.ob_event FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE openbeatz.ob_customer FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE openbeatz_sync.ob_import_run FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
 DO $$
 DECLARE
   existing_tenant TEXT;
   previous_tenant TEXT := current_setting('app.tenant_key', true);
 BEGIN
-  FOR existing_tenant IN
-    SELECT tenant_key FROM openbeatz.ob_event
-    UNION
-    SELECT tenant_key FROM openbeatz_sync.ob_import_run
-    ORDER BY 1
+  FOR existing_tenant IN SELECT tenant_key FROM ob_analytics_existing_tenant ORDER BY 1
   LOOP
     PERFORM set_config('app.tenant_key', existing_tenant, true);
     PERFORM openbeatz_analytics.seed_analytics_foundation(existing_tenant);
@@ -2187,6 +2315,8 @@ BEGIN
   PERFORM set_config('app.tenant_key', COALESCE(previous_tenant, ''), true);
 END
 $$;
+--> statement-breakpoint
+DROP TABLE ob_analytics_existing_tenant;
 --> statement-breakpoint
 -- Functions are callable by the job roles only; the publish and purge functions are the sole write path for
 -- publication state. Grants to roles that do not exist yet are applied by bootstrap-roles.sql.
