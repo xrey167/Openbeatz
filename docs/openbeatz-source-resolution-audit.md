@@ -1071,6 +1071,38 @@ Zahlen, die der Veranstalter in den Oberflächen abliest, gegen den lokalen Best
 
 **Offen: Ticketumsatz brutto.** Keine Kombination der Ticketstatus ergibt 5.839.935,90 EUR, weder mit `price_cents` noch mit `original_price_cents` noch mit Preis plus Ticketgebühr. Die Herkunft (andere Preisspalte oder Summe der Bestellpositionen) ist ungeklärt und wird nach dem Neuladen von TicketPAY geprüft.
 
+### 6.1b Abgleich der TicketPAY-Übersicht „Gesamtsumme“ (OB26, 29.09.2026)
+
+Die Übersicht „Gesamtsumme“ von TicketPAY (Screenshot vom 29.09.2026, 09:31) wurde gegen den Store gehalten. Zahlen der Oberfläche in Euro:
+
+| Zeile                    | Artikelumsatz brutto | Kundengebühr brutto | Summe brutto |
+| ------------------------ | -------------------: | ------------------: | -----------: |
+| Verkäufe (nach Artikel)  |         5.839.935,90 |          251.089,10 | 6.091.025,00 |
+| Rückerstattungen         |           −10.427,00 |             −411,70 |   −10.838,70 |
+| Teil-Rückerstattungen    |                      |                     |    −1.052,40 |
+| Ticketversicherung       |             5.560,46 |                     |     5.560,46 |
+| Rabatte                  |                      |                     |  −216.971,72 |
+| TicketPAY Gebühren       |                      |                     |  −275.072,08 |
+| Summe (Auszahlungsbasis) |                      |                     | 5.592.650,56 |
+
+Der Artikelumsatz netto liest sich im Screenshot unscharf; aus der Summe netto folgt 5.441.656,66. Die Zeilen ergeben zusammen das Endergebnis (Nachrechnung aufgegangen).
+
+**Was belegt ist**
+
+- **Umsatzsteuer:** Das Verhältnis netto zu brutto stimmt mit den Steuersätzen am Ticket (7 % und 19 %) überein: Artikelumsatz 0,93180 (Oberfläche) gegen 0,93185 (Store), Ticketgebühr 0,93086 gegen 0,93089. Die Steuerlogik ist richtig.
+- **Ticketgebühr:** Die Summe der Listengebühr des Produkts (`tp_product.customer_fees_cents`) über alle nicht eingeladenen Tickets liegt 43,30 EUR (0,02 %) neben den 251.089,10 EUR. Die Kundengebühr der Oberfläche ist demnach die volle Produktgebühr vor Gebührenrabatt, nicht der abgerechnete `ticket_fee`.
+- **Summe:** Preis plus Ticketgebühr über alle nicht eingeladenen Tickets liegt 3.718,60 EUR (0,06 %) neben der Summe brutto.
+- **Rabatte:** Die Rabatte entsprechen den Auftragsdifferenzen bei Aufträgen mit Code (Summe aus Preis und Gebühr der Tickets minus Auftragsbetrag): 213.813,47 EUR (ohne Gebühr der Nachfolgetickets) bis 221.288,42 EUR (mit), Oberfläche 216.971,72 EUR. Aufträge ohne Code zeigen keine solche Differenz.
+
+**Was nicht gelingt**
+
+- **Keine exakte Kombination.** Getestet wurden alle Teilmengen der Ticketstatus, alle Teilmengen aus Auftragsstatus, Ticketstatus und Nachfolgerkennzeichen (25 Zellen, exakte Zweidimensionssuche über Artikelumsatz und Gebühr) mit `price_cents`, `original_price_cents`, `ticket_fee` und der Produktgebühr. Die besten Treffer mit dem aufgeteilten Modell weichen noch 0,10 EUR beim Artikelumsatz und 2,00 EUR bei der Gebühr ab; bei über 30 Millionen Teilmengen ist das kein Beleg.
+- **TicketPAY Gebühren (275.072,08 EUR brutto):** Keine Kombination der Gebührenarten aus `tp_fee` (Summe, positive und negative Teile, Beträge) ergibt diesen Wert oder den Nettowert 231.153,01 EUR. `tp_fee` ist ein Abrechnungsposten, keine Kundengebühr.
+- **Ticketversicherung (5.560,46 EUR):** Kein Feld in Bestellung, Ticket, Gebühr oder Transaktion der API trägt sie. Die Exporte `sold_articles` und `paid_donations` liefern für OB26 keine Zeilen beziehungsweise nur 15 Spenden ohne Eventbezug.
+- **Transaktionen:** `tp_transaction` (Zahlungen 3.634.896,36 EUR, Rückerstattungen −10.030,38 EUR) deckt nur einen Teil der Aufträge ab und ergibt die Summe nicht.
+
+**Nächster Schritt:** Die Oberfläche bietet die Übersicht nach Artikel an. Ein Export der Zeilen „Verkäufe (nach Artikel)“, „Rabatte“ und „TicketPAY Gebühren“ je Artikel (CSV oder PDF) zusammen mit Zeitraum und Auswahl erlaubt den Abgleich je Produkt statt der Gesamtsumme und schließt die Lücke.
+
 ### 6.2 Projektor
 
 `packages/openbeatz-projector` ist vorhanden und getestet (Abschnitt 5.5). Der erste Volllauf gegen die lokalen Quell-Stores war beim Abschluss der Prüfung noch nicht beendet (Stufe `source_projection`, siehe 1.1 Punkt 2). Offen sind die Läufe der Jobs `bridge`, `event_master` und `item_catalog` gegen die vollen Daten, der anschließende Identitätslauf und die Belege (T-35, T-36).
