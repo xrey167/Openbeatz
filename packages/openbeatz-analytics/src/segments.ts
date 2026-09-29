@@ -79,7 +79,7 @@ export const segmentPredicates = (
     ["LOST_WINBACK", (s) => s.lifecycle === "LOST" && clvBandRank(s.clvBand) >= 3],
     ["REAKTIVIERT", (s) => s.lifecycle === "REACTIVATED" && changedRecently(s)],
     ["PROSPECT", (s) => s.lifecycle === "PROSPECT"],
-    ["GRUPPE", (s) => s.maxGroupSize >= 5],
+    ["GRUPPE", (s) => s.maxGroupSize >= context.version.groupMinTickets],
     ["GESCHENK", (s) => s.ticketsForOthers >= 1],
     ["WEITERVERKAUF", (s) => s.history.resaleSeller],
     ["RFM-CHAMP", (s) => s.rfmSegment === "CHAMPION"],

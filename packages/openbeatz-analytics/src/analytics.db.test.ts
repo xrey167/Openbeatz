@@ -291,18 +291,23 @@ const seedIdentity = async (ob: pg.Client, seeded: Seeded): Promise<void> => {
   }
 };
 
-const config = (overrides: Partial<Record<string, string>> = {}, dryRun = false): AnalyticsConfig =>
+const config = (
+  overrides: Partial<Record<string, string>> = {},
+  dryRun = false,
+  asOf: Date = AS_OF
+): AnalyticsConfig =>
   parseAnalyticsConfig(
     {
       TICKETPAY_STORE_DATABASE_URL: databaseUrl(DATABASES.tp),
       OPENBEATZ_STORE_DATABASE_URL: databaseUrl(DATABASES.ob),
       OPENBEATZ_STORE_TENANT_KEY: TENANT,
       OPENBEATZ_ANALYTICS_READ_ROLE: "openbeatz_store_writer",
+      OPENBEATZ_ANALYTICS_TICKETPAY_ROLE: "ticketpay_store_writer",
       OPENBEATZ_ANALYTICS_FACT_ROLE: "openbeatz_analytics_job",
       OPENBEATZ_ANALYTICS_CUSTOMER_ROLE: "openbeatz_profile_writer",
       ...overrides
     },
-    { asOf: AS_OF, dryRun }
+    { asOf, dryRun }
   );
 
 const suite = adminUrl === undefined ? describe.skip : describe;
@@ -376,10 +381,14 @@ suite("openbeatz analytics against PostgreSQL", () => {
     await ob.query("COMMIT");
   };
 
-  const run = async (dryRun = false, overrides: Partial<Record<string, string>> = {}) => {
-    const pools = createAnalyticsPools(config(overrides, dryRun));
+  const run = async (
+    dryRun = false,
+    overrides: Partial<Record<string, string>> = {},
+    asOf: Date = AS_OF
+  ) => {
+    const pools = createAnalyticsPools(config(overrides, dryRun, asOf));
     try {
-      return await runAnalytics(config(overrides, dryRun), pools);
+      return await runAnalytics(config(overrides, dryRun, asOf), pools);
     } finally {
       await closeAnalyticsPools(pools);
     }
@@ -414,6 +423,12 @@ suite("openbeatz analytics against PostgreSQL", () => {
     const result = await run();
     expect(result.failedChecks).toEqual([]);
     expect(result.status).toBe("published");
+    expect(
+      await scalar(
+        `SELECT count(*) AS n FROM openbeatz_analytics.ob_quality_check_result
+          WHERE check_code IN ('Q-13', 'Q-20') AND result = 'pass'`
+      )
+    ).toBe(2);
     firstRun = result.calcRunRowId;
     expect(await currentPartitions()).toBe(result.counts.partitions);
     expect(await scalar("SELECT count(*) AS n FROM openbeatz_analytics.ob_fact_ticket_line")).toBe(
@@ -440,6 +455,22 @@ suite("openbeatz analytics against PostgreSQL", () => {
         "SELECT count(*) AS n FROM openbeatz_sync.ob_calc_run WHERE status = 'unchanged'"
       )
     ).toBe(1);
+  });
+
+  it("republishes on another day and leaves one published run", async () => {
+    const result = await run(false, {}, new Date("2026-03-02T12:00:00Z"));
+    expect(result.status).toBe("published");
+    expect(result.calcRunRowId).not.toBe(firstRun);
+    firstRun = result.calcRunRowId;
+    expect(await currentPartitions()).toBe(result.counts.partitions);
+    expect(
+      await scalar(
+        "SELECT count(*) AS n FROM openbeatz_sync.ob_calc_run WHERE status = 'published'"
+      )
+    ).toBe(1);
+    expect(
+      await scalar("SELECT count(*) AS n FROM openbeatz_analytics.v_customer_kpi_latest")
+    ).toBe(8);
   });
 
   it("keeps the published result when a blocking gate fails", async () => {
@@ -488,6 +519,20 @@ suite("openbeatz analytics against PostgreSQL", () => {
         "SELECT count(*) AS n FROM openbeatz_sync.ob_calc_run WHERE status = 'gates_failed'"
       )
     ).toBe(1);
+  });
+
+  it("isolates tenants on the TicketPAY side", async () => {
+    await tp.query("BEGIN");
+    try {
+      await tp.query("SET LOCAL ROLE ticketpay_store_writer");
+      await tp.query("SELECT set_config('app.tenant_key', $1, true)", [OTHER_TENANT]);
+      const { rows } = await tp.query<{ n: string }>(
+        "SELECT count(*) AS n FROM ticketpay.tp_shop_order"
+      );
+      expect(Number(rows[0]?.n)).toBe(0);
+    } finally {
+      await tp.query("ROLLBACK");
+    }
   });
 
   it("isolates tenants", async () => {

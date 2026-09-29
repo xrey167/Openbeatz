@@ -107,6 +107,10 @@ export interface IdentityData {
   readonly chipUsers: ReadonlySet<string>;
   readonly generation: number | null;
   readonly irRunRowId: string | null;
+  /** Whether the import run that created the newest clusters is published. */
+  readonly irRunPublished: boolean;
+  /** Clusters that break a protection rule of `v_openbeatz_identity_quality`; `null` when not readable. */
+  readonly protectionBreaches: number | null;
 }
 
 export interface SourceData {

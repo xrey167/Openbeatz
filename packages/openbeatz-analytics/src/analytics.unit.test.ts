@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { parseAnalyticsConfig } from "./config.js";
 import { contentHash, rowHash, sha256 } from "./hash.js";
+import { idempotenceGate, identityRunGate } from "./gates.js";
 import { lifecycleStage } from "./lifecycle.js";
-import type { KpiVersion } from "./model.js";
+import type { IdentityData, KpiVersion } from "./model.js";
 import {
   calendarDate,
   daysBetween,
@@ -14,7 +15,8 @@ import {
   soldFlags
 } from "./rules.js";
 import { clvBandOf, rfmSegmentOf, scoreAsc, scoreDesc } from "./scoring.js";
-import { NOT_EVALUATED_SEGMENTS } from "./segments.js";
+import { buildSnapshot, type CustomerHistory, type EditionStat } from "./profile.js";
+import { NOT_EVALUATED_SEGMENTS, segmentPredicates } from "./segments.js";
 
 const version = {
   code: "KPI-TEST",
@@ -126,6 +128,16 @@ describe("lifecycle", () => {
     expect(stage([24])).toBe("LAPSED");
     expect(stage([20])).toBe("LOST");
   });
+
+  it("requires a purchase in the last closed or the running edition for active stages", () => {
+    expect(stage([22, 23])).toBe("LOST");
+    expect(stage([23, 24])).toBe("LAPSED");
+    expect(stage([21, 24])).toBe("LAPSED");
+    expect(stage([21, 22, 24])).toBe("LAPSED");
+    expect(stage([24, 26])).toBe("REACTIVATED");
+    expect(stage([26])).toBe("NEW");
+    expect(stage([24, 25, 26])).toBe("LOYAL");
+  });
 });
 
 describe("segments and configuration", () => {
@@ -146,5 +158,128 @@ describe("segments and configuration", () => {
     expect(() =>
       parseAnalyticsConfig({ ...environment, OPENBEATZ_ANALYTICS_FACT_ROLE: "x; drop" })
     ).toThrow(/role name/);
+  });
+});
+
+const editionStat = (editionNo: number, overrides: Partial<EditionStat> = {}): EditionStat => ({
+  customerRowId: "customer",
+  editionEventRowId: `event-${editionNo}`,
+  editionNo,
+  boughtFlag: false,
+  heldFlag: false,
+  attendedFlag: null,
+  attendanceMeasurable: false,
+  ordersCount: 0,
+  ticketsBoughtCount: 0,
+  ticketsHeldCount: 0,
+  ticketNetCents: 0,
+  ticketsForOthers: 0,
+  distinctOtherHolders: 0,
+  repersonalizedOutToOther: 0,
+  heldInviteFree: 0,
+  orderSizes: new Map(),
+  otherHolders: new Set(),
+  orders: new Set(),
+  checkedInLines: 0,
+  ...overrides
+});
+
+const historyOf = (stats: EditionStat[]): CustomerHistory => ({
+  customerRowId: "customer",
+  accredited: false,
+  stats: new Map(stats.map((stat) => [stat.editionNo, stat])),
+  hasChip: false,
+  resaleSeller: false
+});
+
+const snapshotContext = (activeDefinition: string) => ({
+  version: { ...version, activeDefinition, monetaryWindowEditions: 3 } as unknown as KpiVersion,
+  asOf: new Date("2026-09-01T00:00:00Z"),
+  lastClosed: 25,
+  currentEditionNo: 26,
+  editionByNo: new Map(),
+  retentionUntil: "2029-09-01",
+  irRunRowId: null
+});
+
+describe("active definition and frequency window", () => {
+  const holderOnly = historyOf([
+    editionStat(24, { boughtFlag: true, ticketNetCents: 5_000 }),
+    editionStat(25, { heldFlag: true, ticketsHeldCount: 1 })
+  ]);
+
+  it("counts held editions as active for buyer_or_participant", () => {
+    const snapshot = buildSnapshot(holderOnly, snapshotContext("buyer_or_participant"));
+    expect(snapshot.stable["frequency_value"]).toBe(2);
+    expect(snapshot.stable["recency_editions"]).toBe(1);
+  });
+
+  it("counts only purchases as active for buyer_only", () => {
+    const snapshot = buildSnapshot(holderOnly, snapshotContext("buyer_only"));
+    expect(snapshot.stable["frequency_value"]).toBe(1);
+    expect(snapshot.stable["recency_editions"]).toBe(2);
+  });
+
+  it("limits the frequency to the last five editions", () => {
+    const stats = [20, 21, 22, 23, 24, 25, 26].map((edition) =>
+      editionStat(edition, { boughtFlag: true })
+    );
+    const snapshot = buildSnapshot(historyOf(stats), snapshotContext("buyer_only"));
+    expect(snapshot.stable["frequency_value"]).toBe(5);
+  });
+
+  it("has no RFM code for customers that were never active", () => {
+    const snapshot = buildSnapshot(historyOf([]), snapshotContext("buyer_or_participant"));
+    expect(snapshot.stable["rfm_code"]).toBeNull();
+  });
+});
+
+describe("group segment", () => {
+  it("uses the group minimum of the calculation version", () => {
+    const groupSnapshot = buildSnapshot(
+      historyOf([editionStat(25, { boughtFlag: true, orderSizes: new Map([["order", 4]]) })]),
+      snapshotContext("buyer_only")
+    );
+    const predicateFor = (groupMinTickets: number) =>
+      segmentPredicates({
+        version: { ...version, groupMinTickets },
+        asOf: new Date("2026-09-01T00:00:00Z"),
+        lastClosed: 25
+      }).find(([code]) => code === "GRUPPE")?.[1];
+    expect(predicateFor(4)?.(groupSnapshot)).toBe(true);
+    expect(predicateFor(5)?.(groupSnapshot)).toBe(false);
+  });
+});
+
+describe("identity and idempotence gates", () => {
+  const identity = (overrides: Partial<IdentityData>): IdentityData => ({
+    buyerByRecord: new Map(),
+    holderByRecord: new Map(),
+    chipUsers: new Set(),
+    generation: 1,
+    irRunRowId: "run-1",
+    irRunPublished: true,
+    protectionBreaches: 0,
+    ...overrides
+  });
+
+  it("passes Q-20 for a published identity run without protection breaches", () => {
+    expect(identityRunGate(identity({})).result).toBe("pass");
+  });
+
+  it("fails Q-20 for an unpublished run or a protection breach", () => {
+    expect(identityRunGate(identity({ irRunPublished: false })).result).toBe("fail");
+    expect(identityRunGate(identity({ protectionBreaches: 2 })).result).toBe("fail");
+  });
+
+  it("reports Q-20 as not measurable without a run or without readable quality", () => {
+    expect(identityRunGate(identity({ irRunRowId: null })).result).toBe("not_measurable");
+    expect(identityRunGate(identity({ protectionBreaches: null })).result).toBe("not_measurable");
+  });
+
+  it("passes Q-13 only when no partition hash differs", () => {
+    expect(idempotenceGate({ partitions: 4, differing: 0 }).result).toBe("pass");
+    expect(idempotenceGate({ partitions: 4, differing: 1 }).result).toBe("fail");
+    expect(idempotenceGate(null).result).toBe("not_measurable");
   });
 });

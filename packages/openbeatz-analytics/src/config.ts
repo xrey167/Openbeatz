@@ -15,6 +15,11 @@ export interface AnalyticsConfig {
   readonly readRole?: string;
   readonly factRole?: string;
   readonly customerRole?: string;
+  /**
+   * Optional role the job switches to in the TicketPAY store
+   * (`ticketpay_store_writer` holds the read grants on the source tables).
+   */
+  readonly ticketpayRole?: string;
   /** KPI calculation version (`ob_kpi_calc_version.calc_version_code`), must be approved. */
   readonly calcVersionCode: string;
   /** Snapshot time; recency in days is measured against it. */
@@ -36,7 +41,8 @@ export interface AnalyticsOptions {
  * Environment: TICKETPAY_STORE_DATABASE_URL, OPENBEATZ_STORE_DATABASE_URL,
  * OPENBEATZ_STORE_TENANT_KEY (default `openbeatz`), optional
  * OPENBEATZ_ANALYTICS_READ_ROLE, OPENBEATZ_ANALYTICS_FACT_ROLE,
- * OPENBEATZ_ANALYTICS_CUSTOMER_ROLE, OPENBEATZ_ANALYTICS_CALC_VERSION (default
+ * OPENBEATZ_ANALYTICS_CUSTOMER_ROLE, OPENBEATZ_ANALYTICS_TICKETPAY_ROLE,
+ * OPENBEATZ_ANALYTICS_CALC_VERSION (default
  * `KPI-2026.1`) and OPENBEATZ_ANALYTICS_RETENTION_YEARS (default 3).
  */
 export const parseAnalyticsConfig = (
@@ -67,6 +73,7 @@ export const parseAnalyticsConfig = (
   const readRole = role("OPENBEATZ_ANALYTICS_READ_ROLE");
   const factRole = role("OPENBEATZ_ANALYTICS_FACT_ROLE");
   const customerRole = role("OPENBEATZ_ANALYTICS_CUSTOMER_ROLE");
+  const ticketpayRole = role("OPENBEATZ_ANALYTICS_TICKETPAY_ROLE");
   const calcVersionCode =
     options.calcVersionCode ?? value("OPENBEATZ_ANALYTICS_CALC_VERSION") ?? "KPI-2026.1";
   if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(calcVersionCode))
@@ -86,6 +93,7 @@ export const parseAnalyticsConfig = (
     ...(readRole === undefined ? {} : { readRole }),
     ...(factRole === undefined ? {} : { factRole }),
     ...(customerRole === undefined ? {} : { customerRole }),
+    ...(ticketpayRole === undefined ? {} : { ticketpayRole }),
     calcVersionCode,
     asOf,
     retentionYears,

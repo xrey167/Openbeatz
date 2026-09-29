@@ -25,7 +25,7 @@ approved in `ob_kpi_calc_version`.
 ## Gated publication
 
 1. Everything is computed and checked in memory. The catalogue checks
-   `Q-01`, `Q-02`, `Q-03`, `Q-09`, `Q-12`, `Q-16`, `Q-20`, `Q-21`, `Q-22`,
+   `Q-01`, `Q-02`, `Q-03`, `Q-09`, `Q-12`, `Q-13`, `Q-16`, `Q-20`, `Q-21`, `Q-22`,
    `Q-25` and `Q-27` are evaluated; every other catalogue check is written as
    `not_measurable`.
 2. A calc run (`job_code = publish`) is created and committed, because the
@@ -35,7 +35,13 @@ approved in `ob_kpi_calc_version`.
    and no blocking check failed; otherwise the run ends as `gates_failed` and
    the previous result stays current.
 4. If every partition hash equals the published one, the run is recorded as
-   `unchanged` without new rows.
+   `unchanged` without new rows. The customer partition hash includes the
+   as-of dependent columns (lifecycle change, recency, retention), so a run on
+   another day is republished; `as_of` of an unchanged result stays that of the
+   last content change.
+5. `Q-13` computes the partitions a second time and compares the hashes.
+   `Q-20` requires a published identity run and no cluster that breaks a
+   protection rule (G1, G5) in `v_openbeatz_identity_quality`.
 
 ## CLI
 
@@ -48,6 +54,7 @@ Exit code 0 on success, 2 when the gates failed, 1 on an error.
 Environment: `TICKETPAY_STORE_DATABASE_URL`, `OPENBEATZ_STORE_DATABASE_URL`,
 `OPENBEATZ_STORE_TENANT_KEY` (default `openbeatz`), optional
 `OPENBEATZ_ANALYTICS_READ_ROLE` (`openbeatz_store_writer`, identity read),
+`OPENBEATZ_ANALYTICS_TICKETPAY_ROLE` (`ticketpay_store_writer`, TicketPAY read),
 `OPENBEATZ_ANALYTICS_FACT_ROLE` (`openbeatz_analytics_job`),
 `OPENBEATZ_ANALYTICS_CUSTOMER_ROLE` (`openbeatz_profile_writer`),
 `OPENBEATZ_ANALYTICS_CALC_VERSION` and `OPENBEATZ_ANALYTICS_RETENTION_YEARS`.
@@ -58,7 +65,8 @@ Without roles the connection user is used.
 - Facts from GET and attendance are not covered; attendance is not measurable.
 - Segments that need contact, consent or attribute data are reported as not
   evaluated; `test_item` and `carryover_2020` attributes are not derived.
-- `Q-16` and `Q-20` are approximations.
+- `Q-16` is an approximation; `Q-20` does not check the identity coverage per
+  edition.
 - The retention default of 3 years is an assumption.
 - The reads of the two stores are not one consistent snapshot.
 

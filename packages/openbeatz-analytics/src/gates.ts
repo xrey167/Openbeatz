@@ -1,5 +1,5 @@
 import type { Computation } from "./compute.js";
-import type { KpiVersion, SourceData } from "./model.js";
+import type { IdentityData, KpiVersion, SourceData } from "./model.js";
 import { customerResolver } from "./profile.js";
 
 export type GateOutcome = "pass" | "warn" | "fail" | "not_measurable";
@@ -73,6 +73,70 @@ const strings = (value: unknown, sink: string[]): void => {
     for (const entry of Object.values(value)) strings(entry, sink);
 };
 
+/** Result of computing the partitions a second time from the same input. */
+export interface IdempotenceCheck {
+  readonly partitions: number;
+  /** Partitions whose content hash differs between the two computations. */
+  readonly differing: number;
+}
+
+const notMeasurable = (
+  checkCode: string,
+  dimensionKey: string,
+  reasonCode: string
+): GateResult => ({
+  checkCode,
+  editionEventRowId: null,
+  dimensionKey,
+  left: null,
+  right: null,
+  unit: null,
+  result: "not_measurable",
+  reasonCode,
+  checked: null,
+  failed: null
+});
+
+/**
+ * Q-20: the identity run over all editions is published and no cluster breaks
+ * a protection rule (`v_openbeatz_identity_quality`, rules G1 and G5).
+ */
+export const identityRunGate = (identity: IdentityData): GateResult => {
+  if (identity.irRunRowId === null)
+    return notMeasurable("Q-20", "identity_run", "identity_run_missing");
+  if (!identity.irRunPublished)
+    return {
+      ...notMeasurable("Q-20", "identity_run", "identity_run_not_published"),
+      result: "fail",
+      left: 0,
+      right: 1,
+      unit: "runs",
+      checked: 1,
+      failed: 1
+    };
+  if (identity.protectionBreaches === null)
+    return notMeasurable("Q-20", "identity_quality", "identity_quality_unreadable");
+  return counted(
+    "Q-20",
+    "identity_quality",
+    1,
+    identity.protectionBreaches,
+    "identity_protection_rule_broken"
+  );
+};
+
+/** Q-13: every partition of a second computation has the hash of the first. */
+export const idempotenceGate = (check: IdempotenceCheck | null): GateResult =>
+  check === null
+    ? notMeasurable("Q-13", "partition_hashes", "idempotence_not_checked")
+    : counted(
+        "Q-13",
+        "partition_hashes",
+        check.partitions,
+        check.differing,
+        "partition_hash_differs"
+      );
+
 /**
  * Evaluates the implemented gates over the computed objects. Every other
  * catalogue check is reported as `not_measurable` (the data or the objects
@@ -83,7 +147,8 @@ export const evaluateGates = (
   data: SourceData,
   version: KpiVersion,
   computation: Computation,
-  catalogue: readonly string[]
+  catalogue: readonly string[],
+  idempotence: IdempotenceCheck | null = null
 ): GateResult[] => {
   const { facts, snapshots, stats, cohorts, segments, contexts } = computation;
   const results: GateResult[] = [];
@@ -203,34 +268,11 @@ export const evaluateGates = (
     )
   );
 
-  // Q-20 identity run present (approximation: the protection breach test is Q-22)
-  results.push(
-    data.identity.irRunRowId === null
-      ? {
-          checkCode: "Q-20",
-          editionEventRowId: null,
-          dimensionKey: "identity_run",
-          left: null,
-          right: null,
-          unit: null,
-          result: "not_measurable",
-          reasonCode: "identity_run_missing",
-          checked: null,
-          failed: null
-        }
-      : {
-          checkCode: "Q-20",
-          editionEventRowId: null,
-          dimensionKey: "identity_run",
-          left: 1,
-          right: 1,
-          unit: "runs",
-          result: "pass",
-          reasonCode: null,
-          checked: 1,
-          failed: 0
-        }
-  );
+  // Q-20 identity run published and without a break of a protection rule
+  results.push(identityRunGate(data.identity));
+
+  // Q-13 idempotence: a second computation of the same input yields the same partitions
+  results.push(idempotenceGate(idempotence));
 
   // Q-21 customer conservation per edition: customer sums against attributable fact sums
   const resolve = customerResolver(data.customers);

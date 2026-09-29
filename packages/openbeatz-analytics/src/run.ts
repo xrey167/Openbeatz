@@ -71,7 +71,11 @@ const uniqueEditions = (computation: Computation): string[] => {
   return [...ids].sort();
 };
 
-/** Partitions with their content hashes; the customer objects hash without as-of dependent columns. */
+/**
+ * Partitions with their content hashes. The customer snapshot hash covers the columns that depend on
+ * the as-of date (recency in days, lifecycle change date, retention) but not the as-of instant itself,
+ * so a repeated run on the same day is `unchanged` and a run on another day publishes fresh values.
+ */
 export const planPartitions = (
   computation: Computation,
   data: SourceData,
@@ -123,7 +127,17 @@ export const planPartitions = (
       editionEventRowId: computation.customerEdition.eventRowId,
       rowCount: computation.snapshots.length,
       sourceRowCount: null,
-      contentHash: contentHash(computation.snapshots.map((snapshot) => sha256(snapshot.stable)))
+      // The columns that follow the as-of date belong to the hash: a run on another day changes them.
+      contentHash: contentHash(
+        computation.snapshots.map((snapshot) =>
+          sha256({
+            stable: snapshot.stable,
+            lifecycleChangedAt: snapshot.columns["lifecycle_changed_at"],
+            recencyDays: snapshot.columns["recency_days"],
+            retentionUntil: snapshot.columns["retention_until"]
+          })
+        )
+      )
     });
   return plans.sort(
     (left, right) =>
@@ -227,7 +241,7 @@ export const runAnalytics = async (
   const { version, checks } = catalogue;
 
   progress("reading the TicketPAY store");
-  const ticketpay = await withTenant(pools.ticketpay, tenant, readTicketpay);
+  const ticketpay = await withTenant(pools.ticketpay, tenant, readTicketpay, config.ticketpayRole);
   progress("reading the OpenBeatz store");
   const openbeatz = await withTenant(pools.openbeatz, tenant, readOpenbeatz, config.readRole);
   const data = assembleSourceData(ticketpay, openbeatz);
@@ -243,7 +257,22 @@ export const runAnalytics = async (
       ? snapshotRetention
       : config.asOf.toISOString().slice(0, 10);
   const plans = planPartitions(computation, data, retentionUntil);
-  const gates = evaluateGates(data, version, computation, checks.all);
+  const repeated = planPartitions(
+    compute(data, version, { asOf: config.asOf, retentionYears: config.retentionYears }),
+    data,
+    retentionUntil
+  );
+  const idempotence = {
+    partitions: plans.length,
+    differing:
+      plans.filter(
+        (plan, index) =>
+          repeated[index] === undefined ||
+          partitionKey(repeated[index]) !== partitionKey(plan) ||
+          repeated[index].contentHash !== plan.contentHash
+      ).length + Math.abs(repeated.length - plans.length)
+  };
+  const gates = evaluateGates(data, version, computation, checks.all, idempotence);
   const failedBlocking = gates.filter(
     (gate) => gate.result === "fail" && checks.blocking.has(gate.checkCode)
   );
@@ -393,10 +422,11 @@ export const runAnalytics = async (
             ...common
           }))
         );
+        // Snapshots need their partition (the profiled edition); without a festival edition there is none.
         await insertRows(
           client,
           "openbeatz_analytics.ob_customer_kpi_snapshot",
-          computation.snapshots.map((snapshot) => ({
+          (computation.customerEdition === null ? [] : computation.snapshots).map((snapshot) => ({
             ...snapshot.columns,
             ...common,
             customer_row_id: snapshot.customerRowId,

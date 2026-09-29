@@ -1395,8 +1395,17 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-  IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
+  IF TG_OP = 'TRUNCATE' THEN
     RAISE EXCEPTION '% on % is not allowed', TG_OP, TG_TABLE_NAME USING ERRCODE = '42501';
+  END IF;
+  -- publish_calc_run retires the pointer of a replaced single-partition object (the customer snapshot
+  -- of an earlier edition); nothing else deletes pointers.
+  IF TG_OP = 'DELETE' THEN
+    IF NOT openbeatz_analytics.calc_context_matches(
+         'openbeatz.publish_calc_run', current_setting('openbeatz.publish_calc_run', true)) THEN
+      RAISE EXCEPTION 'DELETE on % is not allowed', TG_TABLE_NAME USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
   END IF;
   IF NOT openbeatz_analytics.calc_context_matches('openbeatz.publish_calc_run', NEW.calc_run_row_id::text) THEN
     RAISE EXCEPTION 'partition pointers are written only by publish_calc_run' USING ERRCODE = '42501';
@@ -1714,6 +1723,28 @@ BEGIN
     AND built_partition.outcome = 'built'
   ON CONFLICT (tenant_key, object_no, calc_version_code, edition_event_row_id)
   DO UPDATE SET calc_run_row_id = EXCLUDED.calc_run_row_id, published_at = EXCLUDED.published_at;
+
+  -- The customer snapshot (50015) is one partition per calculation version that names the edition the
+  -- customers were profiled for. When that edition changes, the pointer of the earlier edition would keep
+  -- the earlier run published next to this one, so it is retired here.
+  DELETE FROM openbeatz_analytics.ob_calc_partition_current AS stale
+  WHERE stale.tenant_key = tenant
+    AND stale.object_no = 50015
+    AND stale.calc_version_code = current_run.calc_version_code
+    AND stale.calc_run_row_id <> current_run.row_id
+    AND EXISTS (
+      SELECT 1 FROM openbeatz_sync.ob_calc_run_partition AS built_partition
+      WHERE built_partition.tenant_key = tenant
+        AND built_partition.calc_run_row_id = current_run.row_id
+        AND built_partition.outcome = 'built'
+        AND built_partition.object_no = 50015)
+    AND NOT EXISTS (
+      SELECT 1 FROM openbeatz_sync.ob_calc_run_partition AS built_partition
+      WHERE built_partition.tenant_key = tenant
+        AND built_partition.calc_run_row_id = current_run.row_id
+        AND built_partition.outcome = 'built'
+        AND built_partition.object_no = 50015
+        AND built_partition.edition_event_row_id = stale.edition_event_row_id);
 
   UPDATE openbeatz_sync.ob_calc_run
   SET status = 'published', finished_at = publication_time, published_at = publication_time

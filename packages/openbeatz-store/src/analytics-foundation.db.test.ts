@@ -564,6 +564,55 @@ describe.skipIf(databaseUrl === undefined)(
       });
     });
 
+    it("retires the customer snapshot pointer of an earlier edition when the edition changes", async () => {
+      const customerSnapshotObjectNo = 50015;
+      const earlierEventRowId = await writer((client) => createEvent(client));
+      const laterEventRowId = await writer((client) => createEvent(client));
+      const snapshotRun = (eventRowId: string) =>
+        job(async (client) => {
+          const created = await createRun(client, "snapshot-edition-change");
+          await client.query(
+            `INSERT INTO openbeatz_sync.ob_calc_run_partition
+             (tenant_key, calc_run_row_id, object_no, edition_event_row_id, row_count, content_hash, gate_status)
+           VALUES (current_setting('app.tenant_key'), $1, $2, $3, 0, $4, 'passed')`,
+            [created.row_id, customerSnapshotObjectNo, eventRowId, hex32()]
+          );
+          return created;
+        });
+      const first = await snapshotRun(earlierEventRowId);
+      await publish(first.row_id, first.fence);
+      const second = await snapshotRun(laterEventRowId);
+      await publish(second.row_id, second.fence);
+      await writer(async (client) => {
+        const pointers = await client.query<{ edition_event_row_id: string }>(
+          `SELECT edition_event_row_id FROM openbeatz_analytics.ob_calc_partition_current
+            WHERE object_no = $1 AND edition_event_row_id = ANY($2)`,
+          [customerSnapshotObjectNo, [earlierEventRowId, laterEventRowId]]
+        );
+        expect(pointers.rows.map((row) => row.edition_event_row_id)).toEqual([laterEventRowId]);
+        const statuses = await client.query<{ row_id: string; status: string }>(
+          "SELECT row_id, status FROM openbeatz_sync.ob_calc_run WHERE row_id = ANY($1)",
+          [[first.row_id, second.row_id]]
+        );
+        const byId = new Map(statuses.rows.map((row) => [row.row_id, row.status]));
+        expect(byId.get(first.row_id)).toBe("superseded");
+        expect(byId.get(second.row_id)).toBe("published");
+      });
+      // Nobody else may delete pointers, not even with a forged publication setting.
+      await job(async (client) => {
+        await client.query("SELECT set_config('openbeatz.publish_calc_run', $1, true)", [
+          second.row_id
+        ]);
+        expect(
+          await rejection(
+            client,
+            "DELETE FROM openbeatz_analytics.ob_calc_partition_current WHERE calc_run_row_id = $1",
+            [second.row_id]
+          )
+        ).toMatchObject({ code: "42501" });
+      });
+    });
+
     it("does not let the job role forge publication or pointers", async () => {
       const prepared = await preparedRun("forgery");
       await job(async (client) => {

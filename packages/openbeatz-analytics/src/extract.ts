@@ -264,6 +264,20 @@ export const readOpenbeatz = async (client: Queryable): Promise<OpenbeatzRows> =
       irRunRowId = str(row["created_in_run_row_id"]);
     }
   }
+  const [identityRun] =
+    irRunRowId === null
+      ? []
+      : await rows(client, "SELECT status FROM openbeatz_sync.ob_import_run WHERE row_id = $1", [
+          irRunRowId
+        ]);
+  const [quality] = await rows(
+    client,
+    `SELECT clusters_breaking_g1, clusters_breaking_g5 FROM openbeatz_analytics.v_openbeatz_identity_quality`
+  );
+  const protectionBreaches =
+    quality === undefined
+      ? null
+      : Number(quality["clusters_breaking_g1"]) + Number(quality["clusters_breaking_g5"]);
   const [run] = await rows(
     client,
     `SELECT row_id FROM openbeatz_sync.ob_import_run
@@ -281,7 +295,15 @@ export const readOpenbeatz = async (client: Queryable): Promise<OpenbeatzRows> =
     },
     itemByProductRecord,
     customers,
-    identity: { buyerByRecord, holderByRecord, chipUsers, generation, irRunRowId },
+    identity: {
+      buyerByRecord,
+      holderByRecord,
+      chipUsers,
+      generation,
+      irRunRowId,
+      irRunPublished: identityRun !== undefined && identityRun["status"] === "published",
+      protectionBreaches
+    },
     importRunRowId: run === undefined ? null : String(run["row_id"])
   };
 };

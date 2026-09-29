@@ -38,9 +38,13 @@ export const lifecycleStage = (input: LifecycleInput, lastClosed: number): Lifec
   }
   const last = purchases[purchases.length - 1] as number;
   const previous = purchases.length > 1 ? (purchases[purchases.length - 2] as number) : null;
-  if (previous === null && last >= lastClosed) return "NEW";
-  if (previous !== null && last - previous >= 2) return "REACTIVATED";
-  if (previous !== null) return purchases.length >= 3 ? "LOYAL" : "RETURNING";
+  // NEW, REACTIVATED, LOYAL and RETURNING require a purchase in the last closed
+  // edition N or in the running edition N+1; otherwise the customer has lapsed.
+  if (last >= lastClosed) {
+    if (previous === null) return "NEW";
+    if (last - previous >= 2) return "REACTIVATED";
+    return purchases.length >= 3 ? "LOYAL" : "RETURNING";
+  }
   return last === lastClosed - 1 ? "LAPSED" : "LOST";
 };
 

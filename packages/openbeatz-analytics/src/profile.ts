@@ -266,15 +266,22 @@ export const buildSnapshot = (
     .filter((stat) => stat.heldFlag || stat.boughtFlag)
     .map((stat) => stat.editionNo);
   const attended = stats.filter((stat) => stat.attendedFlag === true).map((stat) => stat.editionNo);
-  const lastPurchase = purchases.length === 0 ? null : (purchases[purchases.length - 1] as number);
+  // Active editions per the calculation version (spec 4.25): buyers only, or buyers and holders.
+  const activeEditions = version.activeDefinition === "buyer_only" ? purchases : participated;
+  const lastActive =
+    activeEditions.length === 0 ? null : (activeEditions[activeEditions.length - 1] as number);
+  const frequencyWindowEditions = 5;
+  const frequency = activeEditions.filter(
+    (edition) => edition > context.currentEditionNo - frequencyWindowEditions
+  ).length;
   const windowStart = context.currentEditionNo - version.monetaryWindowEditions;
   const monetary = stats
     .filter((stat) => stat.editionNo > windowStart && stat.editionNo <= context.currentEditionNo)
     .reduce((sum, stat) => sum + stat.ticketNetCents, 0);
   const clv = stats.reduce((sum, stat) => sum + stat.ticketNetCents, 0);
   const recencyEditions =
-    lastPurchase === null ? null : Math.max(context.currentEditionNo - lastPurchase, 0);
-  const lastEdition = lastPurchase === null ? undefined : context.editionByNo.get(lastPurchase);
+    lastActive === null ? null : Math.max(context.currentEditionNo - lastActive, 0);
+  const lastEdition = lastActive === null ? undefined : context.editionByNo.get(lastActive);
   const lastEnd = lastEdition?.endsAt ?? lastEdition?.startsAt ?? null;
   const recencyDays =
     lastEdition === undefined || lastEnd === null
@@ -287,8 +294,8 @@ export const buildSnapshot = (
           0
         );
   const r = scoreAsc(recencyEditions, version.recencyThresholds);
-  const f = lastPurchase === null ? null : scoreDesc(purchases.length, version.frequencyThresholds);
-  const m = lastPurchase === null ? null : scoreDesc(monetary, version.monetaryThresholdsCents);
+  const f = lastActive === null ? null : scoreDesc(frequency, version.frequencyThresholds);
+  const m = lastActive === null ? null : scoreDesc(monetary, version.monetaryThresholdsCents);
   const rfmCode = r === null || f === null || m === null ? null : `${r}${f}${m}`;
   const rfmSegment = rfmCode === null ? null : rfmSegmentOf(rfmCode, version.rfmMap);
   const clvBand = purchases.length === 0 ? null : clvBandOf(clv, version);
@@ -311,7 +318,7 @@ export const buildSnapshot = (
     editions_participated_count: participated.length,
     editions_attended_count: attended.length,
     recency_editions: recencyEditions,
-    frequency_value: purchases.length,
+    frequency_value: frequency,
     monetary_cents: monetary,
     r_score: r,
     f_score: f,
