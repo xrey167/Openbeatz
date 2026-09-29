@@ -9,8 +9,11 @@ import {
   isTicketpayTicket,
   parseTicketpayArticleMetadata,
   parseTicketpayDisabledResourceContract,
+  parseTicketpayCampaign,
   parseTicketpayLiveDetailRequest,
+  parseTicketpayOrder,
   parseTicketpayProduct,
+  parseTicketpayTicket,
   parseTicketpayShop,
   ticketpayEmployeesDisabledContract,
   ticketpaySoldArticlesDisabledContract,
@@ -230,6 +233,10 @@ describe("TicketpayClient", () => {
     expect(
       isTicketpayCampaign({ id: 7, event_id: "event-1", clicks: 12, new_provider_field: true })
     ).toBe(true);
+    // Campaigns of older events (OB22/OB23) report null metrics when nobody visited them.
+    expect(
+      isTicketpayCampaign({ id: 8, event_id: 33962, conversion_rate: null, sum_sales: null })
+    ).toBe(true);
     expect(
       isTicketpayTicket({ id: "ticket-1", event_id: "event-1", paid: true, checked_in: false })
     ).toBe(true);
@@ -430,5 +437,39 @@ describe("TicketpayClient", () => {
     });
 
     await expect(client.events.list()).rejects.toBeInstanceOf(TicketpayResponseValidationError);
+  });
+
+  it("types the commercial order and ticket fields of the live export", () => {
+    const order = parseTicketpayOrder({
+      id: 1,
+      channel: "personalization_payment",
+      parent_id: 2,
+      payment_method: "KLPL",
+      used_code: "SYNTH10",
+      campaign: 4711,
+      language: "en",
+      bill_number: null
+    });
+    const ticket = parseTicketpayTicket({
+      id: 3,
+      parent_id: 4,
+      channel: "resale_payment",
+      personalize: true,
+      personalize_status: "auto_closed",
+      personalization_due: "2026-07-01 00:00:00",
+      original_price: "139.90",
+      ticket_fee: 4.9,
+      vat_percentage: "7.00"
+    });
+    const campaign = parseTicketpayCampaign({ id: 5, revenue: 17133281, conversion_rate: null });
+
+    expect(order).toMatchObject({ payment_method: "KLPL", used_code: "SYNTH10", campaign: 4711 });
+    expect(ticket).toMatchObject({
+      parent_id: 4,
+      personalize_status: "auto_closed",
+      ticket_fee: 4.9
+    });
+    expect(campaign.revenue).toBe(17133281);
+    expect(() => parseTicketpayTicket({ id: 3, personalize: "yes" })).toThrow();
   });
 });

@@ -35,12 +35,12 @@ export const isGetSiteStatus = isWithSchema<GetSiteStatus>(siteStatusSchema);
 export const siteSchema = z
   .object({
     id: guidSchema,
-    unitId: guidSchema.optional(),
+    unitId: guidSchema.nullish(),
     projectId: guidSchema,
     name: z.string().optional(),
     updateDate: dateTimeSchema,
-    checkInAreaId: guidSchema.optional(),
-    checkOutAreaId: guidSchema.optional(),
+    checkInAreaId: guidSchema.nullish(),
+    checkOutAreaId: guidSchema.nullish(),
     status: siteStatusSchema
   })
   .passthrough();
@@ -148,13 +148,19 @@ export const ticketSchema = z
     id: guidSchema,
     externalId: optionalString,
     ticketTypeName: optionalString,
+    /** Alias of the ticket type; for TicketPAY tickets a copy of the TicketPAY product name. */
+    ticketTypeAlias: optionalString,
     cancelled: z.boolean(),
+    /** Credits loaded onto the chip with the ticket (real and gift part). */
+    realCredits: decimalSchema.nullish(),
+    giftCredits: decimalSchema.nullish(),
     updateDate: dateTimeSchema,
     details: optionalString,
     barcode: optionalString,
     givenName: optionalString,
     familyName: optionalString,
-    email: z.string().email().nullish(),
+    /** GET does not guarantee a normalized address; validation belongs to a mapping step. */
+    email: optionalString,
     companyName: optionalString,
     role: optionalString,
     phone: optionalString,
@@ -171,6 +177,61 @@ export type GetTicket = z.infer<typeof ticketSchema>;
 export const parseGetTicket = (input: unknown): GetTicket =>
   parseWithSchema(ticketSchema, input, "GET ticket");
 export const isGetTicket = isWithSchema<GetTicket>(ticketSchema);
+/**
+ * One transaction position (`FinanceModel` in the GET OpenAPI contract): the
+ * product or variant sold, topped up, refunded or paid out, with its count,
+ * credit amounts, tax rate and accounting category.
+ */
+export const transactionItemSchema = z
+  .object({
+    id: guidSchema,
+    productId: guidSchema.nullish(),
+    productVariantId: guidSchema.nullish(),
+    productKey: optionalString,
+    productVariantKey: optionalString,
+    productEan: optionalString,
+    name: optionalString,
+    itemTotalCreditsGross: decimalSchema.nullish(),
+    itemRealCreditsGross: decimalSchema.nullish(),
+    itemGiftCreditsGross: decimalSchema.nullish(),
+    itemCurrencyValueGross: decimalSchema.nullish(),
+    taxRateRate: decimalSchema.nullish(),
+    taxRateName: optionalString,
+    type: z.string(),
+    count: z.number().finite().nullish(),
+    accountingCategoryId: guidSchema.nullish(),
+    accountingCategoryName: optionalString
+  })
+  .passthrough();
+export type GetTransactionItem = z.infer<typeof transactionItemSchema>;
+export const parseGetTransactionItem = (input: unknown): GetTransactionItem =>
+  parseWithSchema(transactionItemSchema, input, "GET transaction item");
+export const isGetTransactionItem = isWithSchema<GetTransactionItem>(transactionItemSchema);
+
+/** Payment method of a transaction (`PaymentModel`), e.g. card brand at a top-up terminal. */
+export const transactionPaymentSchema = z
+  .object({
+    name: optionalString,
+    provider: optionalString,
+    brand: optionalString,
+    variant: optionalString
+  })
+  .passthrough();
+export type GetTransactionPayment = z.infer<typeof transactionPaymentSchema>;
+
+/** A ticket scanned within a transaction (`TransactionTicketValidationModel`). */
+export const transactionTicketValidationSchema = z
+  .object({
+    id: guidSchema,
+    ticketId: guidSchema.nullish(),
+    barcode: optionalString,
+    ticketTypeId: guidSchema.nullish(),
+    ticketValidationId: guidSchema.nullish(),
+    ticketValid: z.boolean().nullish()
+  })
+  .passthrough();
+export type GetTransactionTicketValidation = z.infer<typeof transactionTicketValidationSchema>;
+
 export const transactionSchema = z
   .object({
     id: guidSchema,
@@ -184,12 +245,18 @@ export const transactionSchema = z
     currencyValueGross: decimalSchema,
     status: z.string(),
     updateDate: dateTimeSchema,
+    /** Chip session the transaction was booked on; the key to a customer's cashless activity. */
+    tagSession: optionalString,
     transactionDate: dateTimeSchema.nullish(),
     serverReceiveDate: dateTimeSchema,
     receiptNr: optionalString,
     invoiceUrl: optionalString,
     invoicePdfUrl: optionalString,
-    type: z.string()
+    type: z.string(),
+    /** Transaction positions; the GET contract marks them required, older payloads may omit them. */
+    finances: z.array(transactionItemSchema).default([]),
+    ticketValidations: z.array(transactionTicketValidationSchema).default([]),
+    payment: transactionPaymentSchema.nullish()
   })
   .passthrough();
 export type GetTransaction = z.infer<typeof transactionSchema>;
@@ -220,7 +287,7 @@ export const fieldSchema = z
     projectId: guidSchema,
     key: z.string().optional(),
     name: z.string().optional(),
-    description: z.string().optional(),
+    description: z.string().nullish(),
     type: fieldTypeSchema,
     startBit: z.number().int(),
     numBits: z.number().int(),
@@ -240,12 +307,12 @@ export const unitSchema = z
     unitId: guidSchema,
     unitName: z.string().optional(),
     updateDate: dateTimeSchema,
-    accessNumber: z.number().int().optional(),
-    parentId: guidSchema.optional(),
-    parentName: z.string().optional(),
+    accessNumber: z.number().int().nullish(),
+    parentId: guidSchema.nullish(),
+    parentName: z.string().nullish(),
     managerQuery: z.string().optional(),
-    companyId: guidSchema.optional(),
-    companyName: z.string().optional()
+    companyId: guidSchema.nullish(),
+    companyName: z.string().nullish()
   })
   .passthrough();
 export type GetUnit = z.infer<typeof unitSchema>;
@@ -268,37 +335,39 @@ export const isGetTaxRate = isWithSchema<GetTaxRate>(taxRateSchema);
 
 export const tagAssignmentTypeSchema = z.enum(["Accredit", "TicketScan"]);
 export const tagAssignmentStatusSchema = z.enum(["Ok", "Revoked"]);
-export const genderSchema = z.enum(["Unknown", "Female", "Male", "Various"]);
+/** GET documents four values; live data also carries `Unspecified`. */
+export const genderSchema = z.enum(["Unknown", "Female", "Male", "Various", "Unspecified"]);
 export type GetTagAssignmentType = z.infer<typeof tagAssignmentTypeSchema>;
 export type GetTagAssignmentStatus = z.infer<typeof tagAssignmentStatusSchema>;
 export type GetGender = z.infer<typeof genderSchema>;
 export const tagAssignmentSchema = z
   .object({
     id: guidSchema,
-    tagSession: z.string().optional(),
-    tagSessions: z.array(z.string()).optional(),
+    tagSession: z.string().nullish(),
+    tagSessions: z.array(z.string()).nullish(),
     type: tagAssignmentTypeSchema,
     status: tagAssignmentStatusSchema,
     updateDate: dateTimeSchema,
-    externalTicketId: z.string().optional(),
-    givenName: z.string().optional(),
-    familyName: z.string().optional(),
-    email: z.string().optional(),
-    data: z.string().optional(),
+    externalTicketId: z.string().nullish(),
+    givenName: z.string().nullish(),
+    familyName: z.string().nullish(),
+    email: z.string().nullish(),
+    data: z.string().nullish(),
     isIdentityProvider: z.boolean(),
     isPrimaryIdentity: z.boolean(),
-    ticketId: guidSchema.optional(),
-    ticketTypeId: guidSchema.optional(),
-    ticketTypeKey: z.string().optional(),
-    companyName: z.string().optional(),
-    role: z.string().optional(),
-    phone: z.string().optional(),
-    gender: genderSchema.optional(),
-    street: z.string().optional(),
-    zipCode: z.string().optional(),
-    city: z.string().optional(),
-    country: z.string().optional(),
-    dateOfBirth: z.string().optional()
+    ticketId: guidSchema.nullish(),
+    ticketTypeId: guidSchema.nullish(),
+    ticketTypeKey: z.string().nullish(),
+    companyName: z.string().nullish(),
+    role: z.string().nullish(),
+    phone: z.string().nullish(),
+    /** Documented as GenderTypeEnum, but live data carries further values. */
+    gender: z.string().nullish(),
+    street: z.string().nullish(),
+    zipCode: z.string().nullish(),
+    city: z.string().nullish(),
+    country: z.string().nullish(),
+    dateOfBirth: z.string().nullish()
   })
   .passthrough();
 export type GetTagAssignment = z.infer<typeof tagAssignmentSchema>;
@@ -312,13 +381,13 @@ export const tagBlacklistSchema = z
     projectId: guidSchema,
     updateDate: dateTimeSchema,
     createDate: dateTimeSchema,
-    tagNr: z.string().optional(),
+    tagNr: z.string().nullish(),
     tagSessionCounter: z.number().int(),
-    unitId: guidSchema.optional(),
-    reason: z.string().optional(),
-    blockOnSite: z.boolean().optional(),
-    blockOnline: z.boolean().optional(),
-    note: z.string().optional()
+    unitId: guidSchema.nullish(),
+    reason: z.string().nullish(),
+    blockOnSite: z.boolean().nullish(),
+    blockOnline: z.boolean().nullish(),
+    note: z.string().nullish()
   })
   .passthrough();
 export type GetTagBlacklist = z.infer<typeof tagBlacklistSchema>;
@@ -409,18 +478,18 @@ export const workTimeStampSchema = z
     type: workTimeStampTypeSchema,
     recordDate: dateTimeSchema,
     unitId: guidSchema,
-    costCenterId: guidSchema.optional(),
-    costCenterName: z.string().optional(),
-    siteId: guidSchema.optional(),
-    siteName: z.string().optional(),
-    workerTagSession: z.string().optional(),
-    workerGivenName: z.string().optional(),
-    workerFamilyName: z.string().optional(),
-    operatorTagSession: z.string().optional(),
-    operatorGivenName: z.string().optional(),
-    operatorFamilyName: z.string().optional(),
+    costCenterId: guidSchema.nullish(),
+    costCenterName: z.string().nullish(),
+    siteId: guidSchema.nullish(),
+    siteName: z.string().nullish(),
+    workerTagSession: z.string().nullish(),
+    workerGivenName: z.string().nullish(),
+    workerFamilyName: z.string().nullish(),
+    operatorTagSession: z.string().nullish(),
+    operatorGivenName: z.string().nullish(),
+    operatorFamilyName: z.string().nullish(),
     rating: z.number().int(),
-    note: z.string().optional()
+    note: z.string().nullish()
   })
   .passthrough();
 export type GetWorkTimeStamp = z.infer<typeof workTimeStampSchema>;
@@ -433,24 +502,24 @@ export const workTimeSchema = z
     id: guidSchema,
     updateDate: dateTimeSchema,
     unitId: guidSchema,
-    workerTagSession: z.string().optional(),
-    beginStampId: guidSchema.optional(),
-    beginDate: dateTimeSchema.optional(),
-    beginCostCenterId: guidSchema.optional(),
-    beginCostCenterName: z.string().optional(),
-    beginSiteId: guidSchema.optional(),
-    beginSiteName: z.string().optional(),
-    beginNote: z.string().optional(),
-    endStampId: guidSchema.optional(),
-    endDate: dateTimeSchema.optional(),
-    endCostCenterId: guidSchema.optional(),
-    endCostCenterName: z.string().optional(),
-    endSiteId: guidSchema.optional(),
-    endSiteName: z.string().optional(),
-    endNote: z.string().optional(),
-    hours: z.number().optional(),
-    seconds: z.number().optional(),
-    rating: z.number().int().optional()
+    workerTagSession: z.string().nullish(),
+    beginStampId: guidSchema.nullish(),
+    beginDate: dateTimeSchema.nullish(),
+    beginCostCenterId: guidSchema.nullish(),
+    beginCostCenterName: z.string().nullish(),
+    beginSiteId: guidSchema.nullish(),
+    beginSiteName: z.string().nullish(),
+    beginNote: z.string().nullish(),
+    endStampId: guidSchema.nullish(),
+    endDate: dateTimeSchema.nullish(),
+    endCostCenterId: guidSchema.nullish(),
+    endCostCenterName: z.string().nullish(),
+    endSiteId: guidSchema.nullish(),
+    endSiteName: z.string().nullish(),
+    endNote: z.string().nullish(),
+    hours: z.number().nullish(),
+    seconds: z.number().nullish(),
+    rating: z.number().int().nullish()
   })
   .passthrough();
 export type GetWorkTime = z.infer<typeof workTimeSchema>;
@@ -461,20 +530,20 @@ export const isGetWorkTime = isWithSchema<GetWorkTime>(workTimeSchema);
 export const ticketValidationSchema = z
   .object({
     id: guidSchema,
-    ticketId: guidSchema.optional(),
-    barcode: z.string().optional(),
-    ticketTypeId: guidSchema.optional(),
+    ticketId: guidSchema.nullish(),
+    barcode: z.string().nullish(),
+    ticketTypeId: guidSchema.nullish(),
     ticketDeclaredValid: z.boolean(),
     ticketValid: z.boolean(),
-    isReversal: z.boolean(),
+    isReversal: z.boolean().optional(),
     visits: z.number().int(),
-    unitId: guidSchema.optional(),
-    siteId: guidSchema.optional(),
-    unitName: z.string().optional(),
-    siteName: z.string().optional(),
-    workerTagNr: z.string().optional(),
-    errorMessage: z.string().optional(),
-    genericData: z.string().optional(),
+    unitId: guidSchema.nullish(),
+    siteId: guidSchema.nullish(),
+    unitName: z.string().nullish(),
+    siteName: z.string().nullish(),
+    workerTagNr: z.string().nullish(),
+    errorMessage: z.string().nullish(),
+    genericData: z.string().nullish(),
     updateDate: dateTimeSchema
   })
   .passthrough();
@@ -548,10 +617,10 @@ export const publicTagStateSchema = z
 export const tagStateSchema = z
   .object({
     isRootTag: z.boolean(),
-    rootTagNr: z.string().optional(),
-    rootSessionCounter: z.number().int().optional(),
+    rootTagNr: z.string().nullish(),
+    rootSessionCounter: z.number().int().nullish(),
     isBlocked: z.boolean(),
-    blockReason: z.string().optional(),
+    blockReason: z.string().nullish(),
     lastKnownTagState: publicTagStateSchema.optional(),
     updateDate: dateTimeSchema
   })
@@ -574,7 +643,12 @@ export interface GetTransactionFilter extends PageRequest {
   readonly receivedFrom?: string;
   readonly receivedUntil?: string;
 }
-export const getTransactionFilterSchema = pageRequestSchema.extend({
+/** GET serves up to 5 000 records per page, above the shared default of 500. */
+const getPageRequestSchema = pageRequestSchema.extend({
+  limit: z.number().int().min(1).max(5_000)
+});
+
+export const getTransactionFilterSchema = getPageRequestSchema.extend({
   siteIds: z.array(z.string().min(1)).optional(),
   unitIds: z.array(z.string().min(1)).optional(),
   transactionItemTypes: z.array(z.string().min(1)).optional(),
@@ -592,7 +666,7 @@ export const isGetTransactionFilter = (request: unknown): request is GetTransact
 export interface GetTagAssignmentFilter extends PageRequest {
   readonly externalTicketId?: string;
 }
-export const getTagAssignmentFilterSchema = pageRequestSchema.extend({
+export const getTagAssignmentFilterSchema = getPageRequestSchema.extend({
   externalTicketId: z.string().min(1).optional()
 });
 export const parseGetTagAssignmentFilter = (input: unknown): GetTagAssignmentFilter =>
@@ -607,7 +681,7 @@ export interface GetClientConfig {
   readonly defaultPageSize?: number;
 }
 export const getClientConfigSchema = z.object({
-  defaultPageSize: z.number().int().positive().max(500).optional()
+  defaultPageSize: z.number().int().positive().max(5_000).optional()
 });
 export const parseGetClientConfig = (input: unknown): GetClientConfig =>
   parseWithSchema(getClientConfigSchema, input, "GET client configuration") as GetClientConfig;

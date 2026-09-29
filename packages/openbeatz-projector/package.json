@@ -1,0 +1,40 @@
+{
+  "name": "@openbeatz/openbeatz-projector",
+  "version": "0.1.0",
+  "description": "Projects the TicketPAY and GET source stores into the canonical OpenBeatz Store: source records, relations, ticket bridges, event master and item catalog.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-projector": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "project": "node dist/cli.cjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/openbeatz-store": "workspace:^",
+    "@openbeatz/source-store-loader": "workspace:^",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1"
+  }
+}

@@ -7,6 +7,7 @@ import {
   sourceRecord,
   sourceRevision,
   transaction,
+  getTransactionItem,
   getCompany,
   getProduct,
   getProject,
@@ -45,7 +46,9 @@ describe("independent GET store Drizzle schema", () => {
       "get_accounting_category",
       "get_ticket",
       "get_transaction",
+      "get_transaction_item",
       "get_tax_rate",
+      "get_tax_rate_project",
       "get_tag_assignment",
       "get_tag_blacklist",
       "get_tag_change",
@@ -87,6 +90,37 @@ describe("independent GET store Drizzle schema", () => {
     expect(columnNames(getTicket)).not.toContain("barcode");
     expect(columnNames(getTagAssignment)).not.toContain("email");
     expect(columnNames(getCompany)).not.toContain("contact_email");
+    expect(columnNames(getTicket)).not.toContain("holder_company_name");
+    expect(columnNames(getTicket)).toEqual(
+      expect.arrayContaining([
+        "has_company_name",
+        "ticket_type_name_hmac",
+        "ticket_type_alias",
+        "real_credits",
+        "gift_credits"
+      ])
+    );
+    expect(columnNames(getTransactionItem)).toEqual(
+      expect.arrayContaining(["product_ean", "ticket_barcode_hmac"])
+    );
+    expect(columnNames(transaction)).toEqual(
+      expect.arrayContaining([
+        "payment_name",
+        "payment_provider",
+        "payment_brand",
+        "payment_variant"
+      ])
+    );
+  });
+
+  it("links account-wide tax rates to projects instead of owning one project", () => {
+    expect(columnNames(getStoreSchema.getTaxRate)).not.toContain("project_row_id");
+    expect(foreignKeyPairs(getStoreSchema.getTaxRateProject)).toEqual(
+      expect.arrayContaining([
+        "tenant_key,tax_rate_row_id->tenant_key,row_id",
+        "tenant_key,project_row_id->tenant_key,row_id"
+      ])
+    );
   });
 
   it("uses tenant-safe foreign keys only where the GET contract or request scope proves a relation", () => {
@@ -103,6 +137,19 @@ describe("independent GET store Drizzle schema", () => {
         "tenant_key,unit_row_id->tenant_key,row_id"
       ])
     );
+    expect(foreignKeyPairs(getTransactionItem)).toEqual(
+      expect.arrayContaining([
+        "tenant_key,transaction_row_id->tenant_key,row_id",
+        "tenant_key,product_row_id->tenant_key,row_id",
+        "tenant_key,product_variant_row_id->tenant_key,row_id",
+        "tenant_key,accounting_category_row_id->tenant_key,row_id"
+      ])
+    );
+    expect(columnNames(getTransactionItem)).toEqual(
+      expect.arrayContaining(["item_type", "item_count", "item_real_credits_gross", "tax_rate"])
+    );
+    expect(columnNames(transaction)).toContain("tag_session_hmac");
+    expect(columnNames(transaction)).not.toContain("tag_session");
     expect(foreignKeyPairs(getTicketValidation)).toEqual(
       expect.arrayContaining(["tenant_key,ticket_row_id->tenant_key,row_id"])
     );

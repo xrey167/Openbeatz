@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createTicketpayAnalyticsMapper,
+  ticketpayCampaignCents,
   deriveTicketpayAnalyticsHmac,
   isTicketpayAnalyticsProjection,
   parseTicketpayAnalyticsEnabledResource,
@@ -167,5 +168,100 @@ describe("TicketPAY analytics projections", () => {
     expect(() => parseTicketpayAnalyticsEnabledResource("employees")).toThrow(
       "TicketPAY analytics resource is disabled or unknown"
     );
+  });
+
+  it("maps the documented live TicketPAY field names", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const ticket = mapper.projectTicket({
+      id: 4,
+      event_id: 118605,
+      shop_order_id: 322333,
+      source_item_id: 11708,
+      source_item_type: "EventTicket",
+      barcode_value: "992LFU8HB",
+      price: 100,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const transaction = mapper.projectTransaction({
+      id: 5,
+      shop_order_id: 322333,
+      payment_handle: "PPST",
+      payment_handle_translated: "Paypal",
+      payout_done: true,
+      amount: 10.99,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const fee = mapper.projectFee({
+      id: 6,
+      shop_order_id: null,
+      fee_name: "System",
+      payout_done: false,
+      amount: 0.99,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const campaign = mapper.projectCampaignMetric({
+      id: 7,
+      count_clicks: 12,
+      count_sales: 3,
+      // TicketPAY reports campaign revenue and average cart in cents (audit H16).
+      sum_sales: 31150,
+      average_cart: "10383.33",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const shop = mapper.projectShop({ id: 8, title: { de: "Open Beatz Festival" } });
+
+    expect(ticket).toMatchObject({ productSourceId: "11708", sourceItemType: "EventTicket" });
+    expect(JSON.stringify(ticket)).not.toContain("992LFU8HB");
+    expect(transaction).toMatchObject({ paymentHandleCategory: "Paypal", payoutCompleted: true });
+    expect(fee).toMatchObject({ payoutCompleted: false });
+    expect(fee).not.toHaveProperty("orderHmac");
+    expect(campaign).toMatchObject({
+      clicks: 12,
+      sales: 3,
+      revenue: "311.50",
+      revenueCents: 31150,
+      averageCart: "103.83",
+      averageCartCents: 10383
+    });
+    expect(shop).toMatchObject({ title: "Open Beatz Festival" });
+  });
+
+  it("prefers explicit campaign cents and falls back to the payment code", () => {
+    const mapper = createTicketpayAnalyticsMapper({
+      tenantKey: "openbeatz",
+      hmacSecret: "test-only-secret"
+    });
+    const campaign = mapper.projectCampaignMetric({
+      id: 8,
+      revenue_cents: 5000,
+      revenue: 9999,
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const withCode = mapper.projectTransaction({
+      id: 6,
+      payment_handle: "KLPL",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    const freeText = mapper.projectTransaction({
+      id: 7,
+      payment_handle: "not a code",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+    // A payment reference is not upper-cased into a code.
+    const reference = mapper.projectTransaction({
+      id: 8,
+      payment_handle: "pi_3AbCdEfGhIjKlMnOpQrStUvW",
+      updated_iso: "2026-09-25T12:00:00.000Z"
+    });
+
+    expect(campaign).toMatchObject({ revenue: "50.00", revenueCents: 5000 });
+    expect(campaign).not.toHaveProperty("averageCart");
+    expect(ticketpayCampaignCents(null, "12.6")).toBe(13);
+    expect(withCode).toMatchObject({ paymentHandleCategory: "KLPL" });
+    expect(freeText).not.toHaveProperty("paymentHandleCategory");
+    expect(reference).not.toHaveProperty("paymentHandleCategory");
   });
 });

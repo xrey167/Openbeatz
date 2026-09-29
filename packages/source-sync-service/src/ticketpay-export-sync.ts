@@ -137,6 +137,12 @@ export const syncTicketpayExportOnce = async <T extends TicketpaySyncItem>(
         { eventId: scopeInput.eventId, page: pageNumber, perPage: pageSize },
         options.signal === undefined ? {} : { signal: options.signal }
       );
+      if (page.capped === true) {
+        // TicketPAY stops at 10 000 records; completing here would silently drop the rest.
+        throw new Error(
+          `TicketPAY ${options.resource} export for event ${String(scopeInput.eventId)} is capped at ${page.total} records; read it in time windows instead`
+        );
+      }
       for (const item of page.items) {
         if (!itemBelongsToEvent(options.resource, item, scopeInput.eventId)) {
           counts.skipped += 1;

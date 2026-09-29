@@ -36,6 +36,41 @@
       "when": 1790366679930,
       "tag": "0004_null_distinct_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790602595684,
+      "tag": "0005_transaction_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790607526131,
+      "tag": "0006_derived_master_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790614650320,
+      "tag": "0007_tax_rate_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790618772282,
+      "tag": "0008_ticket_transaction_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1790700000000,
+      "tag": "0009_tax_rate_project_backfill_repair",
+      "breakpoints": true
     }
   ]
 }

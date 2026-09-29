@@ -431,8 +431,10 @@ export const tpCampaign = ticketpaySchema.table(
     clicks: integer("clicks"),
     sales: integer("sales"),
     conversionRate: numeric("conversion_rate"),
+    /** Euros; TicketPAY reports the average cart in cents (mapping version 2 divides by 100). */
     averageCart: numeric("average_cart"),
     averageCartCents: bigintExact("average_cart_cents"),
+    /** Euros; TicketPAY reports `revenue`/`sum_sales` in cents (mapping version 2 divides by 100). */
     revenue: numeric("revenue"),
     revenueCents: bigintExact("revenue_cents")
   },
@@ -463,10 +465,26 @@ export const tpShopOrder = ticketpaySchema.table(
     amount: numeric("amount"),
     amountCents: bigintExact("amount_cents"),
     currencyCode: text("currency_code"),
-    billNumber: text("bill_number")
+    /** HMAC (`bill-number`) of the invoice number; the number itself is never stored. */
+    billNumberHmac: text("bill_number_hmac"),
+    /** TicketPAY payment method code (`payment_method`), e.g. `STDCC` or `KLPL`. */
+    paymentMethodCode: text("payment_method_code"),
+    /** HMAC (`promo-code`) of the redeemed code (`used_code`), trimmed and upper-cased. */
+    usedCodeHmac: text("used_code_hmac"),
+    /** Campaign the provider attributed the order to (`campaign`). */
+    campaignCode: text("campaign_code"),
+    /** Set only when exactly one campaign of the order's event matches `campaign_code`. */
+    campaignRowId: uuid("campaign_row_id"),
+    /** ISO 639-1 checkout language (`language`). */
+    languageCode: text("language_code")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "tp_shop_order"),
+    foreignKey({
+      name: "tp_shop_order_campaign_tenant_fk",
+      columns: [table.tenantKey, table.campaignRowId],
+      foreignColumns: [tpCampaign.tenantKey, tpCampaign.rowId]
+    }),
     foreignKey({
       name: "tp_shop_order_event_tenant_fk",
       columns: [table.tenantKey, table.eventRowId],
@@ -502,7 +520,10 @@ export const tpTransaction = ticketpaySchema.table(
     orderRowId: uuid("order_row_id"),
     status: text("status"),
     country: text("country"),
-    paymentHandleType: text("payment_handle_type"),
+    /** Payment method code from `payment_handle`; only code-shaped values are kept. */
+    paymentMethodCode: text("payment_method_code"),
+    /** Human-readable payment method (`payment_handle_translated`). */
+    paymentMethodLabel: text("payment_method_label"),
     channel: text("channel"),
     transactionType: text("transaction_type"),
     payout: boolean("payout"),
@@ -561,10 +582,37 @@ export const tpTicket = ticketpaySchema.table(
     amount: numeric("amount"),
     amountCents: bigintExact("amount_cents"),
     price: numeric("price"),
-    priceCents: bigintExact("price_cents")
+    priceCents: bigintExact("price_cents"),
+    /** Tenant HMAC of the barcode; equals get.get_ticket.barcode_hmac for the same ticket. */
+    barcodeHmac: text("barcode_hmac"),
+    /** HMAC (`ticket-external-id`) of the ticket id; equals get.get_ticket.external_id_hmac. */
+    externalTicketIdHmac: text("external_ticket_id_hmac"),
+    /** Predecessor ticket (`parent_id`) of a re-personalized or resold ticket. */
+    parentTicketSourceId: text("parent_ticket_source_id"),
+    parentTicketRowId: uuid("parent_ticket_row_id"),
+    channel: text("channel"),
+    personalize: boolean("personalize"),
+    /** `closed`, `auto_closed`, `open` or `not_necessary`. */
+    personalizeStatus: text("personalize_status"),
+    personalizationDue: timestamptz("personalization_due"),
+    ticketName: text("ticket_name"),
+    originalPrice: numeric("original_price"),
+    originalPriceCents: bigintExact("original_price_cents"),
+    ticketFee: numeric("ticket_fee"),
+    ticketFeeCents: bigintExact("ticket_fee_cents"),
+    vatPercentage: numeric("vat_percentage")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "tp_ticket"),
+    index("tp_ticket_tenant_barcode_hmac_idx").on(table.tenantKey, table.barcodeHmac),
+    index("tp_ticket_tenant_order_idx").on(table.tenantKey, table.orderRowId),
+    index("tp_ticket_tenant_parent_ticket_idx").on(table.tenantKey, table.parentTicketRowId),
+    index("tp_ticket_tenant_external_id_hmac_idx").on(table.tenantKey, table.externalTicketIdHmac),
+    foreignKey({
+      name: "tp_ticket_parent_ticket_tenant_fk",
+      columns: [table.tenantKey, table.parentTicketRowId],
+      foreignColumns: [table.tenantKey, table.rowId]
+    }),
     foreignKey({
       name: "tp_ticket_event_tenant_fk",
       columns: [table.tenantKey, table.eventRowId],
@@ -649,6 +697,7 @@ export const tpCancellation = ticketpaySchema.table(
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "tp_cancellation"),
+    index("tp_cancellation_tenant_related_source_idx").on(table.tenantKey, table.relatedSourceId),
     foreignKey({
       name: "tp_cancellation_event_tenant_fk",
       columns: [table.tenantKey, table.eventRowId],
@@ -805,10 +854,13 @@ export const tpFee = ticketpaySchema.table(
     volumeAmountCents: bigintExact("volume_amount_cents"),
     currencyCode: text("currency_code"),
     payout: boolean("payout"),
-    payoutCompleted: boolean("payout_completed")
+    payoutCompleted: boolean("payout_completed"),
+    /** True when `rate` is a percentage rather than a fixed amount. */
+    percentage: boolean("percentage")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "tp_fee"),
+    index("tp_fee_tenant_order_idx").on(table.tenantKey, table.orderRowId),
     foreignKey({
       name: "tp_fee_event_tenant_fk",
       columns: [table.tenantKey, table.eventRowId],

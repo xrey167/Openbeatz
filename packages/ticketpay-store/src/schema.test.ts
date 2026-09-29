@@ -135,6 +135,20 @@ describe("independent TicketPAY store Drizzle schema", () => {
       expect.arrayContaining(["related_source_id", "related_resource", "related_record_row_id"])
     );
     expect(columnNames(tpTransaction)).not.toContain("payment_handle");
+    expect(columnNames(tpTransaction)).toEqual(
+      expect.arrayContaining(["payment_method_code", "payment_method_label"])
+    );
+    expect(columnNames(tpTransaction)).not.toContain("payment_handle_type");
+    expect(foreignKeyPairs(tpTicket)).toEqual(
+      expect.arrayContaining(["tenant_key,parent_ticket_row_id->tenant_key,row_id"])
+    );
+    expect(foreignKeyPairs(tpShopOrder)).toEqual(
+      expect.arrayContaining(["tenant_key,campaign_row_id->tenant_key,row_id"])
+    );
+    expect(columnNames(tpShopOrder)).not.toContain("bill_number");
+    expect(columnNames(tpShopOrder)).toEqual(
+      expect.arrayContaining(["bill_number_hmac", "used_code_hmac", "payment_method_code"])
+    );
   });
 
   it("provides immutable Navision-style posting lines and independently refreshable analytics", () => {

@@ -5,6 +5,8 @@ import { createGetClient, GetClient } from "./api/index.js";
 import { GetFetchTransport, type GetFetch } from "./transport/index.js";
 import {
   companySchema,
+  genderSchema,
+  parseGetTicket,
   isGetTagAssignment,
   isGetTagOverview,
   parseGetWorkTimeStamp,
@@ -435,5 +437,19 @@ describe("GetClient", () => {
     });
     expect(isGetTagOverview({ availableCredits: "123.45", lockedCredits: "6.78" })).toBe(true);
     expect(isGetTagOverview({ availableCredits: "123.45" })).toBe(false);
+  });
+
+  it("types ticket type alias, ticket credits and the live gender value Unspecified", () => {
+    expect(
+      parseGetTicket({
+        id: "123e4567-e89b-12d3-a456-426614174001",
+        cancelled: false,
+        updateDate: "2026-07-24T12:00:00+00:00",
+        ticketTypeAlias: "Festivalticket (Stufe 2)",
+        realCredits: "10.00",
+        giftCredits: 5
+      })
+    ).toMatchObject({ ticketTypeAlias: "Festivalticket (Stufe 2)", realCredits: "10.00" });
+    expect(genderSchema.parse("Unspecified")).toBe("Unspecified");
   });
 });

@@ -48,6 +48,7 @@ export const getResourceValues = [
   "accounting_categories",
   "tickets",
   "transactions",
+  "transaction_items",
   "tax_rates",
   "tag_assignments",
   "tag_blacklists",
@@ -381,7 +382,11 @@ export const getUnit = getSchema.table(
     companySourceId: text("company_source_id"),
     name: text("name"),
     accessNumber: integer("access_number"),
-    managerQuery: text("manager_query")
+    managerQuery: text("manager_query"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_unit"),
@@ -478,7 +483,11 @@ export const getSite = getSchema.table(
     checkOutAreaSourceId: text("check_out_area_source_id"),
     checkOutAreaRowId: uuid("check_out_area_row_id"),
     name: text("name"),
-    status: text("status", { enum: ["Unknown", "Initialized", "Active", "Archived"] }).notNull()
+    status: text("status", { enum: ["Unknown", "Initialized", "Active", "Archived"] }).notNull(),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_site"),
@@ -572,7 +581,12 @@ export const getProduct = getSchema.table(
     color: text("color"),
     productType: text("product_type").notNull(),
     externalIdHmac: text("external_id_hmac"),
-    eanHmac: text("ean_hmac")
+    eanHmac: text("ean_hmac"),
+    productKey: text("product_key"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_product"),
@@ -600,10 +614,15 @@ export const getProductVariant = getSchema.table(
     externalIdHmac: text("external_id_hmac"),
     priceInCredits: numeric("price_in_credits"),
     giftPartCredits: numeric("gift_part_credits"),
-    enableFieldQuery: boolean("enable_field_query").notNull(),
+    enableFieldQuery: boolean("enable_field_query"),
     accountingCategoryName: text("accounting_category_name"),
     taxRate: numeric("tax_rate").notNull(),
-    isDefault: boolean("is_default").notNull()
+    isDefault: boolean("is_default"),
+    variantKey: text("variant_key"),
+    /** `provider` = read from the GET master-data endpoint; otherwise derived from mirrored movements. */
+    derivation: text("derivation", { enum: ["provider", "transactions", "transaction_items"] })
+      .notNull()
+      .default("provider")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_product_variant"),
@@ -630,7 +649,12 @@ export const getAccountingCategory = getSchema.table(
   (table) => [...mirrorIdentityConstraints(table, "get_accounting_category")]
 );
 
-/** Ticket PII and barcode values are HMACs only; no holder profile is mirrored. */
+/**
+ * Ticket PII and barcode values are HMACs only; no holder profile is mirrored.
+ * Type name and alias are kept in clear text only for tickets an integration
+ * imported (`source_name` like `TicketpayNewApi_<event>`); for hand-made
+ * tickets they can carry company or person names and exist only as HMAC.
+ */
 export const getTicket = getSchema.table(
   "get_ticket",
   {
@@ -642,9 +666,16 @@ export const getTicket = getSchema.table(
     barcodeHmac: text("barcode_hmac"),
     masterBarcodeHmac: text("master_barcode_hmac"),
     ticketTypeName: text("ticket_type_name"),
+    /** HMAC (`ticket-type-name`) of the type name, for every ticket. */
+    ticketTypeNameHmac: text("ticket_type_name_hmac"),
+    ticketTypeAlias: text("ticket_type_alias"),
     cancelled: boolean("cancelled").notNull(),
-    holderCompanyName: text("holder_company_name"),
-    sourceName: text("source_name")
+    /** Whether the holder entered a company; the company name itself is not stored. */
+    hasCompanyName: boolean("has_company_name"),
+    /** Integration name (`<Name>Api_<id>`) or `manual`; never a staff member's name. */
+    sourceName: text("source_name"),
+    realCredits: numeric("real_credits"),
+    giftCredits: numeric("gift_credits")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_ticket"),
@@ -661,7 +692,10 @@ export const getTicket = getSchema.table(
   ]
 );
 
-/** GET does not currently expose source-level transaction item lines. */
+/**
+ * A GET transaction. Its positions (`finances` in the GET OpenAPI contract)
+ * live in `get_transaction_item`; the chip session is stored only as an HMAC.
+ */
 export const transaction = getSchema.table(
   "get_transaction",
   {
@@ -682,7 +716,14 @@ export const transaction = getSchema.table(
     transactionAt: timestamptz("transaction_at"),
     serverReceivedAt: timestamptz("server_received_at").notNull(),
     receiptNumberHmac: text("receipt_number_hmac"),
-    transactionType: text("transaction_type").notNull()
+    transactionType: text("transaction_type").notNull(),
+    /** HMAC of the chip session (`tagSession`); joins a transaction to its tag assignment. */
+    tagSessionHmac: text("tag_session_hmac"),
+    /** Payment method of the transaction (`payment`: name, provider, brand, variant). */
+    paymentName: text("payment_name"),
+    paymentProvider: text("payment_provider"),
+    paymentBrand: text("payment_brand"),
+    paymentVariant: text("payment_variant")
   },
   (table) => [
     ...mirrorIdentityConstraints(table, "get_transaction"),
@@ -705,26 +746,127 @@ export const transaction = getSchema.table(
       table.tenantKey,
       table.projectRowId,
       table.serverReceivedAt.desc()
+    ),
+    index("get_transaction_tenant_tag_session_idx").on(table.tenantKey, table.tagSessionHmac)
+  ]
+);
+
+/**
+ * One transaction position (`FinanceModel`): which product or variant was
+ * sold, topped up, refunded or paid out, how many, and for how many credits.
+ * Product, variant and accounting category are joined only by their GET ids.
+ */
+export const getTransactionItem = getSchema.table(
+  "get_transaction_item",
+  {
+    ...mirrorIdentityColumns(),
+    transactionSourceId: text("transaction_source_id").notNull(),
+    transactionRowId: uuid("transaction_row_id").notNull(),
+    itemOrdinal: integer("item_ordinal").notNull(),
+    itemType: text("item_type").notNull(),
+    productSourceId: text("product_source_id"),
+    productRowId: uuid("product_row_id"),
+    productVariantSourceId: text("product_variant_source_id"),
+    productVariantRowId: uuid("product_variant_row_id"),
+    productKey: text("product_key"),
+    productVariantKey: text("product_variant_key"),
+    /** Product EAN of a sale; always NULL for `TicketValidation`, whose `productEan` is the ticket barcode. */
+    productEan: text("product_ean"),
+    /** HMAC (`ticket-barcode`) of the scanned ticket of a `TicketValidation`; equals get_ticket.barcode_hmac. */
+    ticketBarcodeHmac: text("ticket_barcode_hmac"),
+    /** Position name; chip numbers in it are replaced by `[tag]`. */
+    name: text("name"),
+    itemCount: numeric("item_count"),
+    itemTotalCreditsGross: numeric("item_total_credits_gross"),
+    itemRealCreditsGross: numeric("item_real_credits_gross"),
+    itemGiftCreditsGross: numeric("item_gift_credits_gross"),
+    itemCurrencyValueGross: numeric("item_currency_value_gross"),
+    taxRate: numeric("tax_rate"),
+    taxRateName: text("tax_rate_name"),
+    accountingCategorySourceId: text("accounting_category_source_id"),
+    accountingCategoryRowId: uuid("accounting_category_row_id"),
+    accountingCategoryName: text("accounting_category_name")
+  },
+  (table) => [
+    ...mirrorIdentityConstraints(table, "get_transaction_item"),
+    foreignKey({
+      name: "get_transaction_item_parent_tenant_fk",
+      columns: [table.tenantKey, table.transactionRowId],
+      foreignColumns: [transaction.tenantKey, transaction.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_product_tenant_fk",
+      columns: [table.tenantKey, table.productRowId],
+      foreignColumns: [getProduct.tenantKey, getProduct.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_variant_tenant_fk",
+      columns: [table.tenantKey, table.productVariantRowId],
+      foreignColumns: [getProductVariant.tenantKey, getProductVariant.rowId]
+    }),
+    foreignKey({
+      name: "get_transaction_item_accounting_category_tenant_fk",
+      columns: [table.tenantKey, table.accountingCategoryRowId],
+      foreignColumns: [getAccountingCategory.tenantKey, getAccountingCategory.rowId]
+    }),
+    unique("get_transaction_item_tenant_parent_ordinal_unique").on(
+      table.tenantKey,
+      table.transactionRowId,
+      table.itemOrdinal
+    ),
+    index("get_transaction_item_tenant_product_idx").on(table.tenantKey, table.productRowId),
+    index("get_transaction_item_tenant_ticket_barcode_idx").on(
+      table.tenantKey,
+      table.ticketBarcodeHmac
     )
   ]
 );
 
+/** GET tax rates belong to the account and are reused by every project. */
 export const getTaxRate = getSchema.table(
   "get_tax_rate",
   {
     ...mirrorIdentityColumns(),
-    projectSourceId: text("project_source_id").notNull(),
-    projectRowId: uuid("project_row_id").notNull(),
     name: text("name"),
     rate: numeric("rate").notNull()
   },
+  (table) => [...mirrorIdentityConstraints(table, "get_tax_rate")]
+);
+
+/** The projects whose tax-rate endpoint returned a rate; one rate can serve many projects. */
+export const getTaxRateProject = getSchema.table(
+  "get_tax_rate_project",
+  {
+    rowId: uuid("row_id").primaryKey().defaultRandom(),
+    tenantKey: text("tenant_key").notNull(),
+    taxRateRowId: uuid("tax_rate_row_id").notNull(),
+    projectRowId: uuid("project_row_id").notNull(),
+    taxRateSourceId: text("tax_rate_source_id").notNull(),
+    projectSourceId: text("project_source_id").notNull(),
+    firstSeenAt: timestamptz("first_seen_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    lastSeenAt: timestamptz("last_seen_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
   (table) => [
-    ...mirrorIdentityConstraints(table, "get_tax_rate"),
+    unique("get_tax_rate_project_tenant_pair_unique").on(
+      table.tenantKey,
+      table.taxRateRowId,
+      table.projectRowId
+    ),
     foreignKey({
-      name: "get_tax_rate_project_tenant_fk",
+      name: "get_tax_rate_project_rate_tenant_fk",
+      columns: [table.tenantKey, table.taxRateRowId],
+      foreignColumns: [getTaxRate.tenantKey, getTaxRate.rowId]
+    }),
+    foreignKey({
+      name: "get_tax_rate_project_project_tenant_fk",
       columns: [table.tenantKey, table.projectRowId],
       foreignColumns: [getProject.tenantKey, getProject.rowId]
-    })
+    }),
+    index("get_tax_rate_project_tenant_project_idx").on(table.tenantKey, table.projectRowId)
   ]
 );
 
@@ -1591,7 +1733,9 @@ export const getStoreSchema = {
   getAccountingCategory,
   getTicket,
   transaction,
+  getTransactionItem,
   getTaxRate,
+  getTaxRateProject,
   getTagAssignment,
   getTagBlacklist,
   getTagChange,

@@ -2,6 +2,14 @@
 
 TypeScript monorepo for independently versioned OpenBeatz integration packages.
 
+## Runtime
+
+Use Node.js 24 (`.nvmrc`). `@openbeatz/analytics-admin-api` hashes passwords with
+`crypto.argon2`, which exists from Node.js 24.7 onward; under Node.js 22 its host
+tests fail with HTTP 500 because the hash function is missing. The host accepts an
+optional `passwordHasher` (`PasswordHasherPort`) only as a test seam so tests that
+do not exercise hashing avoid the slow argon2id cost; production omits it.
+
 ## Package conventions
 
 External API client packages use the same boundary-oriented layout:

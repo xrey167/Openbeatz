@@ -1,0 +1,41 @@
+{
+  "name": "@openbeatz/source-store-loader",
+  "version": "0.1.0",
+  "description": "Loads TicketPAY and GET exports into the independent TicketPAY and GET stores and verifies what arrived.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-source-store-loader": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "load": "node dist/cli.cjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/get-client": "workspace:^",
+    "@openbeatz/integration-core": "workspace:^",
+    "@openbeatz/ticketpay-client": "workspace:^",
+    "pg": "^8.16.3",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1"
+  }
+}

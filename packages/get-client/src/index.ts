@@ -1,7 +1,9 @@
 /** Stable public API for the GET client. */
 export {
+  GET_MAX_PAGE_SIZE,
   GetClient,
   createGetClient,
+  nextToken,
   GetMutationClient,
   createGetMutationClient,
   isGetSiteUpsertInput,

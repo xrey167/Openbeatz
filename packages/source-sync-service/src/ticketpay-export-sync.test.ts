@@ -112,6 +112,57 @@ describe("TicketPAY export sync runner", () => {
     ]);
   });
 
+  it("fails instead of completing a capped TicketPAY export", async () => {
+    const commits: unknown[] = [];
+    const mapped: string[] = [];
+    let failed = false;
+    const run = syncTicketpayExportOnce({
+      resource: "orders",
+      eventId: "event-2026",
+      pages: {
+        list: () =>
+          Promise.resolve({
+            total: 10_000,
+            page: 1,
+            size: 1,
+            capped: true,
+            nextPage: 2,
+            items: [order("order-1", "event-2026")]
+          })
+      },
+      mapper: {
+        sync: (item) => {
+          mapped.push(String(item.id));
+          return Promise.resolve({ created: 1, updated: 0, skipped: 0 });
+        }
+      },
+      checkpoint: {
+        load: (input) => Promise.resolve(checkpoint(input)),
+        begin: (input) => Promise.resolve(checkpoint(input)),
+        commitPage: (input, page) => {
+          commits.push(page);
+          return Promise.resolve(checkpoint(input, page.cursor));
+        },
+        fail: (input) => {
+          failed = true;
+          return Promise.resolve(checkpoint(input));
+        }
+      },
+      lease: {
+        acquire: () => Promise.resolve("lease-token-1234567890"),
+        renew: () => Promise.resolve(true),
+        release: () => Promise.resolve(true)
+      },
+      pageSize: 1,
+      maxPagesPerRun: 5
+    });
+
+    await expect(run).rejects.toThrow("capped at 10000 records");
+    expect(mapped).toEqual([]);
+    expect(commits).toEqual([]);
+    expect(failed).toBe(true);
+  });
+
   it("does not read TicketPAY while another worker owns the event scope", async () => {
     let read = false;
     const result = await syncTicketpayExportOnce({

@@ -61,6 +61,66 @@ describe("independent TicketPAY Store migrations", () => {
     expect(reconciliation).toContain("v_ticketpay_finance_report");
   });
 
+  it("stores the ticket barcode only as a format-checked HMAC", async () => {
+    const barcode = await readFile(
+      migrationPath("0006_ticketpay_store_ticket_barcode_hmac.sql"),
+      "utf8"
+    );
+
+    expect(barcode).toContain('ADD COLUMN "barcode_hmac" text');
+    expect(barcode).toContain("tp_ticket_tenant_barcode_hmac_idx");
+    expect(barcode).toContain("barcode_hmac ~ '^[a-f0-9]{64}$'");
+  });
+
+  it("adds the commercial order and ticket fields, parent indexes and the H16 backfill", async () => {
+    const fields = await readFile(
+      migrationPath("0007_ticketpay_store_order_ticket_commercial_fields.sql"),
+      "utf8"
+    );
+
+    for (const column of [
+      "payment_method_code",
+      "used_code_hmac",
+      "bill_number_hmac",
+      "campaign_code",
+      "language_code",
+      "parent_ticket_source_id",
+      "parent_ticket_row_id",
+      "personalize_status",
+      "personalization_due",
+      "original_price_cents",
+      "ticket_fee_cents",
+      "vat_percentage",
+      "ticket_name",
+      "external_ticket_id_hmac",
+      "percentage"
+    ])
+      expect(fields).toContain(`ADD COLUMN "${column}"`);
+    expect(fields).toContain('RENAME COLUMN "payment_handle_type" TO "payment_method_label"');
+    expect(fields).toContain('DROP COLUMN "bill_number"');
+    // Backfills lift FORCE RLS for the owner and restore it (owner without BYPASSRLS).
+    for (const table of ["tp_shop_order", "tp_ticket", "tp_cancellation", "tp_campaign"]) {
+      const lifted = fields.indexOf(`ALTER TABLE ticketpay.${table} NO FORCE ROW LEVEL SECURITY`);
+      const restored = fields.indexOf(`ALTER TABLE ticketpay.${table} FORCE ROW LEVEL SECURITY`);
+      expect(lifted).toBeGreaterThan(-1);
+      expect(restored).toBeGreaterThan(fields.lastIndexOf("UPDATE ticketpay."));
+    }
+    expect(fields.indexOf("NO FORCE ROW LEVEL SECURITY")).toBeLessThan(
+      fields.indexOf("UPDATE ticketpay.")
+    );
+    expect(fields).toContain("payment_method_code ~ '^[A-Z]{2,8}$'");
+    for (const index of [
+      "tp_ticket_tenant_order_idx",
+      "tp_fee_tenant_order_idx",
+      "tp_cancellation_tenant_related_source_idx",
+      "tp_ticket_tenant_parent_ticket_idx"
+    ])
+      expect(fields).toContain(`CREATE INDEX "${index}"`);
+    expect(fields).toContain("SET related_record_row_id = t.row_id");
+    expect(fields).toContain("round(revenue) / 100");
+    expect(fields).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+  });
+
   it("removes unsafe raw fields and adds parent-child origin consistency in dependency order", async () => {
     const guards = await readFile(
       migrationPath("0004_ticketpay_store_ledger_origin_and_privacy_guards.sql"),

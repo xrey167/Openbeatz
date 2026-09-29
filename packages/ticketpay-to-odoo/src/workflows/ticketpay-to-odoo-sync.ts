@@ -87,11 +87,13 @@ export class TicketPayToOdooSync {
       let result: SyncResult = { created: 0, updated: 0, skipped: 0 };
       const customerId = order.sso_user_id?.trim();
       if (customerId) {
+        // TicketPAY documents the buyer address as `mail`; `email` is a legacy alias.
+        const email = order.mail ?? order.email ?? undefined;
         const contactData: Record<string, unknown> = {
-          name: order.email ?? `TicketPAY customer ${customerId}`,
+          name: email ?? `TicketPAY customer ${customerId}`,
           emailVerified: false
         };
-        if (order.email) contactData.email = order.email;
+        if (email) contactData.email = email;
         result = addResults(
           result,
           resultFor(

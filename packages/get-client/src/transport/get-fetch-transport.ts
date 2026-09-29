@@ -92,9 +92,15 @@ export class GetFetchTransport implements HttpTransport {
       maxDelayMs: options.retry?.maxDelayMs ?? 4_000
     };
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    if (this.retry.maxAttempts < 1 || this.retry.baseDelayMs < 0 || this.retry.maxDelayMs < 0)
+    if (
+      !Number.isInteger(this.retry.maxAttempts) ||
+      this.retry.maxAttempts < 1 ||
+      this.retry.baseDelayMs < 0 ||
+      this.retry.maxDelayMs < 0
+    )
       throw new GetApiError("Invalid GET retry configuration", 0, false);
-    if (this.timeoutMs <= 0) throw new GetApiError("Invalid GET timeout configuration", 0, false);
+    if (!Number.isFinite(this.timeoutMs) || this.timeoutMs <= 0)
+      throw new GetApiError("Invalid GET timeout configuration", 0, false);
   }
   public async request<T>(request: HttpRequest, schema: z.ZodType<T>): Promise<T> {
     const query = new URLSearchParams();

@@ -116,7 +116,9 @@ describe("GET project sync runner", () => {
           release: () => Promise.resolve(true)
         },
         pageSize: 20,
-        maxPagesPerRun: 5
+        maxPagesPerRun: 5,
+        // Fixed evaluation time: the fixture projects end on 2026-09-26.
+        asOf: new Date("2026-09-25T12:00:00.000Z")
       })
     ).rejects.toThrow("provider detail must not be logged");
 
@@ -184,7 +186,9 @@ describe("GET project sync runner", () => {
           release: () => Promise.resolve(true)
         },
         pageSize: 20,
-        maxPagesPerRun: 5
+        maxPagesPerRun: 5,
+        // Fixed evaluation time: the fixture projects end on 2026-09-26.
+        asOf: new Date("2026-09-25T12:00:00.000Z")
       })
     ).rejects.toThrow("lease was lost");
 
@@ -214,7 +218,9 @@ describe("GET project sync runner", () => {
           release: () => Promise.resolve(true)
         },
         pageSize: 20,
-        maxPagesPerRun: 5
+        maxPagesPerRun: 5,
+        // Fixed evaluation time: the fixture projects end on 2026-09-26.
+        asOf: new Date("2026-09-25T12:00:00.000Z")
       })
     ).rejects.toThrow("Sync result failed validation");
 

@@ -4,6 +4,7 @@ export {
   TicketpayApiError,
   TicketpayResponseValidationError,
   TicketpayTransport,
+  parseTicketpayRetryAfter,
   type TicketpayFetch,
   type TicketpayFetchInit,
   type TicketpayFetchResponse,
