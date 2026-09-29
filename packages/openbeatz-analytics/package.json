@@ -1,0 +1,38 @@
+{
+  "name": "@openbeatz/openbeatz-analytics",
+  "version": "0.1.0",
+  "description": "Single computation site of the OpenBeatz analytics: facts, customer lifetime values, cohorts, RFM, lifecycle stages, timelines and segments, published behind quality gates.",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openbeatz-analytics": "./dist/cli.cjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "analyze": "node dist/cli.cjs",
+    "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean --sourcemap",
+    "clean": "tsup --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbeatz/integration-core": "workspace:^",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1"
+  }
+}
