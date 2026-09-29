@@ -49,7 +49,7 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (Pos
 
   /** Runs `work` as the writer role inside one tenant transaction. */
   const asRole = async <T>(
-    role: "openbeatz_store_writer" | "openbeatz_store_reader",
+    role: "openbeatz_store_writer" | "openbeatz_store_reader" | "openbeatz_privacy_officer",
     tenant: string | null,
     work: (client: pg.PoolClient) => Promise<T>
   ): Promise<T> => {
@@ -783,15 +783,21 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (Pos
     await persistIn(tenant, input);
     const record = await orderRecord(tenant, 1);
     const customer = (await linksOf(tenant, record))[0]?.customer_row_id as string;
-    const erased = await inTenant(tenant, async (client) =>
-      Number(
-        (
-          await client.query<{ n: number }>("SELECT openbeatz_identity.erase_customer($1) AS n", [
-            customer
-          ])
-        ).rows[0]?.n
-      )
-    );
+    // Erasure runs through a privacy request that only the privacy officer may execute.
+    const erased = await asRole("openbeatz_privacy_officer", tenant, async (client) => {
+      const request = await client.query<{ row_id: string }>(
+        `INSERT INTO openbeatz.ob_privacy_request
+           (tenant_key, customer_row_id, request_kind, received_at, due_at, case_reference)
+         VALUES (current_setting('app.tenant_key'), $1, 'erasure', now(), current_date + 30, 'synthetic-case-1')
+         RETURNING row_id`,
+        [customer]
+      );
+      const outcome = await client.query<{ report: { observations_erased?: number } }>(
+        "SELECT openbeatz.execute_privacy_request($1) AS report",
+        [request.rows[0]?.row_id]
+      );
+      return Number(outcome.rows[0]?.report.observations_erased);
+    });
     expect(erased).toBe(2);
     const count = async (sql: string) =>
       inTenant(tenant, async (client) =>
@@ -817,14 +823,25 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (Pos
       []
     );
     expect(await count(erasedKeys)).toBe(0);
-    // The writer can neither delete keys directly nor erase for another tenant.
+    // The writer can neither delete keys directly nor call the erase functions at all,
+    // and a request cannot name a customer of another tenant.
     await expect(
       inTenant(tenant, (client) => client.query("DELETE FROM openbeatz_identity.ob_identity_key"))
     ).rejects.toThrow(/permission denied/);
     await expect(
-      inTenant("another-tenant", (client) =>
+      inTenant(tenant, (client) =>
         client.query("SELECT openbeatz_identity.erase_customer($1)", [customer])
       )
-    ).rejects.toThrow(/not visible for tenant/);
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      asRole("openbeatz_privacy_officer", "another-tenant", (client) =>
+        client.query(
+          `INSERT INTO openbeatz.ob_privacy_request
+             (tenant_key, customer_row_id, request_kind, received_at, due_at, case_reference)
+           VALUES (current_setting('app.tenant_key'), $1, 'erasure', now(), current_date + 30, 'synthetic-case-2')`,
+          [customer]
+        )
+      )
+    ).rejects.toThrow(/foreign key|violates/);
   });
 });

@@ -148,15 +148,22 @@ Unlinked events stay per source event.
 
 ### GDPR erasure
 
-Erasure goes through two tenant-scoped `SECURITY DEFINER` functions (the
-writer role cannot delete keys itself); run them as `openbeatz_store_writer`
-with `app.tenant_key` set:
+Erasure goes through two tenant-scoped `SECURITY DEFINER` functions. Since
+migration 0011 neither the writer nor any other job role may call them
+directly; the privacy officer runs an erasure request that calls them:
 
 ```sql
+SET LOCAL ROLE openbeatz_privacy_officer;
 SELECT set_config('app.tenant_key', 'openbeatz', true);
-SELECT openbeatz_identity.erase_customer('<customer row id>');   -- the customer and all merged into it
-SELECT openbeatz_identity.erase_observation('<observation row id>');  -- a single source record/role
+-- an ob_privacy_request row with request_kind 'erasure' for the customer exists
+SELECT openbeatz.execute_privacy_request('<privacy request row id>');
 ```
+
+The request erases the customer and all customers merged into it
+(`openbeatz_identity.erase_customer`) and additionally deletes the card data
+(attribute entries, engagement, KPI rows) and neutralizes the consent
+projection. `openbeatz_identity.erase_observation` (a single source record and
+role) is used internally the same way.
 
 All revisions of the record and role become `erased`, their key rows (single
 attribute HMACs are personal data) and matching key statistics are deleted,

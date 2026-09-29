@@ -751,6 +751,31 @@ export const sourceBridge = openbeatzLinkSchema.table(
   ]
 );
 
+export const openbeatzCustomerStatusValues = [
+  "active",
+  "inactive",
+  "archived",
+  "merged",
+  "restricted",
+  "erased"
+] as const;
+export const openbeatzCustomerSourceOfTruthValues = [
+  "manual",
+  "get",
+  "ticketpay",
+  "mixed",
+  "sso",
+  "odoo"
+] as const;
+export const openbeatzCustomerClassValues = [
+  "consumer",
+  "guest_only",
+  "accredited",
+  "organization",
+  "internal",
+  "test"
+] as const;
+
 /** Canonical master data: it carries no external database primary key. */
 export const customer = openbeatzSchema.table(
   "ob_customer",
@@ -765,18 +790,51 @@ export const customer = openbeatzSchema.table(
       .notNull()
       .default("unknown"),
     /** `merged` customers point to their survivor; postings are never re-pointed. */
-    status: text("status", { enum: ["active", "inactive", "archived", "merged"] })
-      .notNull()
-      .default("active"),
+    status: text("status", { enum: openbeatzCustomerStatusValues }).notNull().default("active"),
     countryCode: text("country_code"),
-    sourceOfTruth: text("source_of_truth", { enum: ["manual", "get", "ticketpay", "mixed"] })
+    sourceOfTruth: text("source_of_truth", { enum: openbeatzCustomerSourceOfTruthValues })
       .notNull()
       .default("manual"),
     observedAt: timestamptz("observed_at")
       .notNull()
       .default(sql`clock_timestamp()`),
     mappingVersion: integer("mapping_version").notNull().default(1),
-    mergedIntoRowId: uuid("merged_into_row_id")
+    mergedIntoRowId: uuid("merged_into_row_id"),
+    /** Customer card (migration 0011): class with hard exclusions for accredited, internal and test. */
+    customerClass: text("customer_class", { enum: openbeatzCustomerClassValues })
+      .notNull()
+      .default("consumer"),
+    customerClassSource: text("customer_class_source", { enum: ["derived", "manual"] })
+      .notNull()
+      .default("derived"),
+    /** Privacy fields are changed only by the privacy functions (guard trigger). */
+    blockedScope: text("blocked_scope", { enum: ["", "marketing", "profiling", "all"] })
+      .notNull()
+      .default(""),
+    restrictedAt: timestamptz("restricted_at"),
+    restrictionReason: text("restriction_reason", { enum: ["art18", "dispute", "legal_hold"] }),
+    marketingObjectionAt: timestamptz("marketing_objection_at"),
+    profilingObjectionAt: timestamptz("profiling_objection_at"),
+    erasedAt: timestamptz("erased_at"),
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    lastModifiedAt: timestamptz("last_modified_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    createdInRunRowId: uuid("created_in_run_row_id"),
+    lastProfileRunRowId: uuid("last_profile_run_row_id"),
+    privacyBlocked: boolean("privacy_blocked").generatedAlwaysAs(
+      sql`(status IN ('restricted', 'erased') OR blocked_scope = 'all')`
+    ),
+    marketingBlocked: boolean("marketing_blocked").generatedAlwaysAs(
+      sql`(status IN ('restricted', 'erased') OR blocked_scope = 'all' OR marketing_objection_at IS NOT NULL OR blocked_scope IN ('all', 'marketing'))`
+    ),
+    profilingBlocked: boolean("profiling_blocked").generatedAlwaysAs(
+      sql`(status IN ('restricted', 'erased') OR blocked_scope = 'all' OR marketing_objection_at IS NOT NULL OR blocked_scope IN ('all', 'marketing') OR profiling_objection_at IS NOT NULL OR blocked_scope IN ('all', 'marketing', 'profiling'))`
+    ),
+    isTest: boolean("is_test").generatedAlwaysAs(sql`(customer_class = 'test')`),
+    isInternal: boolean("is_internal").generatedAlwaysAs(sql`(customer_class = 'internal')`)
   },
   (table) => [
     unique("ob_customer_tenant_row_unique").on(table.tenantKey, table.rowId),
@@ -3236,7 +3294,13 @@ export const openbeatzCalcJobValues = [
   "report_publish",
   "privacy_execute",
   "retention_purge",
-  "purge_calc_run"
+  "purge_calc_run",
+  /** Customer card (migration 0011). */
+  "customer_attributes",
+  "odoo_contact_sync",
+  "consent_project",
+  "engagement_import",
+  "profile_export"
 ] as const;
 export const openbeatzCalcRunStatusValues = [
   "running",
@@ -3497,6 +3561,8 @@ export const calcRun = openbeatzSyncSchema.table(
       .notNull()
       .default(sql`'{}'`),
     identityGeneration: integer("identity_generation"),
+    /** Identity resolution run whose customers this run describes (migration 0011). */
+    irRunRowId: uuid("ir_run_row_id"),
     asOf: timestamptz("as_of").notNull(),
     calcVersionCode: text("calc_version_code"),
     inputFingerprint: text("input_fingerprint"),
@@ -3524,6 +3590,11 @@ export const calcRun = openbeatzSyncSchema.table(
       name: "ob_calc_run_version_tenant_fk",
       columns: [table.tenantKey, table.calcVersionCode],
       foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    }),
+    foreignKey({
+      name: "ob_calc_run_ir_run_tenant_fk",
+      columns: [table.tenantKey, table.irRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
     })
   ]
 );
@@ -4344,4 +4415,669 @@ export const openbeatzAnalyticsFoundationTables = {
   factCheckinEvent,
   factAdmission,
   factChipSession
+} as const;
+
+/* ------------------------------------------------------------------------ *
+ * Customer card (migration 0011)
+ * ------------------------------------------------------------------------ */
+
+export const openbeatzPurposeCodeValues = [
+  "FIN_RECON",
+  "EVENT_OPS",
+  "ANALYTICS_AGG",
+  "MKT_SEGMENT",
+  "MKT_NEWSLETTER",
+  "MKT_PERSONAL",
+  "SUPPORT",
+  "PRIVACY"
+] as const;
+export const openbeatzLegalBasisValues = ["a", "b", "c", "f", "f_or_a"] as const;
+export const openbeatzPrivacyClassValues = ["K1", "K2", "K3", "K4"] as const;
+export const openbeatzAttributeValueTypeValues = ["code", "bool", "int"] as const;
+export const openbeatzAttributeOrderingModeValues = ["edition_first", "precedence_first"] as const;
+/** Roles that may appear as source of an attribute entry (50012). */
+export const openbeatzAttributeSourceRoleValues = [
+  "buyer",
+  "holder",
+  "get_holder",
+  "chip_user",
+  "sso_account",
+  "odoo",
+  "manual",
+  "derived"
+] as const;
+export const openbeatzAttributeEntryTypeValues = [
+  "observed",
+  "cleared",
+  "correction",
+  "erased"
+] as const;
+export const openbeatzConsentChannelValues = ["email", "sms", "whatsapp"] as const;
+export const openbeatzConsentRecordKindValues = [
+  "consent",
+  "suppression",
+  "suppression_lifted",
+  "doi",
+  "unsubscribe",
+  "preference"
+] as const;
+export const openbeatzEngagementEventTypeValues = [
+  "accepted",
+  "delivered",
+  "soft_bounce",
+  "hard_bounce",
+  "open",
+  "click",
+  "reply",
+  "complaint",
+  "provider_timeout",
+  "unsubscribe",
+  "attribution"
+] as const;
+export const openbeatzPrivacyRequestKindValues = [
+  "access",
+  "rectification",
+  "erasure",
+  "restriction",
+  "lift_restriction",
+  "objection_profiling",
+  "objection_marketing"
+] as const;
+export const openbeatzPrivacyRequestStatusValues = [
+  "open",
+  "in_progress",
+  "completed",
+  "rejected"
+] as const;
+
+/** 50005 OB Processing Purpose: purposes with retention, legal basis and minimum age. */
+export const processingPurpose = openbeatzSchema.table(
+  "ob_processing_purpose",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    purposeCode: text("purpose_code").notNull(),
+    description: text("description").notNull(),
+    isMarketing: boolean("is_marketing").notNull().default(false),
+    profiling: boolean("profiling").notNull().default(false),
+    minAgeYears: smallint("min_age_years"),
+    minCellSize: integer("min_cell_size"),
+    legalBasisCode: text("legal_basis_code", { enum: openbeatzLegalBasisValues }).notNull(),
+    requiresDoi: boolean("requires_doi").notNull().default(false),
+    allowedSensitivity: text("allowed_sensitivity")
+      .array()
+      .notNull()
+      .default(sql`'{K3,K4}'::text[]`),
+    retentionMonths: integer("retention_months"),
+    active: boolean("active").notNull().default(true),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_processing_purpose_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_processing_purpose_tenant_code_unique").on(table.tenantKey, table.purposeCode)
+  ]
+);
+
+/** 50006 OB Customer Attribute Def: catalog of derivable attributes and their source ranking. */
+export const customerAttributeDef = openbeatzSchema.table(
+  "ob_customer_attribute_def",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    description: text("description").notNull(),
+    valueType: text("value_type", { enum: openbeatzAttributeValueTypeValues }).notNull(),
+    allowedValues: text("allowed_values").array(),
+    intMin: integer("int_min"),
+    intMax: integer("int_max"),
+    sensitivity: text("sensitivity", { enum: openbeatzPrivacyClassValues }).notNull(),
+    /** Full role name to rank; equal ranks are allowed and produce conflicts on differing values. */
+    sourceRank: jsonb("source_rank")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    orderingMode: text("ordering_mode", { enum: openbeatzAttributeOrderingModeValues })
+      .notNull()
+      .default("precedence_first"),
+    retentionMonths: integer("retention_months").notNull(),
+    defaultPurposeCode: text("default_purpose_code").notNull(),
+    requiresEvent: boolean("requires_event").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_customer_attribute_def_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_attribute_def_tenant_code_unique").on(table.tenantKey, table.attributeCode),
+    foreignKey({
+      name: "ob_customer_attribute_def_purpose_tenant_fk",
+      columns: [table.tenantKey, table.defaultPurposeCode],
+      foreignColumns: [processingPurpose.tenantKey, processingPurpose.purposeCode]
+    })
+  ]
+);
+
+/** 50009 OB Postal Area: two-digit postal area to country, state and centroid (no street or city). */
+export const postalArea = openbeatzSchema.table(
+  "ob_postal_area",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    countryCode: text("country_code").notNull(),
+    postalArea2: text("postal_area2").notNull(),
+    stateCode: text("state_code"),
+    centroidLatitude: numeric("centroid_latitude", { precision: 9, scale: 6 }),
+    centroidLongitude: numeric("centroid_longitude", { precision: 9, scale: 6 }),
+    licenseReference: text("license_reference").notNull(),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_postal_area_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_postal_area_tenant_country_area_unique").on(
+      table.tenantKey,
+      table.countryCode,
+      table.postalArea2
+    )
+  ]
+);
+
+/**
+ * 50067 OB Observation Attribute: coded attribute of one identity observation.
+ * Written only by the identity resolution run; no reader role gets SELECT.
+ */
+export const observationAttribute = openbeatzIdentitySchema.table(
+  "ob_observation_attribute",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    observationRowId: uuid("observation_row_id").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    eventRowId: uuid("event_row_id"),
+    valueCode: text("value_code"),
+    valueBool: boolean("value_bool"),
+    valueInt: integer("value_int"),
+    qualityFlags: text("quality_flags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    normalizerVersion: integer("normalizer_version").notNull(),
+    irRunRowId: uuid("ir_run_row_id").notNull(),
+    derivedAt: timestamptz("derived_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_observation_attribute_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_observation_attribute_observation_tenant_fk",
+      columns: [table.tenantKey, table.observationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_observation_attribute_definition_tenant_fk",
+      columns: [table.tenantKey, table.attributeCode],
+      foreignColumns: [customerAttributeDef.tenantKey, customerAttributeDef.attributeCode]
+    }),
+    foreignKey({
+      name: "ob_observation_attribute_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_observation_attribute_run_tenant_fk",
+      columns: [table.tenantKey, table.irRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_observation_attribute_tenant_observation_idx").on(
+      table.tenantKey,
+      table.observationRowId
+    )
+  ]
+);
+
+/**
+ * 50068 OB Consent Source Signal: evidence of a source flag, never a right to send.
+ * The `ds_confirmation` text is reduced to a value class and never forwarded.
+ */
+export const consentSourceSignal = openbeatzIdentitySchema.table(
+  "ob_consent_source_signal",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    observationRowId: uuid("observation_row_id").notNull(),
+    sourceRecordRowId: uuid("source_record_row_id").notNull(),
+    role: text("role", { enum: ["buyer", "holder"] }).notNull(),
+    sourceField: text("source_field", {
+      enum: ["order.newsletter", "ticket.newsletter", "ticket.ds_confirmation"]
+    }).notNull(),
+    signal: text("signal", { enum: ["checked", "unchecked", "value_class"] }).notNull(),
+    valueClass: text("value_class"),
+    sourceObservedAt: timestamptz("source_observed_at").notNull(),
+    evidenceStatus: text("evidence_status", { enum: ["source_flag_unverified"] })
+      .notNull()
+      .default("source_flag_unverified"),
+    forwardedRunRowId: uuid("forwarded_run_row_id"),
+    forwardOutcome: text("forward_outcome", {
+      enum: [
+        "ledger_legacy",
+        "skipped_objection",
+        "skipped_minor",
+        "skipped_unknown_age",
+        "not_forwarded"
+      ]
+    })
+  },
+  (table) => [
+    unique("ob_consent_source_signal_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_consent_source_signal_observation_tenant_fk",
+      columns: [table.tenantKey, table.observationRowId],
+      foreignColumns: [identityObservation.tenantKey, identityObservation.rowId]
+    }),
+    foreignKey({
+      name: "ob_consent_source_signal_record_tenant_fk",
+      columns: [table.tenantKey, table.sourceRecordRowId],
+      foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+    }),
+    foreignKey({
+      name: "ob_consent_source_signal_run_tenant_fk",
+      columns: [table.tenantKey, table.forwardedRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_consent_source_signal_tenant_observation_idx").on(
+      table.tenantKey,
+      table.observationRowId
+    )
+  ]
+);
+
+/** 50012 OB Customer Attribute Entry: append-only attribute ledger per resolved customer. */
+export const customerAttributeEntry = openbeatzSchema.table(
+  "ob_customer_attribute_entry",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    entryNo: bigintExact("entry_no").generatedAlwaysAsIdentity().notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    attributeCode: text("attribute_code").notNull(),
+    eventRowId: uuid("event_row_id"),
+    entryType: text("entry_type", { enum: openbeatzAttributeEntryTypeValues }).notNull(),
+    valueCode: text("value_code"),
+    valueBool: boolean("value_bool"),
+    valueInt: integer("value_int"),
+    sourceRole: text("source_role", { enum: openbeatzAttributeSourceRoleValues }).notNull(),
+    observationAttributeRowId: uuid("observation_attribute_row_id"),
+    candidateCount: integer("candidate_count").notNull().default(1),
+    conflictFlag: boolean("conflict_flag").notNull().default(false),
+    purposeCode: text("purpose_code").notNull(),
+    retentionUntil: date("retention_until", { mode: "string" }).notNull(),
+    reversesEntryNo: bigintExact("reverses_entry_no"),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    observedAt: timestamptz("observed_at").notNull()
+  },
+  (table) => [
+    unique("ob_customer_attribute_entry_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_attribute_entry_tenant_no_unique").on(table.tenantKey, table.entryNo),
+    foreignKey({
+      name: "ob_customer_attribute_entry_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_definition_tenant_fk",
+      columns: [table.tenantKey, table.attributeCode],
+      foreignColumns: [customerAttributeDef.tenantKey, customerAttributeDef.attributeCode]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_event_tenant_fk",
+      columns: [table.tenantKey, table.eventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_observation_attribute_tenant_fk",
+      columns: [table.tenantKey, table.observationAttributeRowId],
+      foreignColumns: [observationAttribute.tenantKey, observationAttribute.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_purpose_tenant_fk",
+      columns: [table.tenantKey, table.purposeCode],
+      foreignColumns: [processingPurpose.tenantKey, processingPurpose.purposeCode]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_reverses_tenant_fk",
+      columns: [table.tenantKey, table.reversesEntryNo],
+      foreignColumns: [table.tenantKey, table.entryNo]
+    }),
+    foreignKey({
+      name: "ob_customer_attribute_entry_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    index("ob_customer_attribute_entry_tenant_customer_attribute_idx").on(
+      table.tenantKey,
+      table.customerRowId,
+      table.attributeCode,
+      table.entryNo.desc()
+    )
+  ]
+);
+
+/** 50069 OB Customer Odoo Link: customer to `res.partner`, identified by number only. */
+export const customerOdooLink = openbeatzLinkSchema.table(
+  "ob_customer_odoo_link",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    odooDatabase: text("odoo_database").notNull(),
+    odooPartnerId: integer("odoo_partner_id").notNull(),
+    externalId: text("external_id").notNull(),
+    linkMethod: text("link_method", {
+      enum: ["ingestion_ack", "dedupe_review", "manual_verified", "sso_partner"]
+    }).notNull(),
+    status: text("status", { enum: ["active", "superseded", "rejected"] }).notNull(),
+    linkedAt: timestamptz("linked_at").notNull(),
+    supersededAt: timestamptz("superseded_at"),
+    evidenceReference: text("evidence_reference").notNull()
+  },
+  (table) => [
+    unique("ob_customer_odoo_link_tenant_row_unique").on(table.tenantKey, table.rowId),
+    foreignKey({
+      name: "ob_customer_odoo_link_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    index("ob_customer_odoo_link_tenant_customer_idx").on(table.tenantKey, table.customerRowId)
+  ]
+);
+
+/** 50013 OB Customer Consent Projection: read-only projection of the Odoo consent ledger. */
+export const customerConsentProjection = openbeatzSchema.table(
+  "ob_customer_consent_projection",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    entryNo: bigintExact("entry_no").generatedAlwaysAsIdentity().notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    odooLinkRowId: uuid("odoo_link_row_id").notNull(),
+    recordKind: text("record_kind", { enum: openbeatzConsentRecordKindValues }).notNull(),
+    channel: text("channel", { enum: openbeatzConsentChannelValues }).notNull(),
+    odooPurpose: text("odoo_purpose"),
+    status: text("status", {
+      enum: ["granted", "denied", "revoked", "unknown", "suppressed", "lifted"]
+    }),
+    evidenceStatus: text("evidence_status", { enum: ["verified", "legacy_unverified"] }),
+    consentSource: text("consent_source"),
+    processingSource: text("processing_source"),
+    legalBasis: text("legal_basis"),
+    textVersion: text("text_version"),
+    textSha256: text("text_sha256"),
+    doiStatus: text("doi_status", {
+      enum: ["none", "pending", "confirmed", "expired", "not_required"]
+    }),
+    suppressionReason: text("suppression_reason", {
+      enum: ["hard_bounce", "soft_bounce_rule", "manual", "provider", "complaint"]
+    }),
+    unsubscribeSource: text("unsubscribe_source", {
+      enum: ["link", "reply", "manual", "complaint", "form", "blacklist", "objection"]
+    }),
+    preferenceCode: text("preference_code"),
+    odooOccurredAt: timestamptz("odoo_occurred_at").notNull(),
+    odooRevokedAt: timestamptz("odoo_revoked_at"),
+    odooReference: text("odoo_reference").notNull(),
+    importRunRowId: uuid("import_run_row_id").notNull()
+  },
+  (table) => [
+    unique("ob_customer_consent_projection_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_consent_projection_ref_unique").on(
+      table.tenantKey,
+      table.odooReference,
+      table.recordKind
+    ),
+    foreignKey({
+      name: "ob_customer_consent_projection_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_consent_projection_link_tenant_fk",
+      columns: [table.tenantKey, table.odooLinkRowId],
+      foreignColumns: [customerOdooLink.tenantKey, customerOdooLink.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_consent_projection_run_tenant_fk",
+      columns: [table.tenantKey, table.importRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_customer_consent_projection_tenant_customer_idx").on(
+      table.tenantKey,
+      table.customerRowId,
+      table.channel
+    )
+  ]
+);
+
+/** 50070 OB Customer Engagement Entry: delivery and interaction codes only, no content or address. */
+export const customerEngagementEntry = openbeatzSchema.table(
+  "ob_customer_engagement_entry",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    odooLinkRowId: uuid("odoo_link_row_id").notNull(),
+    channel: text("channel", { enum: openbeatzConsentChannelValues }).notNull(),
+    eventType: text("event_type", { enum: openbeatzEngagementEventTypeValues }).notNull(),
+    campaignCode: text("campaign_code"),
+    attributedRevenueCents: bigintExact("attributed_revenue_cents"),
+    odooReference: text("odoo_reference").notNull(),
+    occurredAt: timestamptz("occurred_at").notNull(),
+    importRunRowId: uuid("import_run_row_id").notNull()
+  },
+  (table) => [
+    unique("ob_customer_engagement_entry_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_engagement_entry_ref_unique").on(
+      table.tenantKey,
+      table.odooReference,
+      table.eventType
+    ),
+    foreignKey({
+      name: "ob_customer_engagement_entry_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_engagement_entry_link_tenant_fk",
+      columns: [table.tenantKey, table.odooLinkRowId],
+      foreignColumns: [customerOdooLink.tenantKey, customerOdooLink.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_engagement_entry_run_tenant_fk",
+      columns: [table.tenantKey, table.importRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_customer_engagement_entry_tenant_customer_idx").on(
+      table.tenantKey,
+      table.customerRowId,
+      table.occurredAt.desc()
+    )
+  ]
+);
+
+/** 50014 OB Privacy Request: Art. 15, 16, 17, 18 and 21 requests; no personal data, only counts. */
+export const privacyRequest = openbeatzSchema.table(
+  "ob_privacy_request",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    requestNo: bigintExact("request_no").generatedAlwaysAsIdentity().notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    requestKind: text("request_kind", { enum: openbeatzPrivacyRequestKindValues }).notNull(),
+    status: text("status", { enum: openbeatzPrivacyRequestStatusValues }).notNull().default("open"),
+    receivedAt: timestamptz("received_at").notNull(),
+    dueAt: date("due_at", { mode: "string" }).notNull(),
+    completedAt: timestamptz("completed_at"),
+    /** Opaque reference of the case in the ticket system; never a mail address or a name. */
+    caseReference: text("case_reference").notNull(),
+    restrictionReason: text("restriction_reason", { enum: ["art18", "dispute", "legal_hold"] }),
+    resultCounts: jsonb("result_counts")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    lastAccessReportAt: timestamptz("last_access_report_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_privacy_request_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_privacy_request_tenant_no_unique").on(table.tenantKey, table.requestNo),
+    foreignKey({
+      name: "ob_privacy_request_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    index("ob_privacy_request_tenant_customer_idx").on(table.tenantKey, table.customerRowId)
+  ]
+);
+
+/** 50015 OB Customer KPI Snapshot: calculated card values per customer and calc run. */
+export const customerKpiSnapshot = openbeatzAnalyticsSchema.table(
+  "ob_customer_kpi_snapshot",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    irRunRowId: uuid("ir_run_row_id"),
+    calcVersionCode: text("calc_version_code").notNull(),
+    asOf: timestamptz("as_of").notNull(),
+    lifecycleStage: text("lifecycle_stage").notNull(),
+    lifecycleStagePrev: text("lifecycle_stage_prev"),
+    lifecycleChangedAt: date("lifecycle_changed_at", { mode: "string" }),
+    isProspect: boolean("is_prospect").notNull().default(false),
+    primaryRole: text("primary_role"),
+    firstEditionNo: integer("first_edition_no"),
+    lastEditionNo: integer("last_edition_no"),
+    editionsPurchasedCount: integer("editions_purchased_count").notNull().default(0),
+    editionsParticipatedCount: integer("editions_participated_count").notNull().default(0),
+    editionsAttendedCount: integer("editions_attended_count").notNull().default(0),
+    recencyEditions: integer("recency_editions"),
+    recencyDays: integer("recency_days"),
+    frequencyValue: integer("frequency_value"),
+    monetaryCents: bigintExact("monetary_cents"),
+    rScore: smallint("r_score"),
+    fScore: smallint("f_score"),
+    mScore: smallint("m_score"),
+    rfmCode: text("rfm_code"),
+    rfmSegmentCode: text("rfm_segment_code"),
+    clvRealizedCents: bigintExact("clv_realized_cents"),
+    clvBand: text("clv_band"),
+    hasTicketpay: boolean("has_ticketpay").notNull().default(false),
+    hasGetTicket: boolean("has_get_ticket").notNull().default(false),
+    hasChip: boolean("has_chip").notNull().default(false),
+    retentionUntil: date("retention_until", { mode: "string" }).notNull()
+  },
+  (table) => [
+    unique("ob_customer_kpi_snapshot_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_kpi_snapshot_tenant_run_customer_unique").on(
+      table.tenantKey,
+      table.calcRunRowId,
+      table.customerRowId
+    ),
+    foreignKey({
+      name: "ob_customer_kpi_snapshot_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_kpi_snapshot_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_kpi_snapshot_ir_run_tenant_fk",
+      columns: [table.tenantKey, table.irRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_kpi_snapshot_version_tenant_fk",
+      columns: [table.tenantKey, table.calcVersionCode],
+      foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    }),
+    index("ob_customer_kpi_snapshot_tenant_customer_idx").on(
+      table.tenantKey,
+      table.customerRowId,
+      table.asOf.desc()
+    )
+  ]
+);
+
+/** 50016 OB Customer Event Stat: purchase and participation per customer and edition. */
+export const customerEventStat = openbeatzAnalyticsSchema.table(
+  "ob_customer_event_stat",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    customerRowId: uuid("customer_row_id").notNull(),
+    editionEventRowId: uuid("edition_event_row_id").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    irRunRowId: uuid("ir_run_row_id"),
+    editionNo: integer("edition_no").notNull(),
+    boughtFlag: boolean("bought_flag").notNull().default(false),
+    heldFlag: boolean("held_flag").notNull().default(false),
+    attendedFlag: boolean("attended_flag").notNull().default(false),
+    attendanceMeasurable: boolean("attendance_measurable").notNull().default(false),
+    ordersCount: integer("orders_count").notNull().default(0),
+    ticketsBoughtCount: integer("tickets_bought_count").notNull().default(0),
+    ticketsHeldCount: integer("tickets_held_count").notNull().default(0),
+    ticketNetCents: bigintExact("ticket_net_cents")
+      .notNull()
+      .default(sql`0`),
+    cashlessSpendCents: bigintExact("cashless_spend_cents"),
+    ticketsForOthers: integer("tickets_for_others").notNull().default(0),
+    distinctOtherHolders: integer("distinct_other_holders").notNull().default(0),
+    repersonalizedOutToOther: integer("repersonalized_out_to_other").notNull().default(0),
+    retentionUntil: date("retention_until", { mode: "string" }).notNull()
+  },
+  (table) => [
+    unique("ob_customer_event_stat_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_customer_event_stat_tenant_run_customer_edition_unique").on(
+      table.tenantKey,
+      table.calcRunRowId,
+      table.customerRowId,
+      table.editionEventRowId
+    ),
+    foreignKey({
+      name: "ob_customer_event_stat_customer_tenant_fk",
+      columns: [table.tenantKey, table.customerRowId],
+      foreignColumns: [customer.tenantKey, customer.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_event_stat_edition_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_event_stat_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_customer_event_stat_ir_run_tenant_fk",
+      columns: [table.tenantKey, table.irRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    }),
+    index("ob_customer_event_stat_tenant_customer_idx").on(table.tenantKey, table.customerRowId)
+  ]
+);
+
+/** Customer card (migration 0011): tables 50005, 50006, 50009, 50012 to 50016, 50067 to 50070. */
+export const openbeatzCustomerCardTables = {
+  processingPurpose,
+  customerAttributeDef,
+  postalArea,
+  observationAttribute,
+  consentSourceSignal,
+  customerAttributeEntry,
+  customerOdooLink,
+  customerConsentProjection,
+  customerEngagementEntry,
+  privacyRequest,
+  customerKpiSnapshot,
+  customerEventStat
 } as const;

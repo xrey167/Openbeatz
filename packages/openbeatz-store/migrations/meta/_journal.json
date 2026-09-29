@@ -78,6 +78,13 @@
       "when": 1790640878568,
       "tag": "0010_analytics_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1790642582247,
+      "tag": "0011_customer_card",
+      "breakpoints": true
     }
   ]
 }

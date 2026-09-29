@@ -92,7 +92,7 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store multi-hop links (Pos
     one<{ row_id: string }>(
       client,
       `INSERT INTO openbeatz.ob_customer (tenant_key, display_name)
-       VALUES (current_setting('app.tenant_key'), 'Synthetic customer') RETURNING row_id`
+       VALUES (current_setting('app.tenant_key'), 'Kunde 1') RETURNING row_id`
     ).then((row) => row.row_id);
 
   const linkCustomer = (client: Client, customerRowId: string, recordRowId: string) =>

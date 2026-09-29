@@ -116,10 +116,36 @@ merge log and cannot-links immutable. Readers get no grant on
 `v_openbeatz_customer_identity`, `v_openbeatz_customer_journey`,
 `v_openbeatz_identity_quality` and `v_openbeatz_customer_resolved`.
 GDPR erasure uses `openbeatz_identity.erase_customer(uuid)` and
-`openbeatz_identity.erase_observation(uuid)` (tenant-scoped `SECURITY DEFINER`,
-`EXECUTE` granted to the writer): observations become `erased` and their keys
-are deleted. Retiring a customer link (superseded, rejected) is always allowed;
+`openbeatz_identity.erase_observation(uuid)` (tenant-scoped `SECURITY DEFINER`).
+Since migration 0011 the writer no longer holds `EXECUTE`; erasure runs through
+`openbeatz.execute_privacy_request(uuid)` as `openbeatz_privacy_officer`:
+observations become `erased` and their keys are deleted. Retiring a customer link (superseded, rejected) is always allowed;
 only active claims are validated against their source resource.
+
+## Customer card (migration 0011)
+
+Adds the customer card per `docs/openbeatz-customer-card-spec.md`: the
+attribute catalog (50006), processing purposes (50005), postal areas (50009),
+the append-only attribute ledger (50012, filled only from an identity
+resolution run through `openbeatz_identity.derive_customer_attribute_candidates`),
+observation attributes (50067), consent source signals (50068), the Odoo link
+(50069), consent projection (50013), engagement entries (50070), privacy
+requests (50014) and the KPI snapshot and event statistic tables (50015,
+50016, created minimally). `ob_customer` gains guarded privacy fields (status
+`restricted` and `erased`, objections, blocked scope); triggers allow changes
+only inside a privacy request. Display names of persons stay neutral
+(`Kunde <number>`); no plain personal data is stored. The tables use forced
+row-level security. `openbeatz.execute_privacy_request(uuid)` (erasure,
+restriction, lifting, objections) and `openbeatz.build_access_report(bigint)`
+run as `openbeatz_privacy_officer`. New roles: `openbeatz_profile_writer`,
+`openbeatz_consent_projector`, `openbeatz_segment_admin`,
+`openbeatz_marketing_reader`, `openbeatz_privacy_officer`. Views:
+`v_customer_card` (marketing), `v_customer_card_restricted`,
+`v_customer_attribute_current`, `_conflict`, `_contact_point`,
+`_consent_current`, `_reachability_preview`, `_engagement_current`,
+`v_customer_kpi_latest` and `v_customer_edition_timeline`. Not yet
+implemented: segment tables, KPI history and explain views, cohort views, the
+retention purge and the KPI fact tables 50100 to 50121.
 
 ## Event master (migration 0007)
 

@@ -54,10 +54,8 @@ REVOKE ALL ON SCHEMA openbeatz_identity FROM PUBLIC;
 GRANT USAGE ON SCHEMA openbeatz_identity TO openbeatz_store_writer;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA openbeatz_identity TO openbeatz_store_writer;
 GRANT DELETE ON openbeatz_identity.ob_identity_key_stat TO openbeatz_store_writer;
--- GDPR erasure is the only way to remove identity keys (SECURITY DEFINER, tenant-scoped).
-GRANT EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID),
-  openbeatz_identity.erase_customer(UUID)
-  TO openbeatz_store_writer;
+-- GDPR erasure is the only way to remove identity keys. Since migration 0011 it runs
+-- through openbeatz.execute_privacy_request, which only the privacy officer may call.
 GRANT SELECT ON openbeatz_analytics.v_openbeatz_customer_resolved,
   openbeatz_analytics.v_openbeatz_identity_review_queue,
   openbeatz_analytics.v_openbeatz_customer_identity,
@@ -199,3 +197,96 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_ledger
   GRANT USAGE, SELECT ON SEQUENCES TO openbeatz_store_writer;
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz_link
   GRANT USAGE, SELECT ON SEQUENCES TO openbeatz_store_writer;
+
+-- Customer card (migration 0011). Roles for the profile job, the consent projector,
+-- segment administration, marketing readers and the privacy officer. This section
+-- comes last: the revokes must win over the blanket writer grants above.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_profile_writer') THEN
+    CREATE ROLE openbeatz_profile_writer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_consent_projector') THEN
+    CREATE ROLE openbeatz_consent_projector NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_segment_admin') THEN
+    CREATE ROLE openbeatz_segment_admin NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_marketing_reader') THEN
+    CREATE ROLE openbeatz_marketing_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_privacy_officer') THEN
+    CREATE ROLE openbeatz_privacy_officer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+END;
+$$;
+
+-- The store writer keeps the master data and the observation attributes, but no longer
+-- writes the card ledger, the consent projection, engagement, privacy requests or the
+-- KPI tables, and it cannot alter observation attributes after the fact.
+REVOKE INSERT, UPDATE ON openbeatz.ob_customer_attribute_entry,
+  openbeatz.ob_customer_consent_projection,
+  openbeatz.ob_customer_engagement_entry,
+  openbeatz.ob_privacy_request,
+  openbeatz_analytics.ob_customer_kpi_snapshot,
+  openbeatz_analytics.ob_customer_event_stat
+  FROM openbeatz_store_writer;
+REVOKE UPDATE ON openbeatz_identity.ob_observation_attribute,
+  openbeatz_identity.ob_consent_source_signal
+  FROM openbeatz_store_writer;
+REVOKE EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID),
+  openbeatz_identity.erase_customer(UUID)
+  FROM openbeatz_store_writer;
+
+GRANT USAGE ON SCHEMA openbeatz, openbeatz_link, openbeatz_sync, openbeatz_analytics, openbeatz_identity
+  TO openbeatz_profile_writer;
+GRANT SELECT ON openbeatz.ob_customer, openbeatz.ob_event, openbeatz.ob_customer_attribute_def,
+  openbeatz.ob_processing_purpose, openbeatz.ob_customer_attribute_entry,
+  openbeatz_sync.ob_calc_run, openbeatz_analytics.ob_customer_kpi_snapshot,
+  openbeatz_analytics.ob_customer_event_stat,
+  openbeatz_analytics.v_openbeatz_customer_resolved,
+  openbeatz_analytics.v_customer_attribute_current
+  TO openbeatz_profile_writer;
+GRANT INSERT ON openbeatz.ob_customer_attribute_entry,
+  openbeatz_analytics.ob_customer_kpi_snapshot,
+  openbeatz_analytics.ob_customer_event_stat
+  TO openbeatz_profile_writer;
+GRANT USAGE, SELECT ON SEQUENCE openbeatz.ob_customer_attribute_entry_entry_no_seq
+  TO openbeatz_profile_writer;
+GRANT EXECUTE ON FUNCTION openbeatz_identity.derive_customer_attribute_candidates(UUID)
+  TO openbeatz_profile_writer;
+
+GRANT USAGE ON SCHEMA openbeatz, openbeatz_link, openbeatz_analytics TO openbeatz_consent_projector;
+GRANT SELECT ON openbeatz.ob_customer, openbeatz.ob_customer_consent_projection,
+  openbeatz.ob_customer_engagement_entry, openbeatz_link.ob_customer_odoo_link
+  TO openbeatz_consent_projector;
+GRANT INSERT ON openbeatz.ob_customer_consent_projection, openbeatz.ob_customer_engagement_entry
+  TO openbeatz_consent_projector;
+GRANT UPDATE (status, superseded_at) ON openbeatz_link.ob_customer_odoo_link
+  TO openbeatz_consent_projector;
+GRANT USAGE, SELECT ON SEQUENCE openbeatz.ob_customer_consent_projection_entry_no_seq
+  TO openbeatz_consent_projector;
+
+GRANT USAGE ON SCHEMA openbeatz_analytics TO openbeatz_marketing_reader;
+GRANT SELECT ON openbeatz_analytics.v_customer_card,
+  openbeatz_analytics.v_customer_contact_point,
+  openbeatz_analytics.v_customer_consent_current,
+  openbeatz_analytics.v_customer_reachability_preview,
+  openbeatz_analytics.v_customer_engagement_current
+  TO openbeatz_marketing_reader;
+
+GRANT USAGE ON SCHEMA openbeatz, openbeatz_analytics TO openbeatz_privacy_officer;
+GRANT SELECT ON openbeatz.ob_customer TO openbeatz_privacy_officer;
+GRANT SELECT, INSERT, UPDATE ON openbeatz.ob_privacy_request TO openbeatz_privacy_officer;
+GRANT USAGE, SELECT ON SEQUENCE openbeatz.ob_privacy_request_request_no_seq
+  TO openbeatz_privacy_officer;
+GRANT SELECT ON openbeatz_analytics.v_customer_card_restricted TO openbeatz_privacy_officer;
+GRANT EXECUTE ON FUNCTION openbeatz.execute_privacy_request(UUID),
+  openbeatz.build_access_report(BIGINT)
+  TO openbeatz_privacy_officer;
+
+GRANT USAGE ON SCHEMA openbeatz_analytics TO openbeatz_segment_admin;
+
+GRANT SELECT ON openbeatz_analytics.v_customer_kpi_latest,
+  openbeatz_analytics.v_customer_edition_timeline
+  TO openbeatz_store_reader;

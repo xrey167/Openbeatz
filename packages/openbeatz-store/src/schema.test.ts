@@ -17,6 +17,7 @@ import {
   itemSourceLink,
   itemVariant,
   openbeatzAnalyticsFoundationTables,
+  openbeatzCustomerCardTables,
   openbeatzEventMasterTables,
   openbeatzIdentityTables,
   openbeatzItemCatalogTables,
@@ -321,6 +322,22 @@ describe("independent OpenBeatz canonical Store Drizzle schema", () => {
         ) ||
           config.name === "ob_dim_date" ||
           config.name === "ob_dim_hour",
+        config.name
+      ).toBe(true);
+    }
+  });
+
+  it("keeps every customer card table tenant-scoped with a tenant-unique key", () => {
+    const tables = Object.values(openbeatzCustomerCardTables);
+    expect(tables).toHaveLength(12);
+    for (const table of tables) {
+      const config = getTableConfig(table);
+      expect(columnNames(table), config.name).toContain("tenant_key");
+      expect(
+        config.uniqueConstraints.some(
+          (constraint) =>
+            constraint.columns.map((column) => column.name).join(",") === "tenant_key,row_id"
+        ),
         config.name
       ).toBe(true);
     }

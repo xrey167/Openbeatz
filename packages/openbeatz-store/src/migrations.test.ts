@@ -124,7 +124,11 @@ describe("independent OpenBeatz Store migrations", () => {
       "FUNCTION openbeatz_identity.erase_customer(p_customer_row_id UUID)"
     );
     expect(identity).toContain("SECURITY DEFINER");
-    expect(roles).toContain("GRANT EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID)");
+    // Since 0011 the writer no longer erases directly; the privacy officer runs requests.
+    expect(roles).not.toMatch(/GRANT EXECUTE ON FUNCTION openbeatz_identity\.erase_observation/);
+    expect(roles).toContain(
+      "REVOKE EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID)"
+    );
     // Retiring a link never needs its evidence any more.
     expect(identity).toContain("IF TG_OP = 'UPDATE' AND NEW.link_status <> 'active'");
     expect(identity).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
@@ -170,10 +174,10 @@ describe("independent OpenBeatz Store migrations", () => {
       journal.entries.map((_, index) => index)
     );
     expect(journal.entries.slice(-4).map((entry) => entry.tag)).toEqual([
-      "0007_event_master",
       "0008_item_catalog",
       "0009_multi_hop_links",
-      "0010_analytics_foundation"
+      "0010_analytics_foundation",
+      "0011_customer_card"
     ]);
     const whens = journal.entries.map((entry) => entry.when);
     expect([...whens].sort((a, b) => a - b)).toEqual(whens);
@@ -186,13 +190,20 @@ describe("independent OpenBeatz Store migrations", () => {
         prevId: string;
         tables: Record<string, { columns: Record<string, unknown> }>;
       };
-    const [identity, eventMaster, itemCatalog, multiHop, analyticsFoundation] = await Promise.all(
-      ["0006", "0007", "0008", "0009", "0010"].map(snapshot)
-    );
+    const [identity, eventMaster, itemCatalog, multiHop, analyticsFoundation, customerCard] =
+      await Promise.all(["0006", "0007", "0008", "0009", "0010", "0011"].map(snapshot));
     expect(eventMaster?.prevId).toBe(identity?.id);
     expect(itemCatalog?.prevId).toBe(eventMaster?.id);
     expect(multiHop?.prevId).toBe(itemCatalog?.id);
     expect(analyticsFoundation?.prevId).toBe(multiHop?.id);
+    expect(customerCard?.prevId).toBe(analyticsFoundation?.id);
+    expect(Object.keys(customerCard?.tables ?? {})).toEqual(
+      expect.arrayContaining([
+        "openbeatz.ob_customer_attribute_entry",
+        "openbeatz_identity.ob_observation_attribute",
+        "openbeatz_link.ob_customer_odoo_link"
+      ])
+    );
     expect(Object.keys(analyticsFoundation?.tables ?? {})).toEqual(
       expect.arrayContaining([
         "openbeatz_sync.ob_calc_run",
@@ -356,5 +367,58 @@ describe("independent OpenBeatz Store migrations", () => {
       expect(roles).toContain(role);
     expect(roles).toContain("openbeatz_analytics.v_fact_sales_order");
     expect(roles).toMatch(/REVOKE INSERT, UPDATE ON openbeatz_analytics\.ob_fact_sales_order/);
+  });
+  it("adds the customer card with guarded privacy fields, ledgers and views (0011)", async () => {
+    const card = await readFile(migrationPath("0011_customer_card.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    for (const table of [
+      "openbeatz_identity.ob_observation_attribute",
+      "openbeatz.ob_customer_attribute_entry",
+      "openbeatz.ob_customer_consent_projection",
+      "openbeatz.ob_customer_engagement_entry",
+      "openbeatz.ob_privacy_request"
+    ]) {
+      const [schema, name] = table.split(".");
+      expect(card).toContain(`"${schema}"."${name}"`);
+      expect(card).toContain(`('${schema}', '${name}')`);
+    }
+    expect(card).toContain("FORCE ROW LEVEL SECURITY");
+    expect(card).toContain("CREATE POLICY tenant_isolation");
+    for (const fragment of [
+      "FUNCTION openbeatz.execute_privacy_request(p_request_row_id UUID)",
+      "FUNCTION openbeatz.build_access_report(p_customer_no BIGINT)",
+      "FUNCTION openbeatz_identity.derive_customer_attribute_candidates(p_calc_run_row_id UUID)",
+      "FUNCTION openbeatz.privacy_request_active()",
+      "v_customer_card",
+      "v_customer_card_restricted",
+      "v_customer_consent_current",
+      "v_customer_reachability_preview",
+      "v_customer_engagement_current",
+      "v_customer_kpi_latest",
+      "v_customer_edition_timeline"
+    ])
+      expect(card).toContain(fragment);
+    expect(card).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    // No view of the card exposes identity keys.
+    expect(card).not.toMatch(/key_hmac[^;]*FROM openbeatz_analytics\.v_customer_card/);
+
+    for (const role of [
+      "openbeatz_profile_writer",
+      "openbeatz_consent_projector",
+      "openbeatz_segment_admin",
+      "openbeatz_marketing_reader",
+      "openbeatz_privacy_officer"
+    ])
+      expect(roles).toContain(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER`);
+    expect(roles).toMatch(
+      /REVOKE INSERT, UPDATE ON openbeatz\.ob_customer_attribute_entry[\s\S]*FROM openbeatz_store_writer/
+    );
+    expect(roles).toContain("GRANT EXECUTE ON FUNCTION openbeatz.execute_privacy_request(UUID)");
+    expect(roles).not.toMatch(/v_customer_card_restricted TO openbeatz_marketing_reader/);
+    // The revokes follow the blanket grants, so they win.
+    expect(
+      roles.indexOf("REVOKE INSERT, UPDATE ON openbeatz.ob_customer_attribute_entry")
+    ).toBeGreaterThan(roles.lastIndexOf("GRANT SELECT, INSERT, UPDATE ON ALL TABLES"));
   });
 });
