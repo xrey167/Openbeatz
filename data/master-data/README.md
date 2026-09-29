@@ -1,7 +1,7 @@
 # Stammdaten als Excel-Listen
 
 Export der Stammdaten-Tabellen aus dem TicketPAY-Store (`tpstore`) und dem
-GET-Store (`getstore`), Mandant `openbeatz`, Stand 28.09.2026. Erzeugt mit
+GET-Store (`getstore`), Mandant `openbeatz`, Stand 29.09.2026. Erzeugt mit
 `scripts/export-master-data-xlsx.py`.
 
 Umfang: alle TicketPAY-Events 2022 bis 2027 (inklusive Testevent 108756) und die
@@ -29,7 +29,7 @@ Repository.
 | ---------------------------------- | ----------------------------- | -----: |
 | `ticketpay/tp_shop.xlsx`           | `ticketpay.tp_shop`           |      1 |
 | `ticketpay/tp_event.xlsx`          | `ticketpay.tp_event`          |      8 |
-| `ticketpay/tp_product.xlsx`        | `ticketpay.tp_product`        |   1469 |
+| `ticketpay/tp_product.xlsx`        | `ticketpay.tp_product`        |   1470 |
 | `ticketpay/tp_campaign.xlsx`       | `ticketpay.tp_campaign`       |    384 |
 | `get/get_project.xlsx`             | `get.get_project`             |      2 |
 | `get/get_unit.xlsx`                | `get.get_unit`                |    156 |
@@ -40,7 +40,7 @@ Repository.
 | `get/get_product_variant.xlsx`     | `get.get_product_variant`     |   3333 |
 | `get/get_accounting_category.xlsx` | `get.get_accounting_category` |     30 |
 | `get/get_tax_rate.xlsx`            | `get.get_tax_rate`            |      4 |
-| `get/get_tax_rate_project.xlsx`    | `get.get_tax_rate_project`    |      7 |
+| `get/get_tax_rate_project.xlsx`    | `get.get_tax_rate_project`    |      8 |
 
 GET liefert für diesen Zugang keine Stammdaten-Endpunkte. Units, Sites, Produkte
 und Varianten sind aus den Transaktionen und Positionen abgeleitet (Spalte
