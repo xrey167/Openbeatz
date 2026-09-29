@@ -181,7 +181,9 @@ export class TicketpayExportApi<T extends z.ZodType, F extends TicketpayExportFi
         ...filter,
         filterBy: "created_iso",
         from: fromIso,
-        to: toIso,
+        // TicketPAY treats `to` as exclusive (a one-second window `T..T` is empty), while `from`
+        // is inclusive. Ask up to the end of the last second so no boundary second is skipped.
+        to: isoSecond((to + 1) * 1_000),
         perPage
       } as unknown as F;
       const first = await this.list({ ...windowFilter, page: 1 }, request);

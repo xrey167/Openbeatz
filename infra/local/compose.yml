@@ -1,0 +1,34 @@
+# Lokale PostgreSQL-Instanz für die drei Stores (TicketPAY, GET, OpenBeatz).
+# Gestartet und gestoppt wird sie von `pnpm local:setup` und `pnpm local:down`.
+name: openbeatz-local
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${OPENBEATZ_LOCAL_POSTGRES_PASSWORD:?wird von pnpm local:setup in .env.local erzeugt}
+    ports:
+      - "127.0.0.1:${OPENBEATZ_LOCAL_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - openbeatz-local-data:/var/lib/postgresql/data
+    # Viel WAL und wenige Prüfpunkte, damit die große Erstbefüllung nicht bei jedem Schritt wartet.
+    command:
+      - postgres
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - checkpoint_timeout=30min
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - maintenance_work_mem=512MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  openbeatz-local-data:

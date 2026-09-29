@@ -1043,6 +1043,66 @@ Ohne Code trifft die Regel bei OB26 zu 98,5 % exakt, bei OB27 zu 90,7 %. Für Au
 3. Formeln mit `ticket_fee_cents` (Kundenkarte, Analysenkonzept, `customer_fee_cents`) sind nach der Datenkorrektur richtig; vorher mit dem Rohwert `ticket_fee` rechnen.
 4. Prozentcodes gegen `tp_voucher` und die 9-%-Bezeichnung fachlich klären (Fachfrage F-D9).
 
+### 6.1a Abgleich mit den Oberflächen von TicketPAY und GET (29.09.2026)
+
+Zahlen, die der Veranstalter in den Oberflächen abliest, gegen den lokalen Bestand (OB26, TicketPAY-Event 118605, GET-Projekt 110b2730-762f-4858-9758-e7c267ae0189):
+
+| Kennzahl                                | Oberfläche       | Store                         | Ergebnis |
+| --------------------------------------- | ---------------- | ----------------------------- | -------- |
+| Verkaufte Tickets gesamt (Eintritt)     | 32.378           | 32.378                        | stimmt   |
+| Verkaufte Zusatzartikel                 | 12.944           | 12.944                        | stimmt   |
+| Aktive Tickets                          | 50.809           | 50.809                        | stimmt   |
+| Handed-out Regular Credits (GET)        | 1.352.833,00     | 1.352.833,00                  | stimmt   |
+| Handed-out Gift Credits (GET)           | 49.526,00        | 49.526,00                     | stimmt   |
+| Currency received (GET)                 | 1.352.833,00     | 1.352.833,00                  | stimmt   |
+| Ticketumsatz brutto (Verkäufe, Artikel) | 5.839.935,90 EUR | 5.498.389,10 EUR (`approved`) | offen    |
+
+**Definitionen, die TicketPAY verwendet.**
+
+- Verkaufte Tickets und Zusatzartikel: Tickets mit Status `approved`. Eintritt sind die Eintrittsprodukte (Tages-, Wochenend-, VIP- und Zwei-Tages-Tickets), Zusatzartikel alle übrigen Produkte. Produkte der Artikelgruppe `FREE TICKETS` zählen nicht mit.
+- Aktive Tickets: `approved` (45.349) plus `invited` (5.420) plus `free` (40). `claimed`, `payment_required` und `reserved` zählt TicketPAY hier nicht mit (mit ihnen wären es 50.840).
+- Aufträge in der Oberfläche sind die Bestellungen (`tp_shop_order`, OB26: 29.710, davon 26.079 `approved`).
+
+**GET-Aufladungen.** Die Oberfläche „On-Site TopUp Insights“ zählt Positionen der Art `TopupProduct` in Transaktionen der Art `Pos` mit Status `Ok`. Stornierte (`Canceled`, 4.514 Positionen) und zurückerstattete (`Refunded`, 4) Transaktionen zählen nicht. Vier Positionen der Art `PosRefund` (265,00 Credits) stehen im Store als Gegenbuchung mit Status `Ok`; wer sie abzieht, kommt auf 1.352.568,00 statt 1.352.833,00. Für den Abgleich mit GET werden sie nicht abgezogen.
+
+**Zwei Definitionen von „verkauft“ (Prüfpunkt 2).** Die Referenz 45.095 Tickets (Abschnitt 4.2, Erstverkauf mit `price_cents > 0`, einschließlich ersetzter Plätze) und der Wert 47.844 (aktive Plätze aus Verkaufsprodukten ohne Einladungen) beantworten andere Fragen als die Oberfläche. Für den Abgleich mit TicketPAY gilt `approved` ohne `FREE TICKETS` (32.378 plus 12.944 gleich 45.322 Plätze); die Differenz zu 45.095 entsteht durch ersetzte Plätze und Nachfolger mit Preis 0.
+
+**Falscher Satz zu OB25 (Prüfpunkt 3).** Ein Satz zu OB25 in der Editionsauswertung (`eval-editions.json`, Arbeitsdatei außerhalb des Repositorys) wurde vom unabhängigen Audit als falsch beanstandet und wird nicht übernommen. Belegt sind für OB25 nur die Angaben aus Abschnitt 6.6, Punkt 6 (keine Zahlungstransaktionen, Check-in-Daten fast ganz fehlend). Editionsvergleiche gelten nur bei gleicher Definition von „verkauft“.
+
+**Offen: Ticketumsatz brutto.** Keine Kombination der Ticketstatus ergibt 5.839.935,90 EUR, weder mit `price_cents` noch mit `original_price_cents` noch mit Preis plus Ticketgebühr. Die Herkunft (andere Preisspalte oder Summe der Bestellpositionen) ist ungeklärt und wird nach dem Neuladen von TicketPAY geprüft.
+
+### 6.1b Abgleich der TicketPAY-Übersicht „Gesamtsumme“ (OB26, 29.09.2026)
+
+Die Übersicht „Gesamtsumme“ von TicketPAY (Screenshot vom 29.09.2026, 09:31) wurde gegen den Store gehalten. Zahlen der Oberfläche in Euro:
+
+| Zeile                    | Artikelumsatz brutto | Kundengebühr brutto | Summe brutto |
+| ------------------------ | -------------------: | ------------------: | -----------: |
+| Verkäufe (nach Artikel)  |         5.839.935,90 |          251.089,10 | 6.091.025,00 |
+| Rückerstattungen         |           −10.427,00 |             −411,70 |   −10.838,70 |
+| Teil-Rückerstattungen    |                      |                     |    −1.052,40 |
+| Ticketversicherung       |             5.560,46 |                     |     5.560,46 |
+| Rabatte                  |                      |                     |  −216.971,72 |
+| TicketPAY Gebühren       |                      |                     |  −275.072,08 |
+| Summe (Auszahlungsbasis) |                      |                     | 5.592.650,56 |
+
+Der Artikelumsatz netto liest sich im Screenshot unscharf; aus der Summe netto folgt 5.441.656,66. Die Zeilen ergeben zusammen das Endergebnis (Nachrechnung aufgegangen).
+
+**Was belegt ist**
+
+- **Umsatzsteuer:** Das Verhältnis netto zu brutto stimmt mit den Steuersätzen am Ticket (7 % und 19 %) überein: Artikelumsatz 0,93180 (Oberfläche) gegen 0,93185 (Store), Ticketgebühr 0,93086 gegen 0,93089. Die Steuerlogik ist richtig.
+- **Ticketgebühr:** Die Summe der Listengebühr des Produkts (`tp_product.customer_fees_cents`) über alle nicht eingeladenen Tickets liegt 43,30 EUR (0,02 %) neben den 251.089,10 EUR. Die Kundengebühr der Oberfläche ist demnach die volle Produktgebühr vor Gebührenrabatt, nicht der abgerechnete `ticket_fee`.
+- **Summe:** Preis plus Ticketgebühr über alle nicht eingeladenen Tickets liegt 3.718,60 EUR (0,06 %) neben der Summe brutto.
+- **Rabatte:** Die Rabatte entsprechen den Auftragsdifferenzen bei Aufträgen mit Code (Summe aus Preis und Gebühr der Tickets minus Auftragsbetrag): 213.813,47 EUR (ohne Gebühr der Nachfolgetickets) bis 221.288,42 EUR (mit), Oberfläche 216.971,72 EUR. Aufträge ohne Code zeigen keine solche Differenz.
+
+**Was nicht gelingt**
+
+- **Keine exakte Kombination.** Getestet wurden alle Teilmengen der Ticketstatus, alle Teilmengen aus Auftragsstatus, Ticketstatus und Nachfolgerkennzeichen (25 Zellen, exakte Zweidimensionssuche über Artikelumsatz und Gebühr) mit `price_cents`, `original_price_cents`, `ticket_fee` und der Produktgebühr. Die besten Treffer mit dem aufgeteilten Modell weichen noch 0,10 EUR beim Artikelumsatz und 2,00 EUR bei der Gebühr ab; bei über 30 Millionen Teilmengen ist das kein Beleg.
+- **TicketPAY Gebühren (275.072,08 EUR brutto):** Keine Kombination der Gebührenarten aus `tp_fee` (Summe, positive und negative Teile, Beträge) ergibt diesen Wert oder den Nettowert 231.153,01 EUR. `tp_fee` ist ein Abrechnungsposten, keine Kundengebühr.
+- **Ticketversicherung (5.560,46 EUR):** Kein Feld in Bestellung, Ticket, Gebühr oder Transaktion der API trägt sie. Die Exporte `sold_articles` und `paid_donations` liefern für OB26 keine Zeilen beziehungsweise nur 15 Spenden ohne Eventbezug.
+- **Transaktionen:** `tp_transaction` (Zahlungen 3.634.896,36 EUR, Rückerstattungen −10.030,38 EUR) deckt nur einen Teil der Aufträge ab und ergibt die Summe nicht.
+
+**Nächster Schritt:** Die Oberfläche bietet die Übersicht nach Artikel an. Ein Export der Zeilen „Verkäufe (nach Artikel)“, „Rabatte“ und „TicketPAY Gebühren“ je Artikel (CSV oder PDF) zusammen mit Zeitraum und Auswahl erlaubt den Abgleich je Produkt statt der Gesamtsumme und schließt die Lücke.
+
 ### 6.2 Projektor
 
 `packages/openbeatz-projector` ist vorhanden und getestet (Abschnitt 5.5). Der erste Volllauf gegen die lokalen Quell-Stores war beim Abschluss der Prüfung noch nicht beendet (Stufe `source_projection`, siehe 1.1 Punkt 2). Offen sind die Läufe der Jobs `bridge`, `event_master` und `item_catalog` gegen die vollen Daten, der anschließende Identitätslauf und die Belege (T-35, T-36).

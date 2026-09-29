@@ -5,7 +5,8 @@ import { TICKETPAY_TOTAL_CAP, createTicketpayClient, type TicketpayFetch } from 
 
 /**
  * Simulates the live export: `total` never exceeds the cap, and `from`/`to`
- * filter on `created_iso` with inclusive bounds.
+ * filter on `created_iso` with an inclusive `from` and an exclusive `to`
+ * (observed on the live API: `T..T` is empty, `T..T+1s` returns the rows of `T`).
  */
 const cappedProvider = (records: readonly { id: number; created_iso: string }[], cap = 10) => {
   const windows: string[] = [];
@@ -17,7 +18,7 @@ const cappedProvider = (records: readonly { id: number; created_iso: string }[],
     const page = Number(query.get("page") ?? "1");
     expect(query.get("filter_by")).toBe("created_iso");
     const matching = records.filter(
-      (r) => Date.parse(r.created_iso) >= from && Date.parse(r.created_iso) <= to
+      (r) => Date.parse(r.created_iso) >= from && Date.parse(r.created_iso) < to
     );
     if (page === 1) windows.push(`${query.get("from")}..${query.get("to")}=${matching.length}`);
     const data = matching.slice((page - 1) * perPage, page * perPage);
@@ -107,7 +108,7 @@ interface FakeEndpointOptions {
   readonly maxPageSize?: number;
   /** Total the endpoint reports for a window (default: the true matching count, capped). */
   readonly reportTotal?: (matchingCount: number) => number;
-  /** Widens the inclusive window bounds by this many seconds (overlapping windows). */
+  /** Widens the window bounds (inclusive `from`, exclusive `to`) by this many seconds (overlapping windows). */
   readonly overlapSeconds?: number;
   /** Rewrites a delivered page, e.g. to simulate an unstable sort order. */
   readonly tamper?: (data: FakeRecord[], page: number) => FakeRecord[];
@@ -125,7 +126,7 @@ const fakeEndpoint = (records: readonly FakeRecord[], options: FakeEndpointOptio
     const page = Number(query.get("page") ?? "1");
     requests.push(`${query.get("from")}..${query.get("to")}#${page}`);
     const matching = records.filter(
-      (r) => Date.parse(r.created_iso) >= from && Date.parse(r.created_iso) <= to
+      (r) => Date.parse(r.created_iso) >= from && Date.parse(r.created_iso) < to
     );
     const delivered = matching.slice((page - 1) * perPage, page * perPage);
     const data = options.tamper?.(delivered, page) ?? delivered;
