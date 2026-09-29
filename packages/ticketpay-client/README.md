@@ -72,7 +72,11 @@ tickets and fees, where later pages also repeat records). A page with
 `iterateAll()` reads a complete export: it splits the period into
 `filter_by=created_iso` windows (both bounds inclusive, whole seconds) until
 every window reports fewer than 10 000 records, reads the windows oldest first
-and yields each record once.
+and yields each record once. A window that returns a full page or reports more
+rows than it delivered is split further, the distinct row count of each window
+is checked against the reported total, records are deduplicated by id across
+windows, and a window of identical timestamps that cannot be split raises an
+error instead of truncating the export. `minWindowMs` is floored at one second.
 
 ```ts
 for await (const ticket of ticketpay.tickets.iterateAll(
@@ -106,6 +110,11 @@ predecessor of a re-personalized or resold ticket), `channel`, `personalize`,
 `personalize_status` (`closed`, `auto_closed`, `open`, `not_necessary`),
 `personalization_due`, `ticket_name`, `original_price`, `ticket_fee` and
 `vat_percentage`; `transaction.payment_handle` is the payment method code.
+Units: `price`, `original_price`, order `amount` and fee `amount` are euro
+decimals. `ticket_fee` is, according to the live data, already delivered in
+**cents** (the model comment that says euros is wrong; see
+`docs/openbeatz-source-resolution-audit.md`, section 6.1). Consumers must not
+multiply it by 100 again.
 Campaign `revenue`, `sum_sales` and `average_cart` are **cents**, not euros.
 Enum-like values stay strings, so a new provider value does not break an
 export.

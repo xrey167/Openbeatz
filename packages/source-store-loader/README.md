@@ -82,7 +82,11 @@ After loading, the tool prints counts and ratios only:
   position → accounting category) and, per event, a check that no link is
   open although its parent is loaded;
 - per event: campaign revenue ≤ paid order volume (H16), paid orders with a
-  payment method code, shop orders whose amount equals Σ (price + ticket fee);
+  payment method code, shop orders whose amount equals Σ (price + ticket fee). Known defect: the
+  loader still multiplies `ticket_fee` (already cents) by 100, so this check
+  matches only 0 to 5 percent until the loader is fixed. The composition of
+  `amount_cents` is documented in `docs/openbeatz-source-resolution-audit.md`
+  (section 6.1);
 - the plain-text guard over the stores: e-mail addresses in any text column,
   clear ticket barcodes of GET validations, clear EANs on position types
   without product, chip numbers in chip positions and chip-like numbers in

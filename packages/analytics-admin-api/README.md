@@ -23,6 +23,10 @@ The process binds to `127.0.0.1:3001` by default. Put it behind a TLS-terminatin
 
 Optional settings are `ANALYTICS_ADMIN_PORT`, `ANALYTICS_ADMIN_BIND_HOST`, `ANALYTICS_ADMIN_SMTP_PORT` (default `587`), `ANALYTICS_ADMIN_SMTP_SECURE` (default `false`), `ANALYTICS_ADMIN_SMTP_USER`, and `ANALYTICS_ADMIN_SMTP_PASSWORD`. SMTP credentials must be supplied together. The remaining rate-limit and session settings use the `ANALYTICS_ADMIN_` prefix and are validated at startup. `ANALYTICS_ADMIN_EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS` defaults to `60`; it is enforced in PostgreSQL, so it applies across API instances.
 
+## Test seam for password hashing
+
+`AnalyticsAdminApiOptions.passwordHasher` (`PasswordHasherPort` with `hash` and `verify`) replaces the default memory-hard argon2id hasher. It exists only for tests that do not exercise hashing itself; the process binary never sets it.
+
 ## Verification recovery and password resets
 
 `POST /v1/auth/verification/resend` accepts an email address and always returns `202 {"status":"accepted"}` for valid input. It only replaces a pending account's verification token after the persisted resend cooldown; unknown, verified, disabled, and cooldown-limited addresses use the same response. This lets a user recover after a transient SMTP failure without exposing account existence. Tokens are stored only as digests and a replacement invalidates its predecessor.

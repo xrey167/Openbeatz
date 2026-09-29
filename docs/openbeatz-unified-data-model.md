@@ -1,6 +1,6 @@
 # OpenBeatz: gemeinsames Datenmodell (Navision-Stil)
 
-**Stand:** 28. September 2026
+**Stand:** 29. September 2026
 **Zweck:** TicketPAY, GET und ein drittes Identitätssystem (angenommen: OpenBeatz-SSO)
 in ein konsistentes Konstrukt bringen: **Kunde → bei TicketPAY gekaufte Artikel →
 Artikel und Zahlungen bei GET**.
@@ -305,10 +305,17 @@ Identitätstabellen 50011, 50018, 50019 und 50061–50066 schreibt
 4. **Posten sind unveränderlich:** Eine Stornierung erzeugt einen Gegenposten mit
    `Reversed by Entry No.`. Der Erstimport bucht Anfangsbestände
    (`opening_balance`) und keine rekonstruierte Historie.
-5. **Beträge getrennt halten:** TicketPAY liefert Cent-Beträge in EUR. GET liefert
-   Credits (real/gift) und `currencyValueGross`. Credits werden erst nach
-   verifizierter Normalisierung in Cent umgerechnet (`Normalization State`), bis
-   dahin nur im Guthabenposten geführt.
+5. **Beträge getrennt halten:** TicketPAY liefert Beträge in Euro als
+   Dezimalzahl (`ticket.price`, `ticket.original_price`, `order.amount`,
+   `fee.amount`); der Loader rechnet sie mit `cents()` in Cent um. **Ausnahme:**
+   `ticket.ticket_fee` kommt bereits in Cent (490 = 4,90 EUR) und darf nicht noch
+   einmal mit 100 multipliziert werden (bekannter Fehler im Loader, siehe
+   Quellen-Audit 6.1). `tp_fee` sind Abrechnungsposten zwischen TicketPAY und
+   Veranstalter mit gemischten Vorzeichen, keine Kundengebühr. Die Auftragssumme
+   setzt sich zusammen aus Σ (Preis + Ticketgebühr) minus Codeabzug plus
+   Premium-Zusatz. GET liefert Credits (real/gift) und `currencyValueGross`.
+   Credits werden erst nach verifizierter Normalisierung in Cent umgerechnet
+   (`Normalization State`), bis dahin nur im Guthabenposten geführt.
 6. **Finanzstatus:** `Source Observed → Awaiting Reconciliation → Reconciled |
 Variance`. Es gibt keine Hauptbuchbuchung, bevor die Buchhaltung abgestimmt hat.
 7. **GET-Transaktionspositionen:** Die Positionen stammen aus dem offiziellen
@@ -324,10 +331,12 @@ Variance`. Es gibt keine Hauptbuchbuchung, bevor die Buchhaltung abgestimmt hat.
    `get-store/0005_transaction_items.sql` (Transaktionspositionen, Chip-HMAC).
 2. Erledigt: `ob_customer_identity` (0006), Veranstaltungsstamm (0007) und
    Artikelkatalog mit Buchungsgruppen (0008). Offen: Verkaufsstelle (50040).
-3. Belegtabellen 50100–50120 als typisierte Projektionen aus TicketPAY- und
-   GET-Store.
-4. Postensichten 50200–50203 über `openbeatz_ledger.ob_posting_line`.
-5. Den Brücken-Job K2/K3 im `source-sync-service`: die Abgleichslogik aus
-   `@openbeatz/customer-journey` (`linkTickets`) nutzen, Treffer als
-   `ob_source_bridge` schreiben und GET-Positionen als `get:transaction_items`
-   mit Relation `item` zum GET-Produkt importieren.
+3. Offen: Belegtabellen 50100–50121 als typisierte Projektionen aus TicketPAY-
+   und GET-Store (T-35). Voraussetzung: `ticket_fee_cents` im Loader korrigieren
+   (Quellen-Audit 6.1) und die Auftragssumme je Regel prüfen.
+4. Offen: Postensichten 50200–50203 über `openbeatz_ledger.ob_posting_line`.
+5. Erledigt: Der Brücken-Job und der Import der Quelldatensätze und Relationen
+   laufen im Paket `openbeatz-projector` (Jobs `source_projection`, `bridge`,
+   `event_master`, `item_catalog`, `openbeatz-store/0009_multi_hop_links`).
+   Offen: der erste Volllauf gegen die lokalen Quell-Stores (bei der letzten
+   Prüfung noch in der Stufe `source_projection`) und der Identitätslauf danach.

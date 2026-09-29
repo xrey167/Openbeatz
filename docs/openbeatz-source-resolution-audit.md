@@ -23,26 +23,22 @@ Verweise auf Widersprüche zwischen den Auditoren stehen als **[Wn]** in den Tab
 1. **Quelle → Quell-Store (OB26, TicketPAY 118605 / GET 110b2730):** Die Struktur ist weitgehend vollständig.
    - Alle Fremdschlüssel sind zu 100 % aufgelöst: Auftrag→Event, Ticket→Auftrag, Ticket→Produkt, Gebühr→Auftrag (bis auf 1 Gebühr ohne Auftrag), Add-on→Elternauftrag (2.358/2.358), Tag-Zuordnung→Ticket (46.969/46.969).
    - Die Ticketbrücke TicketPAY→GET trifft 1:1 (53.888/53.888 über `barcode_hmac`). Das `externalId`-Paar ist deckungsgleich.
-   - Es fehlen aber mehrere fachlich tragende Felder:
+   - Zum Zeitpunkt der Erstprüfung fehlten mehrere fachlich tragende Felder. Bis auf die mit „offen“ markierten liefert der Loader sie seit `mapping_version` 2 (Abschnitt 5.3): offen sind `tags` (keine Whitelist), Einwilligungen und sämtliche Identitätsmerkmale:
      - Auftrag: `payment_method`, `used_code`, `campaign`, `language`
      - Ticket: `parent_id`, `channel`, `personalize_status`, `original_price`, `ticket_fee`, `vat_percentage`, `tags`, `personalization_due`
      - Einwilligungen
      - GET: `payment`, `ticketValidations[]`, `tagSessions[]`, `ticketTypeAlias`, `realCredits`/`giftCredits`
      - sämtliche Identitätsmerkmale
-2. **Quell-Store → Kanon:** Hier werden **0 %** aufgelöst.
-   - `obstore` ist leer: `ob_source_record`, `ob_source_relation`, `ob_source_bridge`, `ob_customer`, `ob_event`, `ob_item`, `ob_posting_*` und `ob_import_run` haben jeweils 0 Zeilen.
-   - Es gibt weder Projektor noch Seed.
-   - Das kanonische Schema (Migrationen 0000–0005) kann Spec und Plan nicht abbilden. Es fehlen:
-     - Identitätstabellen, `rule_verified`, `sso`
-     - Festival/Edition, Artikelvarianten und -kategorien
-     - Belegtabellen 50100–50121
-     - Dimensionen (Kanal, Zahlart, Kampagne)
-     - mehrstufige Link-Validierung
-3. **Historie:** Vollständig inkl. Parent-Auflösung ist nur OB26.
-   - TicketPAY OB22 (33962), OB23 (79556) und OB24 (94978) sind geladen. OB25 (109459) ist mit Aufträgen und Tickets geladen, die Gebühren laufen noch. 109885 (Duplikat 2025) und OB27 (125447) sind noch nicht im Store.
-   - Bei allen historischen Events sind die Parent-FKs (`order_row_id`, `product_row_id`, `event_row_id`, `parent_order_row_id`) noch NULL.
+2. **Quell-Store → Kanon (Stand nach Stufe 1 bis 3, siehe 5.3 bis 5.5):** Die Struktur ist vorhanden, die Befüllung läuft erst an.
+   - Die Quell-Stores speichern die unter 1 genannten Felder seit `mapping_version` 2 (ticketpay-store 0007, get-store 0008). Alle TicketPAY-Events (auch OB22 bis OB25 und OB27) und beide GET-Projekte sind neu geladen.
+   - openbeatz-store hat die Migrationen 0000–0009: Identitätstabellen und `rule_verified` (0006), Event-Stamm (0007), Artikelkatalog (0008), mehrstufige Link-Pfade und `ob_chip_session` (0009). `packages/openbeatz-projector` befüllt `ob_source_record` und `ob_source_relation`, danach Brücke, Event-Stamm und Artikelkatalog (Jobs in fester Reihenfolge).
+   - Der **erste Volllauf** des Projektors ist zum Prüfzeitpunkt noch nicht abgeschlossen. In `obstore` stehen 1.320.562 Quellsätze und 2.485.065 Relationen aus der Stufe `source_projection`; `ob_source_bridge`, `ob_customer`, `ob_event`, `ob_item` und `ob_posting_line` haben noch 0 Zeilen, beide `ob_import_run`-Einträge stehen auf `running`. Die Zahlen sind ein Zwischenstand.
+   - Es fehlen weiterhin die Belegtabellen 50100–50121 (T-35), die Buchungen (T-36) sowie die Dimensionen Kanal, Zahlart und Kampagne (0011).
+3. **Historie:** Alle Editionen sind inkl. Parent-Auflösung geladen (Stand nach dem Neuladen mit `mapping_version` 2).
+   - TicketPAY OB22 (33962), OB23 (79556), OB24 (94978), OB25 (109459), OB26 (118605) und OB27 (125447) sind geladen, dazu das Test-Event 108756. 109885 (Duplikat 2025) hat 0 Aufträge und 0 Tickets.
+   - Die Parent-FKs sind aufgelöst: `order_row_id` und `event_row_id` bei allen 245.349 Tickets, `product_row_id` bis auf 32 Tickets in OB23 (Produkt nicht in der Quelle). Alle 5.095 Tickets mit Vorgänger (`parent_ticket_source_id`) haben auch `parent_ticket_row_id`.
    - TicketPAY liefert für **OB22–OB25** keine Zahlungstransaktionen. Check-in-Daten fehlen für OB24 ganz (0) und für OB25 fast ganz (2).
-4. **Datenschutz:** Fünf aktive Befunde müssen vor jeder Projektion bereinigt werden (Lücke H1):
+4. **Datenschutz:** Die fünf ursprünglichen Befunde (Lücke H1) sind im Code behoben (Abschnitt 5.3 und 6, Punkt „Datenschutz“). Die Werte unten beschreiben den Bestand der Erstprüfung, vor dem Neuladen:
    - 79 Freitextwerte (Mitarbeitername) in `get_ticket.source_name`
    - 96.825 rohe Einlass-Barcodes in `get_transaction_item.product_ean` (TicketValidation; OB26 55.180, OB25 41.651, laufend)
    - `tp_shop_order.bill_number` im Klartext (118, davon OB26 54)
@@ -51,14 +47,14 @@ Verweise auf Widersprüche zwischen den Auditoren stehen als **[Wn]** in den Tab
 
 ### 1.2 Ampel je Objektfamilie
 
-| Objektfamilie   | Quelle → Quell-Store                  | Quell-Store → Kanon | Gesamt       | Hauptgrund                                                                                                                                                                       |
-| --------------- | ------------------------------------- | ------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kunde           | rot                                   | rot                 | **rot**      | Kein Identitätsmerkmal in irgendeinem Store, `sso_user_id` 0 %, keine IR-Tabellen, kein Projektor, `link_method` ohne `rule_verified`                                            |
-| Event           | grün (OB26) / gelb (Historie)         | rot                 | **rot**      | Kein Seed/Link, keine Festival-/Editions-/Referenzstruktur, `ob_posting_group.event_row_id` ungeprüft                                                                            |
-| Artikel         | gelb                                  | rot                 | **rot**      | Kein Artikelprojektor, kein Varianten-/Kategoriemodell, 390.321 GET-Positionen ohne `productId` (Pfand usw.) ohne Artikelweg                                                     |
-| Belege          | gelb                                  | rot                 | **rot**      | Keine Belegtabellen, Auftragssumme nicht rekonstruierbar (`ticket_fee`, `original_price`, `used_code` fehlen), Ticket-Linie fehlt, Statusregeln fehlen                           |
-| Zutritt         | grün (Brücke) / gelb (Check-in, Chip) | rot                 | **gelb/rot** | Brücke 1:1 belegt, aber leer. Check-in je Ticket und Chiptausch nicht gespiegelt. Chip→Ticket→Debitor im Trigger nicht zulässig. Historisch kaum Check-in-Daten (OB24 0, OB25 2) |
-| Kanal / Zahlart | rot                                   | rot                 | **rot**      | `payment_method` nicht gespeichert (für OB22–OB25 einzige Zahlartquelle), keine Dimensionen, Kampagnenumsatz um Faktor 100 zu hoch                                               |
+| Objektfamilie   | Quelle → Quell-Store                  | Quell-Store → Kanon | Gesamt   | Hauptgrund                                                                                                                                                                                                                                                |
+| --------------- | ------------------------------------- | ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kunde           | rot                                   | rot                 | **rot**  | Kein Identitätsmerkmal in den Quell-Stores, `sso_user_id` 0 %. Identitätstabellen und `rule_verified` sind im Schema (0006), die Auflösung läuft nach dem Projektor und hat noch keinen Lauf                                                              |
+| Event           | grün                                  | gelb                | **gelb** | Schema (0007) und Projektor-Job `event_master` vorhanden, Seed OB22–OB27 im Code, aber noch nicht ausgeführt (Volllauf läuft). `ob_posting_group.event_row_id` bleibt bis zu den Belegen ungeprüft                                                        |
+| Artikel         | gelb                                  | gelb                | **gelb** | Katalog (0008) und Job `item_catalog` vorhanden, 20 OB26-Artikel und 66 Varianten aus der Zuordnungsdatei. Nicht ausgeführt, andere Editionen, GET-Produkte und Tickettypen nur als Prüfeinträge, 390.321 GET-Positionen ohne `productId` ohne Artikelweg |
+| Belege          | gelb                                  | rot                 | **rot**  | Keine Belegtabellen (T-35). Felder sind gespeichert, aber die Auftragssumme ist nur zu rund 59 % (OB26) rekonstruierbar (6.1), weil `ticket_fee_cents` falsch skaliert ist und Rabatt und Premium-Aufschlag nicht zerlegt sind                            |
+| Zutritt         | grün (Brücke) / gelb (Check-in, Chip) | gelb                | **gelb** | Brücke 1:1 belegt, Projektor-Job `bridge` und Chipsitzung (0009, Pfad Chip→Ticket→Inhaber bis 4 Hops) vorhanden, Brücke im obstore noch 0 Zeilen. Historisch kaum Check-in-Daten (OB24 0, OB25 2)                                                         |
+| Kanal / Zahlart | gelb                                  | rot                 | **rot**  | Zahlartcode gespeichert (6.4), aber keine Dimension und kein `ob_payment_method`, Zuordnung der Codes (Anhang A) unbestätigt                                                                                                                              |
 
 ### 1.3 Widersprüche zwischen den Auditoren und ihre Auflösung
 
@@ -84,23 +80,25 @@ Verweise auf Widersprüche zwischen den Auditoren stehen als **[Wn]** in den Tab
 
 ### 1.4 Datenstand zum Prüfzeitpunkt
 
-| Quelle / Objekt                       | Stand                                                                                                                                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| TicketPAY 118605 (OB26)               | vollständig: 206 Produkte, 29.710 Aufträge, 53.888 Tickets, 16.426 Transaktionen, 126.972 Gebühren, 127 Stornos, 98 Gutscheine, 9 Kampagnen                                          |
-| TicketPAY 33962 (OB22)                | geladen: 133 Produkte, 2 Kampagnen, 16.095 Aufträge, 30.427 Tickets, 0 Transaktionen, 52.884 Gebühren, 0 Stornos, 0 Gutscheine (kein Validierungslog)                                |
-| TicketPAY 79556 (OB23) / 94978 (OB24) | geladen, Mengen = `validate-*.log` (27.490 / 25.858 Aufträge, 55.561 / 44.255 Tickets, je 0 Transaktionen)                                                                           |
-| TicketPAY 109459 (OB25)               | Produkte 233, Kampagnen 223, Aufträge 26.658, Tickets 43.978 geladen. Gebühren laufend (54.500 von 113.087). Stornos 4 und Gutscheine 103 stehen noch aus. 0 Transaktionen laut API  |
-| TicketPAY 109885 / 125447             | nicht im Store. API-Soll 109885: 64 Produkte, 3 Kampagnen, 1 Gebühr, 0 Aufträge. API-Soll 125447: 340 Produkte, 7.728 Aufträge, 17.233 Tickets, 7.667 Transaktionen, 40.340 Gebühren |
-| TicketPAY 108756 (Test)               | 5 Produkte, 1 Kampagne, 1 Auftrag, 2 Tickets                                                                                                                                         |
-| Parent-FKs historisch                 | alle historischen Events: `order_row_id`, `product_row_id`, `event_row_id` 0 % (174.223 Tickets), `parent_order_row_id` 0 % (8.794 Add-ons). Die Auflösung läuft erst am Laufende    |
-| GET 110b2730 (OB26)                   | vollständig: 54.028 Tickets, 50.187 Tag-Zuordnungen, 723.174 Transaktionen, 1.107.426 Positionen, abgeleitet 1.583 Produkte / 203 Sites / 73 Units                                   |
-| GET 676af5b6 (OB25)                   | 44.097 Tickets, 38.615 Zuordnungen, Transaktionen laufend (≥ 480.130). `ticket_row_id` 0/35.132, `site_row_id` 0 %, keine abgeleiteten Produkte (`--derive-get` offen)               |
-| SSO                                   | kein Store, keine Ressource, `sso_user_id` 0 %                                                                                                                                       |
-| obstore                               | leer (auch `ob_import_run` 0)                                                                                                                                                        |
+| Quelle / Objekt                       | Stand                                                                                                                                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TicketPAY 118605 (OB26)               | vollständig: 206 Produkte, 29.710 Aufträge, 53.888 Tickets, 16.426 Transaktionen, 126.972 Gebühren, 127 Stornos, 98 Gutscheine, 9 Kampagnen                                                                                              |
+| TicketPAY 33962 (OB22)                | geladen: 133 Produkte, 2 Kampagnen, 16.095 Aufträge, 30.427 Tickets, 0 Transaktionen, 52.884 Gebühren, 0 Stornos, 0 Gutscheine (kein Validierungslog)                                                                                    |
+| TicketPAY 79556 (OB23) / 94978 (OB24) | geladen, Mengen = `validate-*.log` (27.490 / 25.858 Aufträge, 55.561 / 44.255 Tickets, je 0 Transaktionen)                                                                                                                               |
+| TicketPAY 109459 (OB25)               | vollständig geladen: 26.658 Aufträge, 43.978 Tickets (`validate-109459.log`: 113.087 Gebühren, 4 Stornos, 103 Gutscheine), 0 Transaktionen laut API                                                                                      |
+| TicketPAY 109885 / 125447             | 125447 (OB27) geladen: 7.730 Aufträge, 17.238 Tickets, 7.669 Transaktionen (API-Soll bei der Validierung 7.728 / 17.233 / 7.667, der Shop läuft weiter). 109885 hat 0 Aufträge und 0 Tickets                                             |
+| TicketPAY 108756 (Test)               | 5 Produkte, 1 Kampagne, 1 Auftrag, 2 Tickets                                                                                                                                                                                             |
+| Parent-FKs historisch                 | nach dem Neuladen aufgelöst: 245.349 Tickets, `order_row_id`/`event_row_id` 100 %, `product_row_id` bis auf 32 Tickets (OB23), 5.095/5.095 Vorgänger-Tickets aufgelöst                                                                   |
+| GET 110b2730 (OB26)                   | vollständig: 54.028 Tickets, 50.187 Tag-Zuordnungen, 723.174 Transaktionen, 1.107.426 Positionen, abgeleitet 1.583 Produkte / 203 Sites / 73 Units                                                                                       |
+| GET 676af5b6 (OB25)                   | neu geladen: 683.532 Transaktionen, Tickets und Tag-Zuordnungen zusammen mit OB26 98.125 Tickets und 88.802 Zuordnungen. Zahlungsname bei 351.449 Transaktionen (51 %), Anbieter bei 25.892                                              |
+| SSO                                   | kein Store, keine Ressource, `sso_user_id` 0 %                                                                                                                                                                                           |
+| obstore                               | Zwischenstand des ersten Projektor-Volllaufs: 1.320.562 Quellsätze, 2.485.065 Relationen (`ticket` 87.329 bisher, `order` 831.902, `event` 1.317.184, `item` 248.650), Brücke und Stammdaten 0, zwei `ob_import_run` im Status `running` |
 
 ---
 
 ## 2. Auflösungsmatrix je Objektfamilie
+
+> **Lesehinweis:** Die Spalte „Quell-Store“ beschreibt den Stand der Erstprüfung (Loader vor `mapping_version` 2). Seit `mapping_version` 2 sind gespeichert: Auftrag `payment_method_code`, `used_code_hmac`, `campaign_code`, `language_code`; Ticket `parent_ticket_row_id`, `channel`, `personalize(_status)`, `personalization_due`, `ticket_name`, `original_price(_cents)`, `ticket_fee`, `vat_percentage`; GET `payment_*`, `ticket_type_alias`, Credits, `ticket_barcode_hmac`. Weiterhin verworfen: alle Personenmerkmale (mail, Name, Anschrift, Geburtstag, Telefon), `tags`, Einwilligungen. Die Ziel-Spalte („Kanon“) ist durch die Migrationen 0006 bis 0009 und den Projektor als Struktur vorhanden (5.4, 5.5), die Belegtabellen fehlen weiter. Aktueller Umsetzungsstand je Lücke: Abschnitt 6. Achtung `ticket_fee`: gespeichert in Cent, `ticket_fee_cents` ist bis zur Korrektur 100-fach überhöht (6.1).
 
 ### 2.1 Kunde (Käufer, Inhaber, Chip-Nutzer, SSO)
 
@@ -410,11 +408,12 @@ Die Lücken aller Auditoren sind zusammengeführt. „Dateien“ sind relativ zu
 - **Befund:**
   - Nur 28/21.294 bezahlte, freigegebene Shop-Aufträge entsprechen Σ Ticketpreis. Keine Kombination mit `tp_fee` trifft (0).
   - Die Einzelticket-Differenz ist meist +490 bzw. +690 Cent, das ist `ticket.ticket_fee`.
-  - 5.598 Aufträge haben eine negative Differenz (Σ −21.146.534 Cent), also Rabatte ohne `used_code`.
+  - 5.598 Aufträge haben eine negative Differenz (Σ −21.146.534 Cent). Nach dem Neuladen ist die Ursache belegt: Es sind Rabatte, und praktisch alle dieser Aufträge tragen einen `used_code` (Abschnitt 6.1).
   - `original_price`, `ticket_fee`, `vat_percentage` (je 100 %) und `used_code` (19,7 %) werden verworfen (`ticketpay-mapping.ts:135-174`).
-- **Fix:** ticketpay-store 0007: `tp_ticket.original_price_cents`, `ticket_fee_cents`, `vat_percentage`, `ticket_name`; `tp_shop_order.used_code_hmac` (Domäne `promo-code`). `mapping_version` 2, Re-Import. Kontrolle je Auftrag, bei Abweichung `financial_status='variance'`:
+- **Fix:** ticketpay-store 0007: `tp_ticket.original_price_cents`, `ticket_fee_cents`, `vat_percentage`, `ticket_name`; `tp_shop_order.used_code_hmac` (Domäne `promo-code`). `mapping_version` 2, Re-Import. Kontrolle je Auftrag, bei Abweichung `financial_status='variance'`.
+- **Korrektur nach dem Neuladen (Abschnitt 6.1):** Die hier ursprünglich vorgeschlagene Formel `Σ(price_cents + ticket_fee_cents)` ist falsch, weil `ticket_fee` bereits in Cent geliefert wird und `ticket_fee_cents` im Loader ein zweites Mal mit 100 multipliziert wurde. Maßgeblich ist die Regel in 6.1:
   ```
-  amount_cents = Σ(price_cents + ticket_fee_cents) + Kundenzusatzgebühren − Rabatt
+  amount_cents = Σ(price_cents + ticket_fee) − Codeabzug + Premium-Versandaufschlag
   ```
 - **Dateien:** `packages/source-store-loader/src/ticketpay-mapping.ts`, `packages/ticketpay-store/src/schema.ts`, `packages/ticketpay-store/migrations`.
 - **Aufgaben:** T-Q1, T-Q5
@@ -947,7 +946,7 @@ Die Nummern in 5.1 sind für die Quell-Stores angepasst: ticketpay-store `0007_t
 | Lücke      | Umsetzung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Offen                                                                                                                                                                              |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | B5         | `resolveTicketpayParents` je Event, danach eventübergreifend, im `finally` auch bei Abbruch; gelesene Datensätze werden vor einem Providerfehler noch geschrieben; `tp_cancellation.related_record_row_id` je `related_resource` (Backfill in 0007); Indizes (`tenant_key`, `order_row_id`) auf `tp_ticket`/`tp_fee` (`tp_transaction` hatte bereits einen Index mit diesen führenden Spalten), (`tenant_key`, `related_source_id`), (`tenant_key`, `parent_ticket_row_id`); `verify.ts` prüft Vollständigkeit und offene Verknüpfungen je Event                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Historienläufe (T-04) und Abgleich mit `validate-*.log`                                                                                                                            |
-| B6         | `tp_ticket.original_price(_cents)`, `ticket_fee(_cents)`, `vat_percentage`, `ticket_name`; `used_code_hmac` (Domäne `promo-code`, getrimmt und großgeschrieben); Kennzahl „Shop-Aufträge = Σ(Preis + Ticketgebühr)“ je Event in `verify.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `financial_status='variance'` im Projektor (T-35)                                                                                                                                  |
+| B6         | `tp_ticket.original_price(_cents)`, `ticket_fee(_cents)`, `vat_percentage`, `ticket_name`; `used_code_hmac` (Domäne `promo-code`, getrimmt und großgeschrieben); Kennzahl „Shop-Aufträge = Σ(Preis + Ticketgebühr)“ je Event in `verify.ts`. **Diese Kennzahl misst falsch** (0 bis 5 % Treffer), weil `ticket_fee_cents` 100-fach überhöht ist (Abschnitt 6.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Loader-Fix `ticket_fee_cents` (Einheit, 6.1), danach `verify.ts` auf die Regel aus 6.1 umstellen; `financial_status='variance'` im Projektor (T-35)                                |
 | B7         | `tp_shop_order.payment_method_code`, `tp_transaction.payment_method_code` (nur codeförmige Werte), `payment_handle_type` → `payment_method_label`; `get_transaction.payment_name/_provider/_brand/_variant`; Analytics mit gleicher Priorität; Zahlartcodes werden unverändert geprüft (`^[A-Z]{2,8}$`, keine Großschreibung vorab, damit Zahlungsreferenzen nicht als Code durchgehen), gleiche Regel als CHECK und in `ticketpay-to-analytics`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `ob_payment_method` (openbeatz-store 0011)                                                                                                                                         |
 | H1         | `bill_number` entfernt, `bill_number_hmac`; `get_ticket.source_name` CHECK; `ticket_type_name`/`ticket_type_alias` nur bei Integrationsherkunft (sonst `ticket_type_name_hmac`); `holder_company_name` → `has_company_name`; `ticket_barcode_hmac` statt `product_ean` bei TicketValidation; Chipnummern in Positionsnamen → `[tag]`; Klartextwächter beim Laden und in `verify.ts`. Chipnummern werden nur in Chip-Positionen ersetzt (`MoneyTransfer`, `TagRestoreToNewTagDest`, `TagRestoreToNewTagSrc`; in OB26 nur dort, 14 Hex-Zeichen), damit EAN- und Artikelnummern in anderen Positionsnamen erhalten bleiben. **Entscheidung EAN:** `get_transaction_item.product_ean` bleibt für `SellProduct` und `TopupProduct` im Klartext; es ist die GTIN oder PLU einer Ware (OB26: wenige Dutzend verschiedene Werte), kein Personenbezug. Alle anderen Positionstypen, auch künftig von GET ergänzte, speichern keine Klartext-EAN (Loader-Liste `PRODUCT_EAN_ITEM_TYPES`, CHECK `get_transaction_item_product_ean_types`, Prüfung in `verify.ts`); bei `TicketValidation` wird sie zu `ticket_barcode_hmac`. `get_product.ean_hmac` bleibt als Schlüssel. Der Klartextwächter kennt zusätzlich `company_name`, `companyName`, `contactName`, `contactEmail`, die Worker- und Operator-Namen, `bill_number` und `used_code` | HMACs bestehender Zeilen entstehen erst beim Re-Import (Secret nur im Loader); Kampagnennamen und `site_name`/`unit_name` fachlich prüfen                                          |
 | H2         | `tp_ticket.parent_ticket_source_id/_row_id`, `channel`, `personalize`, `personalize_status`, `personalization_due`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Relation `ticket` und Posting-Kinds im Kanon (T-30, T-40)                                                                                                                          |
@@ -997,6 +996,90 @@ openbeatz-store `0007_event_master` und `0008_item_catalog` setzen H4, M18 und N
 - **T-33:** 20 OB26-Artikel, 66 Varianten und 206 Referenzen `manual_verified` aus `data/article-mapping/ob26-ticketpay-products.csv`; Systemartikel und deterministische `auto_link`-Regeln als Entwurf (erst nach Vier-Augen-Freigabe `rule_verified`); andere Editionen, GET-Produkte und GET-Tickettypen nur als Prüfeinträge. Zusätzliche Merkmale `LEISTUNG`, `HERKUNFT` und `AKTION` für Variantensätze, die der Plan ohne Merkmal nennt.
 - **Offen:** Belege 50100–50121 (T-35), Buchungen (T-36), Freigabe der Regeln und Buchungsmatrizen durch die Buchhaltung, Verkaufsstelle 50040.
 
+## 6. Stand der Auditlücken nach Stufe 3 und offene Punkte
+
+Dieser Abschnitt gleicht die Lücken aus Abschnitt 3 mit dem Code und den lokalen Stores ab (Stand der Prüfung: `tpstore`, `getstore`, `obstore` auf dem lokalen PostgreSQL 16, Aggregatabfragen ohne Personenbezug).
+
+### 6.1 Auftragssumme (B6): Zusammensetzung von `amount_cents`
+
+**Einheiten in TicketPAY.** `ticket.price`, `ticket.original_price`, `order.amount` und `fee.amount` sind Euro-Dezimalwerte, die der Loader mit `cents()` in Cent umrechnet (×100). `ticket.ticket_fee` liefert TicketPAY dagegen **bereits in Cent** (Werte 490, 690, 390, 290, 190, 0). Der Loader wendet auf `ticket_fee` ebenfalls `cents()` an (`ticketpay-mapping.ts`, `ticket_fee_cents: cents(record.ticket_fee)`). Folge:
+
+- `tp_ticket.ticket_fee_cents` ist um den Faktor 100 zu groß (OB26: Σ `ticket_fee_cents` 2.451.303.000 gegen Σ `price_cents` 584.927.190). Der Rohwert `tp_ticket.ticket_fee` ist korrekt und steht in Cent.
+- Die Kennzahl in `verify.ts` („Shop-Aufträge = Σ(`price_cents` + `ticket_fee_cents`)“) trifft deshalb in allen Editionen 0 bis 5 %. Es liegt am Einheitenfehler, nicht an den Daten. Treffer der alten Formel: 0 in allen Editionen, ausgenommen OB22 (33962) mit 422.
+- `tp_fee` ist **nicht** die Kundengebühr, sondern ein Abrechnungsposten zwischen TicketPAY und Veranstalter (gemischte Vorzeichen, mehrere Zeilen je Art, zum Beispiel `ticket_fee` +52/+52/−1.103). Keine Kombination aus `tp_fee`-Zeilen ergibt die Differenz zwischen Auftragsbetrag und Ticketsumme (W13).
+- `tp_ticket.amount_cents` ist immer leer (die Quelle liefert `amount` am Ticket nicht).
+
+**Dokumentierte Regel** für bezahlte Shop-Aufträge (`paid`, `channel = 'shop'`, Status `approved`):
+
+```
+amount_cents  =  Σ_Tickets (price_cents + ticket_fee)      -- ticket_fee ist bereits Cent
+                 − Codeabzug                                -- Auftrag mit used_code_hmac
+                 + Premium-Zusatz                           -- Auftrag mit Gebührenzeile printing_fee_premium_ticket
+```
+
+Treffer mit dem Basisterm `Σ(price_cents + ticket_fee)` allein, Aufträge bezahlt und freigegeben:
+
+| Edition       | Aufträge | exakter Treffer |
+| ------------- | -------: | --------------: |
+| 33962 (OB22)  |    8.863 |           7.440 |
+| 79556 (OB23)  |   14.097 |          11.214 |
+| 94978 (OB24)  |   16.450 |          12.376 |
+| 109459 (OB25) |   19.567 |          12.347 |
+| 118605 (OB26) |   21.205 |   12.524 (59 %) |
+| 125447 (OB27) |    7.292 |           5.591 |
+
+Zerlegung der Abweichungen für OB26 (bezahlte Shop-Aufträge mit Tickets, 21.211):
+
+| Gruppe                                                    | Aufträge | Ergebnis                                                                                    |
+| --------------------------------------------------------- | -------: | ------------------------------------------------------------------------------------------- |
+| ohne Code, ohne Premium-Gebührenzeile                     |   13.369 | 12.504 exakt (93,5 %), 685 niedriger (−4.400 bis −290), 180 höher (+308 bis +8.347)         |
+| mit `used_code_hmac`                                      |    5.606 | 25 exakt, 5.565 niedriger (−105 bis −73.404, Σ rund −21,5 Mio. Cent), 16 höher              |
+| Premium-Ticket (`printing_fee_premium_ticket` am Auftrag) |    2.236 | 0 exakt, 2.143 höher (+5 bis +17.584), 93 niedriger; häufig +495 (881 Aufträge), +395, +695 |
+
+Aussage: Der Basisterm ist bei Aufträgen ohne Code und ohne Premium-Ticket zu 93,5 % exakt. Der Codeabzug ist als Ursache der 5.565 niedrigeren Aufträge belegt (fast alle tragen einen Code), aber noch nicht gegen den Gutscheinwert gerechnet. Der Premium-Zusatz (Druck und Versand des Premium-Tickets) ist als Ursache der höheren Beträge belegt, aber **nicht zerlegt**: Die Summe positiver Versand-, Druck- und Geschenkzeilen aus `tp_fee` trifft nie (0 Treffer). Deshalb ist die Rekonstruktion für OB26 nur zu 59 % exakt. Die Zielmarke „mindestens 99 % exakt“ (R-TP-01 im Analysenkonzept) ist damit nicht erreicht.
+
+**Maßnahmen (nicht umgesetzt, weil außerhalb dieser Dokumentationsänderung):**
+
+1. Loader: `ticket_fee_cents` aus dem gelieferten Wert direkt ohne Faktor 100 setzen, `ticket_fee` weiter unverändert speichern. Bestehende Zeilen per Migration (`ticket_fee_cents = ticket_fee`) oder Neuladen korrigieren.
+2. `verify.ts` auf die Regel oben umstellen und die Gruppen (Code, Premium) getrennt ausweisen.
+3. Bis zur Korrektur: Formeln in den Spezifikationen, die `ticket_fee_cents` verwenden (Kundenkarte und Analysenkonzept, Kennzahl `customer_fee_cents`), rechnen mit dem Rohwert `ticket_fee`.
+4. Codeabzug gegen den Gutschein (`tp_voucher`) und Premium-Zusatz gegen Produkt und Lieferart klären (offene Fachfrage F-D9).
+
+### 6.2 Projektor
+
+`packages/openbeatz-projector` ist vorhanden und getestet (Abschnitt 5.5). Der erste Volllauf gegen die lokalen Quell-Stores war beim Abschluss der Prüfung noch nicht beendet (Stufe `source_projection`, siehe 1.1 Punkt 2). Offen sind die Läufe der Jobs `bridge`, `event_master` und `item_catalog` gegen die vollen Daten, der anschließende Identitätslauf und die Belege (T-35, T-36).
+
+### 6.3 Ticketlinie
+
+Quell-Store: `tp_ticket.parent_ticket_source_id` und `parent_ticket_row_id`. 5.095 von 245.349 Tickets haben einen Vorgänger (OB26 1.742, OB25 1.267, OB23 1.176, OB24 826, OB22 79, OB27 5), alle sind aufgelöst. Kanon: Der Projektor schreibt die Relation `ticket` (TicketPAY-Ticket → Vorgänger, GET-Ticket → TicketPAY-Ticket über die Brücke, Tag-Zuordnung → Ticket). Offen: Weiterverkauf und Umpersonalisierung als Buchungsart (T-36), Regeln 4.5 und 4.6 gegen die Belege.
+
+### 6.4 Zahlart
+
+Gespeichert seit `mapping_version` 2. Abdeckung der Zahlartcodes (`payment_method_code`) an bezahlten, freigegebenen Shop-Aufträgen: OB22 8.863/8.863, OB23 14.096/14.098, OB24 16.464/16.474, OB25 19.651/19.651, OB26 21.277/21.294, OB27 7.297/7.304. Transaktionen mit Code: OB26 16.426/16.426, OB27 7.663/7.669. **Für OB22 bis OB25 ist der Auftragscode die einzige Zahlartquelle**, denn TicketPAY liefert dort keine Transaktionen. In OB26 haben 7.006 von 21.294 bezahlten Aufträgen keine Transaktion (33 %). GET: Zahlungsname bei 401.776 von 723.174 Transaktionen (OB26) und 351.449 von 683.532 (OB25), Anbieter nur bei 26.208 und 25.892. Offen: `ob_payment_method` und die Zuordnung der Codes (Anhang A ist weiter unbestätigt), Abgleich TicketPAY-Zahlung ↔ GET-Zahlungsname.
+
+### 6.5 Datenschutz
+
+Im lokalen Bestand nach dem Neuladen geprüft: `tp_shop_order.bill_number` existiert nicht mehr (nur `bill_number_hmac`); `get_ticket.source_name` enthält 79 Werte `manual` und keinen Freitext; `get_transaction_item.product_ean` ist bei TicketValidation leer (`ticket_barcode_hmac` statt Klartext). Maskierung von Namens-Snapshots, Rezensionsmerkmalen und Rezensionskennzahlen im openbeatz-store (Commit 59565d3) und der Klartextwächter in Loader und `verify.ts` sind im Code. Offen: die unredigierte Füllratendatei im Scratchpad (nicht im Repository) wurde in dieser Prüfung nicht erneut kontrolliert und bleibt zu löschen, falls sie noch existiert; `tags` sind nicht gespeichert; Einwilligungen (F-P1) sind nicht entschieden.
+
+### 6.5a Weitere Korrekturen am Code (Fensterexport, get-store, Tests)
+
+- **Fensterexport (`iterateAll` in ticketpay-client und GET-Cursor):** Commits 482da67 und d71f8eb. Vorher konnte der Export bei vollen Fenstern und gleichen Zeitstempeln stumm Zeilen verlieren. Jetzt werden volle oder unvollständige Fenster geteilt, die Zahl verschiedener Zeilen je Fenster gegen die gemeldete Gesamtzahl geprüft, über Fenster hinweg per ID entdoppelt und unteilbare Fenster gemeldet; `minWindowMs` hat die Untergrenze 1 Sekunde.
+- **get-store 0009 (Commit 53a50ee):** 0007 las `get_tax_rate` unter erzwungener Zeilensicherheit und verlor bei einem Eigentümer ohne `BYPASSRLS` die Steuersatz-Projektverknüpfungen. 0007 hebt `FORCE` jetzt kurz auf, 0007 und 0008 setzen `lock_timeout`, 0009 stellt die Verknüpfungen auf Stores wieder her, die das alte 0007 schon hatten (bei genau einem Projekt je Mandant). Ebenso Commit a763dca für die Buchungsbackfills aus openbeatz-store 0008.
+- **analytics-admin-api (Commit 8bb0767):** Die Host-Tests laufen mit einem injizierbaren `PasswordHasherPort`; die Produktion verwendet weiterhin argon2id. Nur ein Test prüft das echte Format (Testparameter `useProductionPasswordHashing`, Zeitbudget 60 Sekunden). Betrifft keine Daten, nur die Laufzeit der Tests.
+
+### 6.6 Offene Punkte (ehrlich)
+
+1. Auftragssumme: Loader-Einheitenfehler `ticket_fee_cents` (6.1) ist dokumentiert, aber nicht behoben; Codeabzug und Premium-Zusatz nicht zerlegt (OB26 59 % exakt).
+2. Der erste Projektor-Volllauf ist nicht abgeschlossen; Brücke, Stammdaten und Artikelkatalog im obstore stehen auf 0.
+3. Belege 50100–50121, Buchungen, Dimensionen (Kanal, Zahlart, Kampagne, 0011) und `financial_status='variance'` fehlen.
+4. Regeln und Buchungsmatrizen sind nicht durch die Buchhaltung freigegeben; Verkaufsstelle 50040 fehlt.
+5. Identität: keine Merkmalquellen, `sso_user_id` 0 %, Identitätslauf noch nie gegen den vollen Bestand.
+6. OB22 bis OB25 haben keine Zahlungstransaktionen; Check-in-Daten fehlen für OB24 und fast ganz für OB25.
+7. Zahlartcodes (Anhang A) und die Fachfragen in Anhang B sind unbeantwortet.
+8. Die Spezifikationen zur Kundenkarte und zum Analysenkonzept rechnen noch mit `ticket_fee_cents` und dem Ziel „99 % exakt“; beides gilt erst nach der Korrektur in 6.1.
+
+---
+
 ## Anhang A: Hypothesen zur Zahlart-Zuordnung (nicht verifiziert)
 
 Die Zuordnung beruht auf einem Mengenabgleich OB26. Sie ist erst nach T-Q1 mit gespeichertem `payment_method_code` als `manual_verified` in `ob_payment_method_source_map` zu übernehmen.
@@ -1023,6 +1106,7 @@ Die Zuordnung beruht auf einem Mengenabgleich OB26. Sie ist erst nach T-Q1 mit g
 | F-D6 | Ist der resale_payment-Auftragsbetrag Umsatz oder durchlaufender Posten?                                                    | 4.5       |
 | F-D7 | Richtung und Vorzeichen je `fee_type` (Abrechnungsposten TicketPAY ↔ Veranstalter)                                          | H13       |
 | F-D8 | Bedeutung des Auftragsstatus `created` (6 Aufträge, 109459)                                                                 | 4.1, H3   |
+| F-D9 | Zerlegung von `amount_cents` bei Codeabzug (Gutscheinwert) und Premium-Zusatz (Druck, Versand, Geschenk je Lieferart)       | B6, 6.1   |
 | F-E1 | Rolle von 109885 (Vorschlag: `secondary_ticketing` an OB25)                                                                 | M4        |
 | F-E4 | Venue-Pflege                                                                                                                | N4        |
 | F-K4 | Präzedenz des Geschlechts (Vorschlag: `sso_profile` > `ticketpay_holder` > `get_chip_user` > `get_holder` nativ)            | M9        |
@@ -1125,3 +1209,5 @@ Geprüft gegen den Code (HEAD 2608679 plus Arbeitsbaum), aggregierte SQL-Abfrage
     - Link-Trigger und Methoden-CHECKs (0001:108-127, 0001:204-214, 0003:67-77, 0005:24-53, 0005:140-277)
     - `ticketpay-to-odoo-sync.ts:74` und `:88-96`
     - Analytics `index.ts:758-764`, `:783`, `:792`
+37. **Einheit `ticket_fee` (Nachprüfung nach dem Neuladen):** TicketPAY liefert `ticket_fee` in Cent, nicht in Euro. `ticket_fee_cents` ist im Loader 100-fach überhöht, die Kennzahl „Σ(Preis + Ticketgebühr)“ misst deshalb falsch (0 bis 5 % Treffer). Korrigiert in B6 und 6.1; die Code-Korrektur ist offen.
+38. **Rabatt in B6:** Die 5.598 niedrigeren Aufträge tragen fast alle einen `used_code` (5.565 von 5.606 Aufträgen mit Code in OB26), sie sind nicht „Rabatte ohne `used_code`“.
