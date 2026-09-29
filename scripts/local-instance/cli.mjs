@@ -503,6 +503,8 @@ const runSetup = async (options) => {
   }
   say("");
   mkdirSync(stateDirectory, { recursive: true });
+  // Der Loader liest die angegebene Umgebungsdatei ohne Existenzprüfung; sie bleibt absichtlich leer.
+  writeFileSync(noEnvironmentFile, "");
   const context = buildContext(options);
   const startedAt = Date.now();
   for (const name of plan) {
