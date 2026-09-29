@@ -169,10 +169,11 @@ describe("independent OpenBeatz Store migrations", () => {
     expect(journal.entries.map((entry) => entry.idx)).toEqual(
       journal.entries.map((_, index) => index)
     );
-    expect(journal.entries.slice(-3).map((entry) => entry.tag)).toEqual([
+    expect(journal.entries.slice(-4).map((entry) => entry.tag)).toEqual([
       "0007_event_master",
       "0008_item_catalog",
-      "0009_multi_hop_links"
+      "0009_multi_hop_links",
+      "0010_analytics_foundation"
     ]);
     const whens = journal.entries.map((entry) => entry.when);
     expect([...whens].sort((a, b) => a - b)).toEqual(whens);
@@ -185,12 +186,20 @@ describe("independent OpenBeatz Store migrations", () => {
         prevId: string;
         tables: Record<string, { columns: Record<string, unknown> }>;
       };
-    const [identity, eventMaster, itemCatalog, multiHop] = await Promise.all(
-      ["0006", "0007", "0008", "0009"].map(snapshot)
+    const [identity, eventMaster, itemCatalog, multiHop, analyticsFoundation] = await Promise.all(
+      ["0006", "0007", "0008", "0009", "0010"].map(snapshot)
     );
     expect(eventMaster?.prevId).toBe(identity?.id);
     expect(itemCatalog?.prevId).toBe(eventMaster?.id);
     expect(multiHop?.prevId).toBe(itemCatalog?.id);
+    expect(analyticsFoundation?.prevId).toBe(multiHop?.id);
+    expect(Object.keys(analyticsFoundation?.tables ?? {})).toEqual(
+      expect.arrayContaining([
+        "openbeatz_sync.ob_calc_run",
+        "openbeatz_analytics.ob_fact_sales_order",
+        "openbeatz_analytics.ob_calc_partition_current"
+      ])
+    );
     expect(Object.keys(multiHop?.tables ?? {})).toContain("openbeatz.ob_chip_session");
     expect(Object.keys(itemCatalog?.tables["openbeatz.ob_item"]?.columns ?? {})).not.toContain(
       "base_unit"
@@ -296,5 +305,56 @@ describe("independent OpenBeatz Store migrations", () => {
     expect(links).toContain("transaction_relation.relation_kind = 'tag_session'");
     expect(links).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
     expect(roles).toContain("openbeatz_analytics.v_openbeatz_chip_session");
+  });
+
+  it("adds the analytics foundation with fenced runs, gated publication and immutable facts (0010)", async () => {
+    const foundation = await readFile(migrationPath("0010_analytics_foundation.sql"), "utf8");
+    const roles = await readFile(resolve(packageRoot, "bootstrap-roles.sql"), "utf8");
+
+    for (const table of [
+      "ob_fact_sales_order",
+      "ob_fact_ticket_line",
+      "ob_fact_fee_line",
+      "ob_fact_payment",
+      "ob_fact_pos_line",
+      "ob_fact_credit_movement",
+      "ob_fact_checkin_event",
+      "ob_fact_admission",
+      "ob_fact_chip_session",
+      "ob_calc_partition_current",
+      "ob_kpi_calc_version",
+      "ob_kpi_calc_version_rfm_map",
+      "ob_kpi_definition",
+      "ob_quality_check",
+      "ob_quality_check_result",
+      "ob_source_control_total",
+      "ob_edition_data_coverage",
+      "ob_dim_date",
+      "ob_dim_hour"
+    ])
+      expect(foundation).toContain(`"openbeatz_analytics"."${table}"`);
+    for (const table of ["ob_calc_run", "ob_calc_run_partition"])
+      expect(foundation).toContain(`"openbeatz_sync"."${table}"`);
+    expect(foundation).toContain('"openbeatz"."ob_amount_type"');
+    expect(foundation).toContain(
+      "CREATE OR REPLACE FUNCTION openbeatz_analytics.publish_calc_run("
+    );
+    expect(foundation).toContain("CREATE OR REPLACE FUNCTION openbeatz_analytics.purge_calc_run(");
+    expect(foundation).toContain(
+      "CREATE OR REPLACE FUNCTION openbeatz_analytics.ob_business_date("
+    );
+    expect(foundation).toContain("ob_kpi_calc_version_default_unique");
+    expect(foundation).toContain("ob_event_business_day_cutoff_check");
+    expect(foundation).toContain("security_barrier = true, security_invoker = false");
+    expect(foundation).toContain("ALTER TABLE %I.%I FORCE ROW LEVEL SECURITY");
+    expect(foundation).not.toMatch(/\bBEGIN\s*;|\bCOMMIT\s*;/i);
+    for (const role of [
+      "openbeatz_analytics_job",
+      "openbeatz_analytics_reader",
+      "openbeatz_report_reader"
+    ])
+      expect(roles).toContain(role);
+    expect(roles).toContain("openbeatz_analytics.v_fact_sales_order");
+    expect(roles).toMatch(/REVOKE INSERT, UPDATE ON openbeatz_analytics\.ob_fact_sales_order/);
   });
 });

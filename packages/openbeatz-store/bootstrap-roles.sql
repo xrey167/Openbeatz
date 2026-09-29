@@ -9,6 +9,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_store_reader') THEN
     CREATE ROLE openbeatz_store_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_analytics_job') THEN
+    CREATE ROLE openbeatz_analytics_job NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_analytics_reader') THEN
+    CREATE ROLE openbeatz_analytics_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openbeatz_report_reader') THEN
+    CREATE ROLE openbeatz_report_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
 END;
 $$;
 
@@ -86,6 +95,91 @@ GRANT SELECT ON openbeatz_analytics.v_openbeatz_event_reference,
 -- Multi-hop links (migration 0009): chip sessions (50111) are written by the
 -- projector (covered by the openbeatz grants above); readers see the view only.
 GRANT SELECT ON openbeatz_analytics.v_openbeatz_chip_session TO openbeatz_store_reader;
+
+-- Analytics foundation (migration 0010). Facts, run state, publication pointers and
+-- quality results are written only by the analytics job role; the store writer keeps
+-- read access and maintains the master data (versions, definitions, dimensions).
+REVOKE INSERT, UPDATE ON openbeatz_analytics.ob_fact_sales_order,
+  openbeatz_analytics.ob_fact_ticket_line,
+  openbeatz_analytics.ob_fact_fee_line,
+  openbeatz_analytics.ob_fact_payment,
+  openbeatz_analytics.ob_fact_pos_line,
+  openbeatz_analytics.ob_fact_credit_movement,
+  openbeatz_analytics.ob_fact_checkin_event,
+  openbeatz_analytics.ob_fact_admission,
+  openbeatz_analytics.ob_fact_chip_session,
+  openbeatz_analytics.ob_calc_partition_current,
+  openbeatz_analytics.ob_edition_data_coverage,
+  openbeatz_analytics.ob_quality_check_result,
+  openbeatz_analytics.ob_source_control_total,
+  openbeatz_sync.ob_calc_run,
+  openbeatz_sync.ob_calc_run_partition
+  FROM openbeatz_store_writer;
+GRANT EXECUTE ON FUNCTION openbeatz_analytics.seed_analytics_foundation(TEXT)
+  TO openbeatz_store_writer;
+
+GRANT USAGE ON SCHEMA openbeatz, openbeatz_link, openbeatz_sync, openbeatz_analytics
+  TO openbeatz_analytics_job;
+GRANT SELECT ON ALL TABLES IN SCHEMA openbeatz TO openbeatz_analytics_job;
+GRANT SELECT ON ALL TABLES IN SCHEMA openbeatz_link TO openbeatz_analytics_job;
+GRANT SELECT ON ALL TABLES IN SCHEMA openbeatz_sync TO openbeatz_analytics_job;
+GRANT SELECT ON ALL TABLES IN SCHEMA openbeatz_analytics TO openbeatz_analytics_job;
+GRANT INSERT ON openbeatz_analytics.ob_fact_sales_order,
+  openbeatz_analytics.ob_fact_ticket_line,
+  openbeatz_analytics.ob_fact_fee_line,
+  openbeatz_analytics.ob_fact_payment,
+  openbeatz_analytics.ob_fact_pos_line,
+  openbeatz_analytics.ob_fact_credit_movement,
+  openbeatz_analytics.ob_fact_checkin_event,
+  openbeatz_analytics.ob_fact_admission,
+  openbeatz_analytics.ob_fact_chip_session,
+  openbeatz_analytics.ob_edition_data_coverage,
+  openbeatz_analytics.ob_quality_check_result,
+  openbeatz_analytics.ob_source_control_total,
+  openbeatz_sync.ob_calc_run,
+  openbeatz_sync.ob_calc_run_partition
+  TO openbeatz_analytics_job;
+GRANT UPDATE ON openbeatz_analytics.ob_edition_data_coverage,
+  openbeatz_sync.ob_calc_run,
+  openbeatz_sync.ob_calc_run_partition
+  TO openbeatz_analytics_job;
+-- Publication and purge are the only paths that touch the pointer table and delete facts.
+GRANT EXECUTE ON FUNCTION openbeatz_analytics.publish_calc_run(UUID, BIGINT),
+  openbeatz_analytics.purge_calc_run(UUID)
+  TO openbeatz_analytics_job;
+
+GRANT USAGE ON SCHEMA openbeatz_analytics TO openbeatz_analytics_reader, openbeatz_report_reader;
+GRANT SELECT ON
+  openbeatz_analytics.v_fact_sales_order,
+  openbeatz_analytics.v_fact_sales_order_by_version,
+  openbeatz_analytics.v_fact_ticket_line,
+  openbeatz_analytics.v_fact_ticket_line_by_version,
+  openbeatz_analytics.v_fact_fee_line,
+  openbeatz_analytics.v_fact_fee_line_by_version,
+  openbeatz_analytics.v_fact_payment,
+  openbeatz_analytics.v_fact_payment_by_version,
+  openbeatz_analytics.v_fact_pos_line,
+  openbeatz_analytics.v_fact_pos_line_by_version,
+  openbeatz_analytics.v_fact_credit_movement,
+  openbeatz_analytics.v_fact_credit_movement_by_version,
+  openbeatz_analytics.v_fact_checkin_event,
+  openbeatz_analytics.v_fact_checkin_event_by_version,
+  openbeatz_analytics.v_fact_admission,
+  openbeatz_analytics.v_fact_admission_by_version,
+  openbeatz_analytics.v_fact_chip_session,
+  openbeatz_analytics.v_fact_chip_session_by_version
+  TO openbeatz_analytics_reader;
+GRANT SELECT ON
+  openbeatz_analytics.v_fact_sales_order,
+  openbeatz_analytics.v_fact_ticket_line,
+  openbeatz_analytics.v_fact_fee_line,
+  openbeatz_analytics.v_fact_payment,
+  openbeatz_analytics.v_fact_pos_line,
+  openbeatz_analytics.v_fact_credit_movement,
+  openbeatz_analytics.v_fact_checkin_event,
+  openbeatz_analytics.v_fact_admission,
+  openbeatz_analytics.v_fact_chip_session
+  TO openbeatz_report_reader;
 
 ALTER DEFAULT PRIVILEGES IN SCHEMA openbeatz
   GRANT SELECT, INSERT, UPDATE ON TABLES TO openbeatz_store_writer;

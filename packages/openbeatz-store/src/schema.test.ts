@@ -16,6 +16,7 @@ import {
   itemReference,
   itemSourceLink,
   itemVariant,
+  openbeatzAnalyticsFoundationTables,
   openbeatzEventMasterTables,
   openbeatzIdentityTables,
   openbeatzItemCatalogTables,
@@ -305,5 +306,43 @@ describe("independent OpenBeatz canonical Store Drizzle schema", () => {
     expect(openbeatzSourceResourceValues).toEqual(
       expect.arrayContaining(["get:position_keys", "get:ticket_types"])
     );
+  });
+
+  it("keeps every analytics foundation table tenant-scoped with a tenant-unique key", () => {
+    const tables = Object.values(openbeatzAnalyticsFoundationTables);
+    expect(tables).toHaveLength(22);
+    for (const table of tables) {
+      const config = getTableConfig(table);
+      expect(columnNames(table), config.name).toContain("tenant_key");
+      expect(
+        config.uniqueConstraints.some(
+          (constraint) =>
+            constraint.columns.map((column) => column.name).join(",") === "tenant_key,row_id"
+        ) ||
+          config.name === "ob_dim_date" ||
+          config.name === "ob_dim_hour",
+        config.name
+      ).toBe(true);
+    }
+  });
+
+  it("gives every fact table the shared lineage columns and its own object number", () => {
+    const factTables = Object.entries(openbeatzAnalyticsFoundationTables).filter(([name]) =>
+      name.startsWith("fact")
+    );
+    expect(factTables).toHaveLength(9);
+    for (const [, table] of factTables)
+      expect(columnNames(table)).toEqual(
+        expect.arrayContaining([
+          "calc_run_row_id",
+          "calc_version_code",
+          "edition_event_row_id",
+          "row_hash",
+          "leg_no",
+          "is_excluded",
+          "exclusion_reason",
+          "occurred_at_quality"
+        ])
+      );
   });
 });

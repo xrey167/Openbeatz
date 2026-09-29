@@ -3,6 +3,12 @@ import { z } from "zod";
 import {
   openbeatzAllocationBasisValues,
   openbeatzAllotmentTypeValues,
+  openbeatzCalcGateStatusValues,
+  openbeatzCalcJobValues,
+  openbeatzCalcPartitionOutcomeValues,
+  openbeatzCalcRunStatusValues,
+  openbeatzCalcVersionStatusValues,
+  openbeatzQualityResultValues,
   openbeatzAutoLinkMatchFieldValues,
   openbeatzDeterministicItemReferenceTypeValues,
   openbeatzEventDayCodeValues,
@@ -1527,3 +1533,195 @@ export const openbeatzVatPostingSetupSchema = z
 export type OpenbeatzVatPostingSetup = z.infer<typeof openbeatzVatPostingSetupSchema>;
 export const parseOpenbeatzVatPostingSetup = (input: unknown): OpenbeatzVatPostingSetup =>
   parse(openbeatzVatPostingSetupSchema, input, "OpenBeatz VAT posting setup");
+
+/** Calc version code, e.g. KPI-2026.1 (plan §6.1, 50047). */
+const calcVersionCodeSchema = z
+  .string()
+  .regex(
+    /^[A-Z0-9][A-Z0-9._-]{0,19}$/,
+    "Expected a calc version code (A-Z, 0-9, dot, dash, underscore)"
+  );
+const bigintTextSchema = z.union([z.bigint().nonnegative(), z.string().regex(/^\d+$/)]);
+
+const strictlyAscending = (values: readonly number[]) =>
+  values.every((value, index) => index === 0 || value > (values[index - 1] as number));
+const strictlyDescending = (values: readonly number[]) =>
+  values.every((value, index) => index === 0 || value < (values[index - 1] as number));
+
+const fourThresholds = z.array(z.number().int()).length(4);
+
+export const openbeatzKpiCalcVersionSchema = z
+  .object({
+    tenantKey: tenantKeySchema,
+    calcVersionCode: calcVersionCodeSchema,
+    description: z.string().trim().min(1).max(1000).optional(),
+    /** Days since the last purchase; ascending, score 5 up to the first bound. */
+    recencyThresholds: fourThresholds,
+    /** Purchases; descending, score 5 from the first bound. */
+    frequencyThresholds: fourThresholds,
+    /** Euro cents; descending, score 5 from the first bound. */
+    monetaryThresholdsCents: z.array(z.number().int().nonnegative()).length(4),
+    monetaryWindowEditions: z.number().int().min(1).max(20).default(3),
+    earlyBirdDaysAfterPresaleStart: z.number().int().min(0).default(30),
+    groupMinTickets: z.number().int().min(2).default(4),
+    creditCentFactor: z.number().int().min(1).max(1_000_000).default(100),
+    earlyBirdMaxPriceTierRelative: z.number().min(0).max(1).default(0.5),
+    minCellSize: z.number().int().min(1).max(1000).default(5),
+    minPatternSize: z.number().int().min(1).default(10),
+    clvHorizonEditions: z.number().int().min(1).max(20).default(3),
+    status: z.enum(openbeatzCalcVersionStatusValues).default("draft"),
+    isDefault: z.boolean().default(false),
+    approvedBy: z.string().trim().min(1).max(256).optional(),
+    approvedAt: utcTimestampSchema.optional(),
+    approvalEvidence: z.string().trim().min(1).max(2000).optional()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (!strictlyAscending(value.recencyThresholds))
+      context.addIssue({
+        code: "custom",
+        path: ["recencyThresholds"],
+        message: "Recency thresholds must be strictly ascending"
+      });
+    if (!strictlyDescending(value.frequencyThresholds))
+      context.addIssue({
+        code: "custom",
+        path: ["frequencyThresholds"],
+        message: "Frequency thresholds must be strictly descending"
+      });
+    if (!strictlyDescending(value.monetaryThresholdsCents))
+      context.addIssue({
+        code: "custom",
+        path: ["monetaryThresholdsCents"],
+        message: "Monetary thresholds must be strictly descending"
+      });
+    if (value.minPatternSize < value.minCellSize)
+      context.addIssue({
+        code: "custom",
+        path: ["minPatternSize"],
+        message: "The pattern size must not be smaller than the cell size"
+      });
+    if (
+      value.status === "approved" &&
+      (value.approvedBy === undefined ||
+        value.approvedAt === undefined ||
+        value.approvalEvidence === undefined)
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: "An approved calc version needs approver, approval time and evidence"
+      });
+    if (value.isDefault && value.status !== "approved")
+      context.addIssue({
+        code: "custom",
+        path: ["isDefault"],
+        message: "Only an approved calc version can be the default"
+      });
+  });
+export type OpenbeatzKpiCalcVersion = z.infer<typeof openbeatzKpiCalcVersionSchema>;
+export const parseOpenbeatzKpiCalcVersion = (input: unknown): OpenbeatzKpiCalcVersion =>
+  parse(openbeatzKpiCalcVersionSchema, input, "OpenBeatz KPI calc version");
+
+/** 50008: one run of one analytics job; the fence is assigned by the database. */
+export const openbeatzCalcRunSchema = z
+  .object({
+    tenantKey: tenantKeySchema,
+    jobCode: z.enum(openbeatzCalcJobValues),
+    fenceScope: z.string().trim().min(1).max(200),
+    inputSourceRuns: z.array(z.string().trim().min(1).max(200)).default([]),
+    inputImportRunRowIds: z.array(uuidSchema).default([]),
+    inputCalcRunRowIds: z.array(uuidSchema).default([]),
+    identityGeneration: z.number().int().nonnegative().optional(),
+    asOf: utcTimestampSchema,
+    calcVersionCode: calcVersionCodeSchema.optional(),
+    inputFingerprint: sha256Schema.optional(),
+    jobVersion: z.string().trim().min(1).max(64),
+    errorCode: z.string().trim().min(1).max(64).optional(),
+    status: z.enum(openbeatzCalcRunStatusValues).default("running"),
+    startedAt: utcTimestampSchema,
+    finishedAt: utcTimestampSchema.optional(),
+    publishedAt: utcTimestampSchema.optional()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.status === "published" && value.publishedAt === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["publishedAt"],
+        message: "A published run needs its publication time"
+      });
+    if (value.status === "failed" && value.errorCode === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["errorCode"],
+        message: "A failed run needs an error code"
+      });
+    if (value.status !== "running" && value.finishedAt === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["finishedAt"],
+        message: "A finished run needs its finish time"
+      });
+  });
+export type OpenbeatzCalcRun = z.infer<typeof openbeatzCalcRunSchema>;
+export const parseOpenbeatzCalcRun = (input: unknown): OpenbeatzCalcRun =>
+  parse(openbeatzCalcRunSchema, input, "OpenBeatz calc run");
+
+/** 50009: one object of one edition produced by a run; published only when the gate passed. */
+export const openbeatzCalcRunPartitionSchema = z
+  .object({
+    tenantKey: tenantKeySchema,
+    calcRunRowId: uuidSchema,
+    objectNo: z.number().int().min(50000),
+    editionEventRowId: uuidSchema,
+    sourceWatermark: utcTimestampSchema.optional(),
+    sourceRowCount: bigintTextSchema.optional(),
+    rowCount: bigintTextSchema.default("0"),
+    contentHash: z
+      .string()
+      .regex(/^[0-9a-f]{32,64}$/, "Expected a lowercase hex content hash")
+      .optional(),
+    gateStatus: z.enum(openbeatzCalcGateStatusValues).default("pending"),
+    outcome: z.enum(openbeatzCalcPartitionOutcomeValues).default("built")
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.gateStatus === "passed" &&
+      value.outcome === "built" &&
+      value.contentHash === undefined
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["contentHash"],
+        message: "A built partition with a passed gate needs its content hash"
+      });
+  });
+export type OpenbeatzCalcRunPartition = z.infer<typeof openbeatzCalcRunPartitionSchema>;
+export const parseOpenbeatzCalcRunPartition = (input: unknown): OpenbeatzCalcRunPartition =>
+  parse(openbeatzCalcRunPartitionSchema, input, "OpenBeatz calc run partition");
+
+/** Quality check result of one run (append-only in the database). */
+export const openbeatzQualityCheckResultSchema = z
+  .object({
+    tenantKey: tenantKeySchema,
+    calcRunRowId: uuidSchema,
+    checkCode: z
+      .string()
+      .regex(/^[QR](-[A-Z]+)?-\d{2}$/, "Expected a check code such as Q-01 or R-TP-01"),
+    editionEventRowId: uuidSchema.optional(),
+    dimensionKey: z.string().max(200).default(""),
+    leftValue: sourceNumericSchema.optional(),
+    rightValue: sourceNumericSchema.optional(),
+    difference: sourceNumericSchema.optional(),
+    unit: z.string().trim().min(1).max(32).optional(),
+    result: z.enum(openbeatzQualityResultValues),
+    reasonCode: z.string().trim().min(1).max(64).optional(),
+    checkedRowCount: bigintTextSchema.optional(),
+    failedRowCount: bigintTextSchema.optional()
+  })
+  .strict();
+export type OpenbeatzQualityCheckResult = z.infer<typeof openbeatzQualityCheckResultSchema>;
+export const parseOpenbeatzQualityCheckResult = (input: unknown): OpenbeatzQualityCheckResult =>
+  parse(openbeatzQualityCheckResultSchema, input, "OpenBeatz quality check result");

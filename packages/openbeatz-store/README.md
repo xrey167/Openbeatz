@@ -264,6 +264,41 @@ over synthetic items written under 0000–0007.
 `OPENBEATZ_STORE_TEST_DATABASE_URL`. The records are written by
 `@openbeatz/openbeatz-projector`.
 
+## Analytics foundation (migration 0010)
+
+Migration `0010_analytics_foundation.sql` implements the storage layer of
+`docs/openbeatz-analytics-lifecycle-spec.md`: KPI calc versions with RFM maps
+and KPI definitions, quality checks and append-only results, source control
+totals, edition data coverage, the calc run ledger (`openbeatz_sync.ob_calc_run`
+with per-scope fencing and `ob_calc_run_partition`), the nine fact tables
+(objects 50076 to 50084), the dimensions `ob_dim_date` and `ob_dim_hour`, and
+the metric and reconciliation tables. All tables carry `tenant_key` and forced
+row level security.
+
+- Runs are never deleted. The fence is assigned by a trigger and only the
+  newest fence of a scope may publish.
+- `publish_calc_run(run, fence)` is the only way to move partition pointers and
+  set `published`/`superseded`. It requires every partition gate to be passed
+  and no failed blocking quality-gate or privacy-gate result. Reconciliation
+  checks do not block it.
+- Facts are immutable. Inserts are checked per statement against a running run
+  with the matching version and a current fence. `purge_calc_run(run)` is the
+  only delete path (superseded, failed or gate-failed runs without pointers).
+- Approved and retired calc versions and their children are frozen.
+- Readers use the views `v_fact_<name>` (default version, published pointers
+  only) and `v_fact_<name>_by_version`. `bootstrap-roles.sql` adds the roles
+  `openbeatz_analytics_job`, `openbeatz_analytics_reader` and
+  `openbeatz_report_reader` and removes the direct fact writes of
+  `openbeatz_store_writer`.
+- `seed_analytics_foundation(tenant)` seeds the draft version `KPI-2026.1`,
+  the RFM maps, planned KPI definitions and planned quality checks. It is
+  idempotent.
+- Helpers: `ob_business_date` (business day cutoff 05:00), `ob_score_desc`,
+  `ob_score_asc`, `ob_mask_count`, `ob_is_public_holiday_by`.
+
+`src/analytics-foundation.db.test.ts` creates its own scratch database from
+`OPENBEATZ_STORE_TEST_DATABASE_URL`, like the multi-hop suite.
+
 ## Movements, postings, and analytics
 
 `openbeatz_ledger.ob_posting_line` is append-only and receives its `entry_no`

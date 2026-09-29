@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  interval,
   jsonb,
   numeric,
   pgSchema,
@@ -474,6 +475,13 @@ export const openbeatzItemResolutionValues = [
   "unresolved"
 ] as const;
 
+export const openbeatzFinanceCloseStatusValues = [
+  "open",
+  "festival_done",
+  "payout_running",
+  "closed"
+] as const;
+
 export const importRun = openbeatzSyncSchema.table(
   "ob_import_run",
   {
@@ -875,7 +883,13 @@ export const event = openbeatzSchema.table(
     venueCode: text("venue_code"),
     timezone: text("timezone").notNull().default("Europe/Berlin"),
     presaleStartsAt: timestamptz("presale_starts_at"),
-    presaleEndsAt: timestamptz("presale_ends_at")
+    presaleEndsAt: timestamptz("presale_ends_at"),
+    /** Business-day cutoff (local time): activity before it belongs to the previous business day. */
+    businessDayCutoff: interval("business_day_cutoff").notNull().default("05:00:00"),
+    financeCloseStatus: text("finance_close_status", { enum: openbeatzFinanceCloseStatusValues })
+      .notNull()
+      .default("open"),
+    financeClosedAt: timestamptz("finance_closed_at")
   },
   (table) => [
     unique("ob_event_tenant_row_unique").on(table.tenantKey, table.rowId),
@@ -3171,4 +3185,1163 @@ export const openbeatzEventMasterTables = {
   event,
   eventDay,
   eventReference
+} as const;
+
+// ---------------------------------------------------------------------------
+// Analytics foundation (migration 0010): calculation versions and runs, gated
+// publication, coverage, dimensions, quality gates and the fact tables. All
+// analytics tables are written only by `openbeatz_analytics_job`.
+// ---------------------------------------------------------------------------
+
+export const openbeatzCalcVersionStatusValues = ["draft", "approved", "retired"] as const;
+export const openbeatzRecencyBasisValues = ["last_paid_order", "last_attended_edition"] as const;
+export const openbeatzFrequencyBasisValues = [
+  "editions_purchased",
+  "editions_attended",
+  "orders"
+] as const;
+export const openbeatzMonetaryBasisValues = ["ticket_net", "ticket_net_plus_cashless"] as const;
+export const openbeatzSoldTicketRuleValues = ["price_gt_0", "no_parent"] as const;
+export const openbeatzResalePolicyValues = ["separate", "exclude"] as const;
+export const openbeatzCarryover2020PolicyValues = [
+  "invitation",
+  "exchange_sale",
+  "exclude_from_kpi"
+] as const;
+export const openbeatzCustomerFeeBasisValues = ["ticket_fee", "ticket_fee_plus_fee_types"] as const;
+export const openbeatzAddonAttributionValues = ["parent_order", "own_order"] as const;
+export const openbeatzDepositMemoPolicyValues = ["exclude", "count_quantity"] as const;
+export const openbeatzActiveDefinitionValues = ["buyer_or_participant", "buyer_only"] as const;
+
+export const openbeatzCalcJobValues = [
+  "analytics_prepare",
+  "stage_extract",
+  "dim_refresh",
+  "fact_ticketpay",
+  "fact_get",
+  "fact_admission",
+  "agg_build",
+  "reconciliation",
+  "quality_gate",
+  "publish",
+  "customer_map",
+  "lifecycle_project",
+  "customer_event_stats",
+  "customer_lifecycle",
+  "cohort_stats",
+  "customer_kpi",
+  "publish_customer",
+  "segment_eval",
+  "segment_export",
+  "report_publish",
+  "privacy_execute",
+  "retention_purge",
+  "purge_calc_run"
+] as const;
+export const openbeatzCalcRunStatusValues = [
+  "running",
+  "gates_failed",
+  "published",
+  "unchanged",
+  "failed",
+  "superseded"
+] as const;
+export const openbeatzCalcGateStatusValues = ["pending", "passed", "failed"] as const;
+export const openbeatzCalcPartitionOutcomeValues = ["built", "unchanged", "skipped"] as const;
+
+export const openbeatzCheckinSourceValues = ["tp_flag", "get", "both", "none"] as const;
+export const openbeatzCheckinTimestampSourceValues = ["none", "get"] as const;
+export const openbeatzKpiGrainValues = [
+  "edition",
+  "edition_day",
+  "customer",
+  "customer_edition",
+  "cohort"
+] as const;
+export const openbeatzKpiAdditiveValues = ["full", "over_dimensions_only", "none"] as const;
+export const openbeatzKpiStatusValues = ["active", "planned", "retired"] as const;
+export const openbeatzQualityCheckClassValues = [
+  "reconciliation",
+  "quality_gate",
+  "privacy_gate"
+] as const;
+export const openbeatzQualityCheckScopeValues = ["edition", "all"] as const;
+export const openbeatzQualityCheckSeverityValues = ["blocking", "warning"] as const;
+export const openbeatzQualityCheckStatusValues = ["active", "planned", "retired"] as const;
+export const openbeatzQualityResultValues = ["pass", "warn", "fail", "not_measurable"] as const;
+export const openbeatzControlMeasureValues = [
+  "row_count",
+  "sum_amount_cents",
+  "sum_real_credits",
+  "sum_gift_credits",
+  "sum_money"
+] as const;
+export const openbeatzRevenueRelevanceValues = [
+  "revenue",
+  "revenue_reduction",
+  "revenue_ancillary",
+  "liability",
+  "passthrough",
+  "deposit",
+  "tip",
+  "memo",
+  "expense"
+] as const;
+export const openbeatzAmountUnitValues = ["EUR_CENT", "CREDIT_REAL", "CREDIT_GIFT"] as const;
+export const openbeatzDaypartValues = [
+  "NIGHT",
+  "MORNING",
+  "MIDDAY",
+  "AFTERNOON",
+  "EVENING",
+  "LATE"
+] as const;
+
+export const openbeatzFactExclusionReasonValues = [
+  "test_event",
+  "test_item",
+  "reference_event_only",
+  "accreditation",
+  "crew_no_ticket",
+  "carryover_2020"
+] as const;
+export const openbeatzFactOccurredAtQualityValues = [
+  "exact",
+  "derived_from_successor",
+  "last_update_proxy",
+  "edition_only"
+] as const;
+export const openbeatzPaymentKindValues = [
+  "payment",
+  "refund",
+  "derived_payment",
+  "get_topup_money",
+  "get_direct_payment",
+  "get_payout"
+] as const;
+export const openbeatzPosLineKindValues = ["sale", "return", "memo"] as const;
+export const openbeatzPosCategoryResolutionValues = [
+  "item",
+  "source_category",
+  "unresolved"
+] as const;
+export const openbeatzCreditMovementKindValues = [
+  "topup_pos",
+  "preload_online",
+  "preload_ticket",
+  "gift_at_entry",
+  "api_correction",
+  "money_transfer",
+  "restore_out",
+  "restore_in",
+  "payout_online"
+] as const;
+export const openbeatzCheckinKindValues = [
+  "tp_flag",
+  "get_validation",
+  "get_access_check",
+  "get_assignment_scan"
+] as const;
+export const openbeatzAdmissionOriginValues = ["ticketpay", "get_only"] as const;
+export const openbeatzVisitStatusValues = ["visited", "not_visited", "not_determinable"] as const;
+export const openbeatzChipSessionClassValues = [
+  "purchase_order",
+  "invitation",
+  "resale_other",
+  "get_own_ticket",
+  "no_ticket",
+  "no_assignment"
+] as const;
+
+/** 50007 OB KPI Calc Version: every rule and threshold is a parameter of one version. */
+export const kpiCalcVersion = openbeatzAnalyticsSchema.table(
+  "ob_kpi_calc_version",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calcVersionCode: text("calc_version_code").notNull(),
+    description: text("description"),
+    recencyBasis: text("recency_basis", { enum: openbeatzRecencyBasisValues })
+      .notNull()
+      .default("last_paid_order"),
+    recencyThresholds: integer("recency_thresholds").array().notNull(),
+    frequencyBasis: text("frequency_basis", { enum: openbeatzFrequencyBasisValues })
+      .notNull()
+      .default("editions_purchased"),
+    frequencyThresholds: integer("frequency_thresholds").array().notNull(),
+    monetaryBasis: text("monetary_basis", { enum: openbeatzMonetaryBasisValues })
+      .notNull()
+      .default("ticket_net"),
+    monetaryWindowEditions: smallint("monetary_window_editions").notNull().default(3),
+    monetaryThresholdsCents: bigintExact("monetary_thresholds_cents").array().notNull(),
+    earlyBirdDaysAfterPresaleStart: integer("early_bird_days_after_presale_start")
+      .notNull()
+      .default(30),
+    groupMinTickets: integer("group_min_tickets").notNull().default(4),
+    ageBandScheme: text("age_band_scheme").notNull().default("standard"),
+    soldTicketRule: text("sold_ticket_rule", { enum: openbeatzSoldTicketRuleValues })
+      .notNull()
+      .default("price_gt_0"),
+    claimedCountsAsSold: boolean("claimed_counts_as_sold").notNull().default(true),
+    includeVouchered: boolean("include_vouchered").notNull().default(false),
+    resaleVolumePolicy: text("resale_volume_policy", { enum: openbeatzResalePolicyValues })
+      .notNull()
+      .default("separate"),
+    carryover2020Policy: text("carryover_2020_policy", {
+      enum: openbeatzCarryover2020PolicyValues
+    })
+      .notNull()
+      .default("invitation"),
+    customerFeeBasis: text("customer_fee_basis", { enum: openbeatzCustomerFeeBasisValues })
+      .notNull()
+      .default("ticket_fee"),
+    admissionCategoryCodes: text("admission_category_codes")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    admissionCategoryPaths: text("admission_category_paths")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    visitSources: text("visit_sources")
+      .array()
+      .notNull()
+      .default(
+        sql`'{tp_flag,get_validation,get_access_check,get_assignment_scan,get_chip_transaction}'`
+      ),
+    addonAttribution: text("addon_attribution", { enum: openbeatzAddonAttributionValues })
+      .notNull()
+      .default("parent_order"),
+    creditCentFactor: integer("credit_cent_factor").notNull().default(100),
+    giftCreditPolicy: text("gift_credit_policy", { enum: ["separate"] })
+      .notNull()
+      .default("separate"),
+    depositMemoPolicy: text("deposit_memo_policy", { enum: openbeatzDepositMemoPolicyValues })
+      .notNull()
+      .default("exclude"),
+    activeDefinition: text("active_definition", { enum: openbeatzActiveDefinitionValues })
+      .notNull()
+      .default("buyer_or_participant"),
+    earlyBirdMaxPriceTierRelative: numeric("early_bird_max_price_tier_relative", {
+      precision: 4,
+      scale: 3
+    })
+      .notNull()
+      .default("0.5"),
+    minCellSize: integer("min_cell_size").notNull().default(5),
+    minPatternSize: integer("min_pattern_size").notNull().default(10),
+    clvHorizonEditions: smallint("clv_horizon_editions").notNull().default(3),
+    status: text("status", { enum: openbeatzCalcVersionStatusValues }).notNull().default("draft"),
+    isDefault: boolean("is_default").notNull().default(false),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamptz("approved_at"),
+    approvalEvidence: text("approval_evidence"),
+    ...auditColumns()
+  },
+  (table) => [
+    unique("ob_kpi_calc_version_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_kpi_calc_version_tenant_code_unique").on(table.tenantKey, table.calcVersionCode)
+  ]
+);
+
+/** 50049: first matching pattern line maps a three-digit RFM code to a segment. */
+export const kpiCalcVersionRfmMap = openbeatzAnalyticsSchema.table(
+  "ob_kpi_calc_version_rfm_map",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calcVersionCode: text("calc_version_code").notNull(),
+    lineNo: smallint("line_no").notNull(),
+    rfmPattern: text("rfm_pattern").notNull(),
+    segmentCode: text("segment_code").notNull()
+  },
+  (table) => [
+    unique("ob_kpi_calc_version_rfm_map_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_kpi_calc_version_rfm_map_tenant_version_line_unique").on(
+      table.tenantKey,
+      table.calcVersionCode,
+      table.lineNo
+    ),
+    foreignKey({
+      name: "ob_kpi_calc_version_rfm_map_version_tenant_fk",
+      columns: [table.tenantKey, table.calcVersionCode],
+      foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    })
+  ]
+);
+
+/**
+ * 50008 OB Calc Run: one run of one analytics job. The fence is assigned by a
+ * trigger under an advisory lock and is strictly monotonic per fence scope.
+ */
+export const calcRun = openbeatzSyncSchema.table(
+  "ob_calc_run",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    jobCode: text("job_code", { enum: openbeatzCalcJobValues }).notNull(),
+    fenceScope: text("fence_scope").notNull(),
+    fence: bigintExact("fence")
+      .notNull()
+      .default(sql`0`),
+    inputSourceRuns: text("input_source_runs")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    inputImportRunRowIds: uuid("input_import_run_row_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    inputCalcRunRowIds: uuid("input_calc_run_row_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    identityGeneration: integer("identity_generation"),
+    asOf: timestamptz("as_of").notNull(),
+    calcVersionCode: text("calc_version_code"),
+    inputFingerprint: text("input_fingerprint"),
+    jobVersion: text("job_version").notNull(),
+    errorCode: text("error_code"),
+    status: text("status", { enum: openbeatzCalcRunStatusValues }).notNull().default("running"),
+    startedAt: timestamptz("started_at").notNull(),
+    finishedAt: timestamptz("finished_at"),
+    publishedAt: timestamptz("published_at"),
+    mappingVersion: integer("mapping_version").notNull().default(1)
+  },
+  (table) => [
+    unique("ob_calc_run_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_calc_run_tenant_scope_fence_unique").on(
+      table.tenantKey,
+      table.fenceScope,
+      table.fence
+    ),
+    index("ob_calc_run_tenant_job_started_idx").on(
+      table.tenantKey,
+      table.jobCode,
+      table.startedAt.desc()
+    ),
+    foreignKey({
+      name: "ob_calc_run_version_tenant_fk",
+      columns: [table.tenantKey, table.calcVersionCode],
+      foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    })
+  ]
+);
+
+/** 50048: one row per run, object number and edition; the gate result decides publication. */
+export const calcRunPartition = openbeatzSyncSchema.table(
+  "ob_calc_run_partition",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    objectNo: integer("object_no").notNull(),
+    editionEventRowId: uuid("edition_event_row_id").notNull(),
+    sourceWatermark: timestamptz("source_watermark"),
+    sourceRowCount: bigintExact("source_row_count"),
+    rowCount: bigintExact("row_count")
+      .notNull()
+      .default(sql`0`),
+    contentHash: text("content_hash"),
+    gateStatus: text("gate_status", { enum: openbeatzCalcGateStatusValues })
+      .notNull()
+      .default("pending"),
+    outcome: text("outcome", { enum: openbeatzCalcPartitionOutcomeValues })
+      .notNull()
+      .default("built")
+  },
+  (table) => [
+    unique("ob_calc_run_partition_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_calc_run_partition_tenant_run_object_edition_unique").on(
+      table.tenantKey,
+      table.calcRunRowId,
+      table.objectNo,
+      table.editionEventRowId
+    ),
+    foreignKey({
+      name: "ob_calc_run_partition_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_calc_run_partition_event_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/**
+ * 50075: pointer to the published run of one partition. It is written only by
+ * `publish_calc_run`; the `v_fact_*` views read facts through it.
+ */
+export const calcPartitionCurrent = openbeatzAnalyticsSchema.table(
+  "ob_calc_partition_current",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    objectNo: integer("object_no").notNull(),
+    calcVersionCode: text("calc_version_code").notNull(),
+    editionEventRowId: uuid("edition_event_row_id").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    publishedAt: timestamptz("published_at").notNull()
+  },
+  (table) => [
+    unique("ob_calc_partition_current_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_calc_partition_current_tenant_partition_unique").on(
+      table.tenantKey,
+      table.objectNo,
+      table.calcVersionCode,
+      table.editionEventRowId
+    ),
+    index("ob_calc_partition_current_tenant_run_idx").on(table.tenantKey, table.calcRunRowId),
+    foreignKey({
+      name: "ob_calc_partition_current_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_calc_partition_current_version_tenant_fk",
+      columns: [table.tenantKey, table.calcVersionCode],
+      foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    }),
+    foreignKey({
+      name: "ob_calc_partition_current_event_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/** 50067 OB Dim Date: calendar dimension filled from 2019 through 2031. */
+export const dimDate = openbeatzAnalyticsSchema.table(
+  "ob_dim_date",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calendarDate: date("calendar_date", { mode: "string" }).notNull(),
+    isoYear: smallint("iso_year").notNull(),
+    isoWeek: smallint("iso_week").notNull(),
+    weekdayNo: smallint("weekday_no").notNull(),
+    weekdayCaption: text("weekday_caption").notNull(),
+    monthNo: smallint("month_no").notNull(),
+    quarterNo: smallint("quarter_no").notNull(),
+    isWeekend: boolean("is_weekend").notNull(),
+    isPublicHolidayBy: boolean("is_public_holiday_by").notNull().default(false)
+  },
+  (table) => [
+    unique("ob_dim_date_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_dim_date_tenant_date_unique").on(table.tenantKey, table.calendarDate)
+  ]
+);
+
+/** 50068 OB Dim Hour: clock hour with daypart and position inside the 05:00 business day. */
+export const dimHour = openbeatzAnalyticsSchema.table(
+  "ob_dim_hour",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    hourNo: smallint("hour_no").notNull(),
+    daypartCode: text("daypart_code", { enum: openbeatzDaypartValues }).notNull(),
+    businessHourNo: smallint("business_hour_no").notNull()
+  },
+  (table) => [
+    unique("ob_dim_hour_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_dim_hour_tenant_hour_unique").on(table.tenantKey, table.hourNo)
+  ]
+);
+
+/** 50069 OB Edition Data Coverage: which signals exist for an edition in one run. */
+export const editionDataCoverage = openbeatzAnalyticsSchema.table(
+  "ob_edition_data_coverage",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    editionEventRowId: uuid("edition_event_row_id").notNull(),
+    editionSeq: smallint("edition_seq").notNull(),
+    eventKind: text("event_kind", { enum: openbeatzEventKindValues }).notNull(),
+    ticketpayLoaded: boolean("ticketpay_loaded").notNull().default(false),
+    getProjectRowId: uuid("get_project_row_id"),
+    paymentsObservedFrom: date("payments_observed_from", { mode: "string" }),
+    paymentCoveragePct: numeric("payment_coverage_pct", { precision: 5, scale: 2 }),
+    hasTicketLineage: boolean("has_ticket_lineage").notNull().default(false),
+    hasTicketFee: boolean("has_ticket_fee").notNull().default(false),
+    hasOriginalPrice: boolean("has_original_price").notNull().default(false),
+    hasPaymentMethodCode: boolean("has_payment_method_code").notNull().default(false),
+    checkinSource: text("checkin_source", { enum: openbeatzCheckinSourceValues })
+      .notNull()
+      .default("none"),
+    checkinTimestampSource: text("checkin_timestamp_source", {
+      enum: openbeatzCheckinTimestampSourceValues
+    })
+      .notNull()
+      .default("none"),
+    hasGetCashless: boolean("has_get_cashless").notNull().default(false),
+    creditNormalizationVerified: boolean("credit_normalization_verified").notNull().default(false),
+    payoutOpen: boolean("payout_open").notNull().default(false),
+    carryover2020TicketCount: integer("carryover_2020_ticket_count").notNull().default(0),
+    campingBundledInAdmission: boolean("camping_bundled_in_admission").notNull().default(false),
+    parkingChannel: text("parking_channel"),
+    presaleStartDate: date("presale_start_date", { mode: "string" }),
+    realPresaleStartDate: date("real_presale_start_date", { mode: "string" }),
+    leftCensored: boolean("left_censored").notNull().default(false),
+    editionClosed: boolean("edition_closed").notNull().default(false),
+    referenceEventRowIds: uuid("reference_event_row_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    identityRunRowId: uuid("identity_run_row_id"),
+    holderObservationSharePct: numeric("holder_observation_share_pct", {
+      precision: 5,
+      scale: 2
+    }),
+    personalizedStatusSharePct: numeric("personalized_status_share_pct", {
+      precision: 5,
+      scale: 2
+    }),
+    bridgeSharePct: numeric("bridge_share_pct", { precision: 5, scale: 2 }),
+    cashlessAttributedSharePct: numeric("cashless_attributed_share_pct", {
+      precision: 5,
+      scale: 2
+    })
+  },
+  (table) => [
+    unique("ob_edition_data_coverage_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_edition_data_coverage_tenant_run_edition_unique").on(
+      table.tenantKey,
+      table.calcRunRowId,
+      table.editionEventRowId
+    ),
+    foreignKey({
+      name: "ob_edition_data_coverage_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_edition_data_coverage_event_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/** 50070 OB Amount Type: every amount kind states whether it is revenue, passthrough or memo. */
+export const amountType = openbeatzSchema.table(
+  "ob_amount_type",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    amountTypeCode: text("amount_type_code").notNull(),
+    sourceSystem: text("source_system", { enum: openbeatzSourceSystemValues }).notNull(),
+    unit: text("unit", { enum: openbeatzAmountUnitValues }).notNull(),
+    revenueRelevance: text("revenue_relevance", {
+      enum: openbeatzRevenueRelevanceValues
+    }).notNull(),
+    signRule: text("sign_rule").notNull(),
+    categoryCode: text("category_code"),
+    futurePostingKind: text("future_posting_kind"),
+    description: text("description").notNull()
+  },
+  (table) => [
+    unique("ob_amount_type_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_amount_type_tenant_code_unique").on(table.tenantKey, table.amountTypeCode)
+  ]
+);
+
+/** 50071 OB KPI Definition: which measure exists in which version and how far it is additive. */
+export const kpiDefinition = openbeatzAnalyticsSchema.table(
+  "ob_kpi_definition",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    kpiCode: text("kpi_code").notNull(),
+    calcVersionCode: text("calc_version_code").notNull(),
+    caption: text("caption").notNull(),
+    grain: text("grain", { enum: openbeatzKpiGrainValues }).notNull(),
+    unit: text("unit").notNull(),
+    additive: text("additive", { enum: openbeatzKpiAdditiveValues }).notNull(),
+    sourceView: text("source_view"),
+    definitionReference: text("definition_reference"),
+    requires: text("requires")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    purposeCode: text("purpose_code"),
+    coverageSignal: text("coverage_signal"),
+    status: text("status", { enum: openbeatzKpiStatusValues }).notNull().default("active")
+  },
+  (table) => [
+    unique("ob_kpi_definition_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_kpi_definition_tenant_code_version_unique").on(
+      table.tenantKey,
+      table.kpiCode,
+      table.calcVersionCode
+    ),
+    foreignKey({
+      name: "ob_kpi_definition_version_tenant_fk",
+      columns: [table.tenantKey, table.calcVersionCode],
+      foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+    })
+  ]
+);
+
+/** 50072 OB Quality Check: catalog of reconciliation, quality and privacy gates. */
+export const qualityCheck = openbeatzAnalyticsSchema.table(
+  "ob_quality_check",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    checkCode: text("check_code").notNull(),
+    checkClass: text("check_class", { enum: openbeatzQualityCheckClassValues }).notNull(),
+    scope: text("scope", { enum: openbeatzQualityCheckScopeValues }).notNull(),
+    severity: text("severity", { enum: openbeatzQualityCheckSeverityValues }).notNull(),
+    description: text("description").notNull(),
+    toleranceAbsolute: numeric("tolerance_abs", { precision: 20, scale: 4 }),
+    tolerancePercent: numeric("tolerance_pct", { precision: 8, scale: 4 }),
+    expectedReference: text("expected_reference"),
+    /** Name of a function in the analytics schema; never free-form SQL. */
+    checkFunction: text("check_function"),
+    appliesToJob: text("applies_to_job", { enum: openbeatzCalcJobValues }),
+    status: text("status", { enum: openbeatzQualityCheckStatusValues }).notNull().default("planned")
+  },
+  (table) => [
+    unique("ob_quality_check_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_quality_check_tenant_code_unique").on(table.tenantKey, table.checkCode)
+  ]
+);
+
+/** 50073 OB Quality Check Result: append only, one row per run, rule, edition and dimension key. */
+export const qualityCheckResult = openbeatzAnalyticsSchema.table(
+  "ob_quality_check_result",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    calcRunRowId: uuid("calc_run_row_id").notNull(),
+    checkCode: text("check_code").notNull(),
+    editionEventRowId: uuid("edition_event_row_id"),
+    dimensionKey: text("dimension_key").notNull().default(""),
+    leftValue: numeric("left_value", { precision: 24, scale: 4 }),
+    rightValue: numeric("right_value", { precision: 24, scale: 4 }),
+    difference: numeric("difference", { precision: 24, scale: 4 }),
+    unit: text("unit"),
+    result: text("result", { enum: openbeatzQualityResultValues }).notNull(),
+    reasonCode: text("reason_code"),
+    checkedRowCount: bigintExact("checked_row_count"),
+    failedRowCount: bigintExact("failed_row_count"),
+    checkedAt: timestamptz("checked_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_quality_check_result_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_quality_check_result_tenant_run_check_key_unique")
+      .on(
+        table.tenantKey,
+        table.calcRunRowId,
+        table.checkCode,
+        table.editionEventRowId,
+        table.dimensionKey
+      )
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "ob_quality_check_result_run_tenant_fk",
+      columns: [table.tenantKey, table.calcRunRowId],
+      foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+    }),
+    foreignKey({
+      name: "ob_quality_check_result_check_tenant_fk",
+      columns: [table.tenantKey, table.checkCode],
+      foreignColumns: [qualityCheck.tenantKey, qualityCheck.checkCode]
+    }),
+    foreignKey({
+      name: "ob_quality_check_result_event_tenant_fk",
+      columns: [table.tenantKey, table.editionEventRowId],
+      foreignColumns: [event.tenantKey, event.rowId]
+    })
+  ]
+);
+
+/** 50074 OB Source Control Total: values the projector writes at import, used by Q-01, Q-05, Q-06. */
+export const sourceControlTotal = openbeatzAnalyticsSchema.table(
+  "ob_source_control_total",
+  {
+    rowId: uuid("row_id").defaultRandom().primaryKey(),
+    tenantKey: text("tenant_key").notNull(),
+    importRunRowId: uuid("import_run_row_id").notNull(),
+    sourceSystem: text("source_system", { enum: openbeatzSourceSystemValues }).notNull(),
+    sourceResource: text("source_resource", { enum: openbeatzSourceResourceValues }).notNull(),
+    sourceEventKey: text("source_event_key").notNull().default(""),
+    measureCode: text("measure_code", { enum: openbeatzControlMeasureValues }).notNull(),
+    value: numeric("value", { precision: 24, scale: 4 }).notNull(),
+    observedAt: timestamptz("observed_at")
+      .notNull()
+      .default(sql`clock_timestamp()`)
+  },
+  (table) => [
+    unique("ob_source_control_total_tenant_row_unique").on(table.tenantKey, table.rowId),
+    unique("ob_source_control_total_tenant_run_measure_unique").on(
+      table.tenantKey,
+      table.importRunRowId,
+      table.sourceSystem,
+      table.sourceResource,
+      table.sourceEventKey,
+      table.measureCode
+    ),
+    foreignKey({
+      name: "ob_source_control_total_import_run_tenant_fk",
+      columns: [table.tenantKey, table.importRunRowId],
+      foreignColumns: [importRun.tenantKey, importRun.rowId]
+    })
+  ]
+);
+
+/** Columns shared by all fact tables (50076–50084). */
+const factCommonColumns = () => ({
+  rowId: uuid("row_id").defaultRandom().primaryKey(),
+  tenantKey: text("tenant_key").notNull(),
+  calcRunRowId: uuid("calc_run_row_id").notNull(),
+  calcVersionCode: text("calc_version_code").notNull(),
+  editionEventRowId: uuid("edition_event_row_id").notNull(),
+  sourceRecordRowId: uuid("source_record_row_id").notNull(),
+  sourceObservationRowId: uuid("source_observation_row_id"),
+  legNo: smallint("leg_no").notNull().default(0),
+  isExcluded: boolean("is_excluded").notNull().default(false),
+  exclusionReason: text("exclusion_reason", { enum: openbeatzFactExclusionReasonValues }),
+  occurredAtQuality: text("occurred_at_quality", { enum: openbeatzFactOccurredAtQualityValues })
+    .notNull()
+    .default("exact"),
+  /** MD5 hex digest over the business columns; identical input yields an identical hash. */
+  rowHash: text("row_hash").notNull(),
+  mappingVersion: integer("mapping_version").notNull().default(1)
+});
+
+type FactCommonTable = { [Key in keyof ReturnType<typeof factCommonColumns>]: AnyPgColumn };
+
+/** Keys, indexes and foreign keys that every fact table carries. */
+const factCommonConstraints = (prefix: string, table: FactCommonTable) => [
+  unique(`${prefix}_tenant_row_unique`).on(table.tenantKey, table.rowId),
+  unique(`${prefix}_tenant_run_source_leg_unique`).on(
+    table.tenantKey,
+    table.calcRunRowId,
+    table.sourceRecordRowId,
+    table.legNo
+  ),
+  index(`${prefix}_tenant_run_edition_idx`).on(
+    table.tenantKey,
+    table.calcRunRowId,
+    table.editionEventRowId
+  ),
+  foreignKey({
+    name: `${prefix}_run_tenant_fk`,
+    columns: [table.tenantKey, table.calcRunRowId],
+    foreignColumns: [calcRun.tenantKey, calcRun.rowId]
+  }),
+  foreignKey({
+    name: `${prefix}_version_tenant_fk`,
+    columns: [table.tenantKey, table.calcVersionCode],
+    foreignColumns: [kpiCalcVersion.tenantKey, kpiCalcVersion.calcVersionCode]
+  }),
+  foreignKey({
+    name: `${prefix}_edition_tenant_fk`,
+    columns: [table.tenantKey, table.editionEventRowId],
+    foreignColumns: [event.tenantKey, event.rowId]
+  }),
+  foreignKey({
+    name: `${prefix}_source_record_tenant_fk`,
+    columns: [table.tenantKey, table.sourceRecordRowId],
+    foreignColumns: [sourceRecord.tenantKey, sourceRecord.rowId]
+  }),
+  foreignKey({
+    name: `${prefix}_source_observation_tenant_fk`,
+    columns: [table.tenantKey, table.sourceObservationRowId],
+    foreignColumns: [sourceObservation.tenantKey, sourceObservation.rowId]
+  })
+];
+
+/** 50076 OB Fact Sales Order: one TicketPAY order. */
+export const factSalesOrder = openbeatzAnalyticsSchema.table(
+  "ob_fact_sales_order",
+  {
+    ...factCommonColumns(),
+    orderRecordRowId: uuid("order_record_row_id").notNull(),
+    attributedOrderRecordRowId: uuid("attributed_order_record_row_id").notNull(),
+    parentOrderClass: text("parent_order_class"),
+    orderClass: text("order_class").notNull(),
+    channelCode: text("channel_code"),
+    saleKindCode: text("sale_kind_code"),
+    isMainOrder: boolean("is_main_order").notNull().default(false),
+    isGuestList: boolean("is_guest_list").notNull().default(false),
+    isVariance: boolean("is_variance").notNull().default(false),
+    /** Evidence only, never a revenue measure. */
+    orderAmountCents: bigintExact("order_amount_cents"),
+    resaleVolumeCents: bigintExact("resale_volume_cents")
+      .notNull()
+      .default(sql`0`),
+    repersonalizationFeeCents: bigintExact("repersonalization_fee_cents")
+      .notNull()
+      .default(sql`0`),
+    soldTicketCount: integer("sold_ticket_count").notNull().default(0),
+    soldAdmissionCount: integer("sold_admission_count").notNull().default(0),
+    ticketRevenueCents: bigintExact("ticket_revenue_cents")
+      .notNull()
+      .default(sql`0`),
+    customerFeeCents: bigintExact("customer_fee_cents"),
+    paymentMethodCode: text("payment_method_code"),
+    hasPaymentTransaction: boolean("has_payment_transaction").notNull().default(false),
+    hasPromoCode: boolean("has_promo_code").notNull().default(false),
+    campaignRowId: uuid("campaign_row_id"),
+    languageCode: text("language_code"),
+    orderCreatedAt: timestamptz("order_created_at"),
+    calendarDate: date("calendar_date", { mode: "string" }),
+    daysBeforeStart: integer("days_before_start"),
+    daysAfterPresaleStart: integer("days_after_presale_start")
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_sales_order", table),
+    index("ob_fact_sales_order_tenant_order_idx").on(table.tenantKey, table.orderRecordRowId)
+  ]
+);
+
+/** 50077 OB Fact Ticket Line: one TicketPAY ticket. */
+export const factTicketLine = openbeatzAnalyticsSchema.table(
+  "ob_fact_ticket_line",
+  {
+    ...factCommonColumns(),
+    ticketRecordRowId: uuid("ticket_record_row_id").notNull(),
+    orderRecordRowId: uuid("order_record_row_id"),
+    attributedOrderRecordRowId: uuid("attributed_order_record_row_id"),
+    parentTicketRecordRowId: uuid("parent_ticket_record_row_id"),
+    getTicketRecordRowId: uuid("get_ticket_record_row_id"),
+    itemRowId: uuid("item_row_id"),
+    itemVariantRowId: uuid("item_variant_row_id"),
+    itemCategoryRowId: uuid("item_category_row_id"),
+    isAdmission: boolean("is_admission").notNull().default(false),
+    issueTypeCode: text("issue_type_code"),
+    pricePhaseRowId: uuid("price_phase_row_id"),
+    priceTierNo: smallint("price_tier_no"),
+    priceTierDenominator: smallint("price_tier_denominator"),
+    priceTierRelative: numeric("price_tier_relative", { precision: 4, scale: 3 }),
+    channelCode: text("channel_code"),
+    ticketChannelCode: text("ticket_channel_code"),
+    paymentMethodCode: text("payment_method_code"),
+    saleKindCode: text("sale_kind_code"),
+    orderStatus: text("order_status"),
+    ticketStatus: text("ticket_status"),
+    isSold: boolean("is_sold").notNull().default(false),
+    wasSoldOrigin: boolean("was_sold_origin").notNull().default(false),
+    isValidTicket: boolean("is_valid_ticket").notNull().default(false),
+    isValidAdmission: boolean("is_valid_admission").notNull().default(false),
+    isInvitation: boolean("is_invitation").notNull().default(false),
+    isFree: boolean("is_free").notNull().default(false),
+    isWithdrawn: boolean("is_withdrawn").notNull().default(false),
+    ticketCancelKind: text("ticket_cancel_kind"),
+    orderCancelled: boolean("order_cancelled").notNull().default(false),
+    transferOutKind: text("transfer_out_kind"),
+    transferInKind: text("transfer_in_kind"),
+    isCarryover2020: boolean("is_carryover_2020").notNull().default(false),
+    holderRoleEligible: boolean("holder_role_eligible").notNull().default(false),
+    statusConflictGet: boolean("status_conflict_get").notNull().default(false),
+    ticketRevenueCents: bigintExact("ticket_revenue_cents")
+      .notNull()
+      .default(sql`0`),
+    originRevenueCents: bigintExact("origin_revenue_cents")
+      .notNull()
+      .default(sql`0`),
+    originCustomerFeeCents: bigintExact("origin_customer_fee_cents"),
+    originDiscountCents: bigintExact("origin_discount_cents"),
+    listPriceCents: bigintExact("list_price_cents"),
+    originalPriceCents: bigintExact("original_price_cents"),
+    discountCents: bigintExact("discount_cents"),
+    customerFeeCents: bigintExact("customer_fee_cents"),
+    ticketCreatedAt: timestamptz("ticket_created_at"),
+    /** Approximation through the source update timestamp. */
+    statusChangedAt: timestamptz("status_changed_at"),
+    calendarDate: date("calendar_date", { mode: "string" }),
+    daysBeforeStart: integer("days_before_start"),
+    daysAfterPresaleStart: integer("days_after_presale_start")
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_ticket_line", table),
+    index("ob_fact_ticket_line_tenant_ticket_idx").on(table.tenantKey, table.ticketRecordRowId),
+    foreignKey({
+      name: "ob_fact_ticket_line_item_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_fact_ticket_line_item_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_fact_ticket_line_item_category_tenant_fk",
+      columns: [table.tenantKey, table.itemCategoryRowId],
+      foreignColumns: [itemCategory.tenantKey, itemCategory.rowId]
+    }),
+    foreignKey({
+      name: "ob_fact_ticket_line_price_phase_tenant_fk",
+      columns: [table.tenantKey, table.pricePhaseRowId],
+      foreignColumns: [pricePhase.tenantKey, pricePhase.rowId]
+    })
+  ]
+);
+
+/** 50078 OB Fact Fee Line: one TicketPAY fee. */
+export const factFeeLine = openbeatzAnalyticsSchema.table(
+  "ob_fact_fee_line",
+  {
+    ...factCommonColumns(),
+    orderRecordRowId: uuid("order_record_row_id"),
+    feeType: text("fee_type").notNull(),
+    feeItemRowId: uuid("fee_item_row_id"),
+    direction: text("direction"),
+    categoryCode: text("category_code"),
+    /** Sign as in the source. */
+    sourceAmountCents: bigintExact("source_amount_cents").notNull(),
+    /** Only filled when the fee type is approved in 50105. */
+    openbeatzAmountCents: bigintExact("openbeatz_amount_cents"),
+    directionStatus: text("direction_status"),
+    isPercentage: boolean("is_percentage").notNull().default(false),
+    calendarDate: date("calendar_date", { mode: "string" })
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_fee_line", table),
+    foreignKey({
+      name: "ob_fact_fee_line_fee_item_tenant_fk",
+      columns: [table.tenantKey, table.feeItemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    })
+  ]
+);
+
+/** 50079 OB Fact Payment: one money movement. */
+export const factPayment = openbeatzAnalyticsSchema.table(
+  "ob_fact_payment",
+  {
+    ...factCommonColumns(),
+    sourceSystem: text("source_system", { enum: openbeatzSourceSystemValues }).notNull(),
+    paymentKind: text("payment_kind", { enum: openbeatzPaymentKindValues }).notNull(),
+    paymentMethodCode: text("payment_method_code"),
+    /** Only the TicketPAY payment country. */
+    countryCode: text("country_code"),
+    /** Sign from the point of view of OpenBeatz. */
+    amountCents: bigintExact("amount_cents").notNull(),
+    orderRecordRowId: uuid("order_record_row_id"),
+    transactionRecordRowId: uuid("transaction_record_row_id"),
+    calendarDate: date("calendar_date", { mode: "string" }),
+    businessDate: date("business_date", { mode: "string" })
+  },
+  (table) => [...factCommonConstraints("ob_fact_payment", table)]
+);
+
+/** 50080 OB Fact POS Line: one GET line with goods reference. */
+export const factPosLine = openbeatzAnalyticsSchema.table(
+  "ob_fact_pos_line",
+  {
+    ...factCommonColumns(),
+    transactionRecordRowId: uuid("transaction_record_row_id").notNull(),
+    chipSessionRecordRowId: uuid("chip_session_record_row_id"),
+    locationOperatorRowId: uuid("location_operator_row_id"),
+    locationSiteRowId: uuid("location_site_row_id"),
+    transactionType: text("transaction_type"),
+    lineKind: text("line_kind", { enum: openbeatzPosLineKindValues }).notNull(),
+    amountTypeCode: text("amount_type_code").notNull(),
+    itemRowId: uuid("item_row_id"),
+    itemVariantRowId: uuid("item_variant_row_id"),
+    itemCategoryRowId: uuid("item_category_row_id").notNull(),
+    categoryResolution: text("category_resolution", {
+      enum: openbeatzPosCategoryResolutionValues
+    }).notNull(),
+    sourceAccountingCategoryRowId: uuid("source_accounting_category_row_id"),
+    revenueClass: text("revenue_class"),
+    isRevenue: boolean("is_revenue").notNull().default(false),
+    quantity: numeric("quantity", { precision: 14, scale: 3 }).notNull().default("0"),
+    /** Debit positive, return negative. */
+    creditsReal: numeric("credits_real", { precision: 14, scale: 2 }).notNull().default("0"),
+    creditsGift: numeric("credits_gift", { precision: 14, scale: 2 }).notNull().default("0"),
+    /** Only with verified credit normalization. */
+    realAmountCents: bigintExact("real_amount_cents"),
+    directMoneyCents: bigintExact("direct_money_cents"),
+    transactionAt: timestamptz("transaction_at"),
+    calendarDate: date("calendar_date", { mode: "string" }),
+    businessDate: date("business_date", { mode: "string" }),
+    businessHourNo: smallint("business_hour_no"),
+    festivalDayNo: smallint("festival_day_no")
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_pos_line", table),
+    index("ob_fact_pos_line_tenant_transaction_idx").on(
+      table.tenantKey,
+      table.transactionRecordRowId
+    ),
+    foreignKey({
+      name: "ob_fact_pos_line_amount_type_tenant_fk",
+      columns: [table.tenantKey, table.amountTypeCode],
+      foreignColumns: [amountType.tenantKey, amountType.amountTypeCode]
+    }),
+    foreignKey({
+      name: "ob_fact_pos_line_item_tenant_fk",
+      columns: [table.tenantKey, table.itemRowId],
+      foreignColumns: [item.tenantKey, item.rowId]
+    }),
+    foreignKey({
+      name: "ob_fact_pos_line_item_variant_tenant_fk",
+      columns: [table.tenantKey, table.itemVariantRowId],
+      foreignColumns: [itemVariant.tenantKey, itemVariant.rowId]
+    }),
+    foreignKey({
+      name: "ob_fact_pos_line_item_category_tenant_fk",
+      columns: [table.tenantKey, table.itemCategoryRowId],
+      foreignColumns: [itemCategory.tenantKey, itemCategory.rowId]
+    })
+  ]
+);
+
+/** 50081 OB Fact Credit Movement: one GET line without goods reference. */
+export const factCreditMovement = openbeatzAnalyticsSchema.table(
+  "ob_fact_credit_movement",
+  {
+    ...factCommonColumns(),
+    movementKind: text("movement_kind", { enum: openbeatzCreditMovementKindValues }).notNull(),
+    /** From the point of view of the chip; inflow positive. */
+    realCreditDelta: numeric("real_credit_delta", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    giftCreditDelta: numeric("gift_credit_delta", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    moneyCents: bigintExact("money_cents"),
+    paymentMethodCode: text("payment_method_code"),
+    chipSessionRecordRowId: uuid("chip_session_record_row_id"),
+    transactionAt: timestamptz("transaction_at"),
+    businessDate: date("business_date", { mode: "string" })
+  },
+  (table) => [...factCommonConstraints("ob_fact_credit_movement", table)]
+);
+
+/** 50082 OB Fact Check-in Event: one entry event. */
+export const factCheckinEvent = openbeatzAnalyticsSchema.table(
+  "ob_fact_checkin_event",
+  {
+    ...factCommonColumns(),
+    checkinKind: text("checkin_kind", { enum: openbeatzCheckinKindValues }).notNull(),
+    admissionRecordRowId: uuid("admission_record_row_id").notNull(),
+    isAdmissionCategory: boolean("is_admission_category").notNull().default(false),
+    chipSessionRecordRowId: uuid("chip_session_record_row_id"),
+    /** Missing for `tp_flag` and `get_assignment_scan`, whose day assignment has no time. */
+    checkinAt: timestamptz("checkin_at"),
+    businessDate: date("business_date", { mode: "string" }),
+    festivalDayNo: smallint("festival_day_no")
+  },
+  (table) => [...factCommonConstraints("ob_fact_checkin_event", table)]
+);
+
+/** 50083 OB Fact Admission: one entry entitlement, accumulating snapshot. */
+export const factAdmission = openbeatzAnalyticsSchema.table(
+  "ob_fact_admission",
+  {
+    ...factCommonColumns(),
+    admissionRecordRowId: uuid("admission_record_row_id").notNull(),
+    bridgedGetTicketRecordRowId: uuid("bridged_get_ticket_record_row_id"),
+    admissionOrigin: text("admission_origin", { enum: openbeatzAdmissionOriginValues }).notNull(),
+    isAdmissionCategory: boolean("is_admission_category").notNull().default(false),
+    isValid: boolean("is_valid").notNull().default(false),
+    getCancelled: boolean("get_cancelled").notNull().default(false),
+    statusConflict: boolean("status_conflict").notNull().default(false),
+    primaryChipSessionRecordRowId: uuid("primary_chip_session_record_row_id"),
+    primaryAssignmentRecordRowId: uuid("primary_assignment_record_row_id"),
+    secondaryAssignmentCount: integer("secondary_assignment_count").notNull().default(0),
+    checkedInTicketpay: boolean("checked_in_tp").notNull().default(false),
+    /** Empty when no GET project is loaded. */
+    checkedInGet: boolean("checked_in_get"),
+    firstCheckinAt: timestamptz("first_checkin_at"),
+    lastCheckinAt: timestamptz("last_checkin_at"),
+    checkinDayCount: smallint("checkin_day_count").notNull().default(0),
+    visitStatus: text("visit_status", { enum: openbeatzVisitStatusValues }).notNull(),
+    visitSource: text("visit_source"),
+    holderRoleEligible: boolean("holder_role_eligible").notNull().default(false)
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_admission", table),
+    index("ob_fact_admission_tenant_admission_idx").on(table.tenantKey, table.admissionRecordRowId)
+  ]
+);
+
+/** 50084 OB Fact Chip Session: one GET day session per project. */
+export const factChipSession = openbeatzAnalyticsSchema.table(
+  "ob_fact_chip_session",
+  {
+    ...factCommonColumns(),
+    chipSessionRecordRowId: uuid("chip_session_record_row_id").notNull(),
+    primaryAssignmentRecordRowId: uuid("primary_assignment_record_row_id"),
+    primaryAdmissionRecordRowId: uuid("primary_admission_record_row_id"),
+    sessionClass: text("session_class", { enum: openbeatzChipSessionClassValues }).notNull(),
+    firstTransactionAt: timestamptz("first_transaction_at"),
+    lastTransactionAt: timestamptz("last_transaction_at"),
+    activeBusinessDays: smallint("active_business_days").notNull().default(0),
+    posTransactionCount: integer("pos_transaction_count").notNull().default(0),
+    spendCreditsReal: numeric("spend_credits_real", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    spendCreditsGift: numeric("spend_credits_gift", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    /** Only revenue lines. */
+    spendRealCents: bigintExact("spend_real_cents"),
+    depositNetCredits: numeric("deposit_net_credits", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    tipCredits: numeric("tip_credits", { precision: 14, scale: 2 }).notNull().default("0"),
+    topupPosReal: numeric("topup_pos_real", { precision: 14, scale: 2 }).notNull().default("0"),
+    preloadOnlineReal: numeric("preload_online_real", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    preloadTicketReal: numeric("preload_ticket_real", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    giftReceived: numeric("gift_received", { precision: 14, scale: 2 }).notNull().default("0"),
+    payoutReal: numeric("payout_real", { precision: 14, scale: 2 }).notNull().default("0"),
+    openRealCredits: numeric("open_real_credits", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    openGiftCredits: numeric("open_gift_credits", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    restoreCount: smallint("restore_count").notNull().default(0),
+    restoredFromSessionRecordRowId: uuid("restored_from_session_record_row_id")
+  },
+  (table) => [
+    ...factCommonConstraints("ob_fact_chip_session", table),
+    index("ob_fact_chip_session_tenant_session_idx").on(
+      table.tenantKey,
+      table.chipSessionRecordRowId
+    )
+  ]
+);
+
+/** Analytics foundation (migration 0010): 50007–50008, 50048–50049, 50067–50084. */
+export const openbeatzAnalyticsFoundationTables = {
+  kpiCalcVersion,
+  kpiCalcVersionRfmMap,
+  calcRun,
+  calcRunPartition,
+  calcPartitionCurrent,
+  dimDate,
+  dimHour,
+  editionDataCoverage,
+  amountType,
+  kpiDefinition,
+  qualityCheck,
+  qualityCheckResult,
+  sourceControlTotal,
+  factSalesOrder,
+  factTicketLine,
+  factFeeLine,
+  factPayment,
+  factPosLine,
+  factCreditMovement,
+  factCheckinEvent,
+  factAdmission,
+  factChipSession
 } as const;

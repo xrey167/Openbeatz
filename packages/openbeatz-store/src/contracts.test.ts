@@ -5,7 +5,11 @@ import {
   isOpenbeatzItemReference,
   isOpenbeatzSourceObservation,
   isOpenbeatzSourceBridge,
+  parseOpenbeatzCalcRun,
+  parseOpenbeatzCalcRunPartition,
   parseOpenbeatzEvent,
+  parseOpenbeatzKpiCalcVersion,
+  parseOpenbeatzQualityCheckResult,
   parseOpenbeatzEventDay,
   parseOpenbeatzEventReference,
   parseOpenbeatzItem,
@@ -444,5 +448,104 @@ describe("OpenBeatz Store runtime contracts", () => {
     expect(() => parseOpenbeatzVatPostingSetup({ ...setup, releaseStatus: "freigegeben" })).toThrow(
       /approver/
     );
+  });
+
+  describe("analytics foundation contracts", () => {
+    const version = {
+      tenantKey: "openbeatz",
+      calcVersionCode: "KPI-2026.1",
+      recencyThresholds: [90, 365, 730, 1095],
+      frequencyThresholds: [4, 3, 2, 1],
+      monetaryThresholdsCents: [50000, 30000, 15000, 5000]
+    };
+
+    it("accepts a draft calc version and applies documented defaults", () => {
+      const parsed = parseOpenbeatzKpiCalcVersion(version);
+      expect(parsed.status).toBe("draft");
+      expect(parsed.isDefault).toBe(false);
+      expect(parsed.minCellSize).toBe(5);
+      expect(parsed.creditCentFactor).toBe(100);
+    });
+
+    it("rejects unordered thresholds, approval without evidence and a default draft", () => {
+      expect(() =>
+        parseOpenbeatzKpiCalcVersion({ ...version, recencyThresholds: [90, 90, 730, 1095] })
+      ).toThrow(/strictly ascending/);
+      expect(() =>
+        parseOpenbeatzKpiCalcVersion({ ...version, frequencyThresholds: [1, 2, 3, 4] })
+      ).toThrow(/strictly descending/);
+      expect(() =>
+        parseOpenbeatzKpiCalcVersion({ ...version, monetaryThresholdsCents: [1, 2, 3, 4] })
+      ).toThrow(/strictly descending/);
+      expect(() => parseOpenbeatzKpiCalcVersion({ ...version, status: "approved" })).toThrow(
+        /approver, approval time and evidence/
+      );
+      expect(() => parseOpenbeatzKpiCalcVersion({ ...version, isDefault: true })).toThrow(
+        /approved calc version can be the default/
+      );
+      expect(() => parseOpenbeatzKpiCalcVersion({ ...version, calcVersionCode: "kpi 1" })).toThrow(
+        /calc version code/
+      );
+      expect(() =>
+        parseOpenbeatzKpiCalcVersion({ ...version, minCellSize: 20, minPatternSize: 10 })
+      ).toThrow(/pattern size/);
+    });
+
+    it("requires finish and outcome information on finished runs", () => {
+      const run = {
+        tenantKey: "openbeatz",
+        jobCode: "fact_ticketpay",
+        fenceScope: "fact_ticketpay:edition-2026",
+        asOf: "2026-09-25T00:00:00.000Z",
+        jobVersion: "1.0.0",
+        startedAt: "2026-09-25T00:00:00.000Z"
+      };
+      expect(parseOpenbeatzCalcRun(run).status).toBe("running");
+      expect(() => parseOpenbeatzCalcRun({ ...run, status: "failed" })).toThrow(/error code/);
+      expect(() =>
+        parseOpenbeatzCalcRun({ ...run, status: "published", finishedAt: run.asOf })
+      ).toThrow(/publication time/);
+      expect(() => parseOpenbeatzCalcRun({ ...run, jobCode: "unknown_job" })).toThrow();
+      expect(
+        parseOpenbeatzCalcRun({
+          ...run,
+          status: "published",
+          finishedAt: run.asOf,
+          publishedAt: run.asOf
+        }).status
+      ).toBe("published");
+    });
+
+    it("requires a content hash for built partitions that passed the gate", () => {
+      const partition = {
+        tenantKey: "openbeatz",
+        calcRunRowId: "11111111-1111-4111-8111-111111111111",
+        objectNo: 50076,
+        editionEventRowId: "22222222-2222-4222-8222-222222222222"
+      };
+      expect(parseOpenbeatzCalcRunPartition(partition).gateStatus).toBe("pending");
+      expect(() => parseOpenbeatzCalcRunPartition({ ...partition, gateStatus: "passed" })).toThrow(
+        /content hash/
+      );
+      expect(
+        parseOpenbeatzCalcRunPartition({
+          ...partition,
+          gateStatus: "passed",
+          contentHash: "a".repeat(64)
+        }).gateStatus
+      ).toBe("passed");
+    });
+
+    it("validates quality check results", () => {
+      const result = {
+        tenantKey: "openbeatz",
+        calcRunRowId: "11111111-1111-4111-8111-111111111111",
+        checkCode: "R-TP-01",
+        result: "pass"
+      };
+      expect(parseOpenbeatzQualityCheckResult(result).dimensionKey).toBe("");
+      expect(() => parseOpenbeatzQualityCheckResult({ ...result, checkCode: "X-1" })).toThrow();
+      expect(() => parseOpenbeatzQualityCheckResult({ ...result, result: "ok" })).toThrow();
+    });
   });
 });
