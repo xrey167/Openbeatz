@@ -434,6 +434,95 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store identity tables (Pos
     expect(state.resolved?.resolved_customer_row_id).toBe(low.row_id);
   });
 
+  it("merges a restricted customer without aborting the run and keeps the restriction on the survivor", async () => {
+    const orderIds = [91, 92];
+    const withoutPhone: Partial<IdentityInput> = {
+      ...population,
+      orders: [
+        ...(population.orders ?? []),
+        order(91, 2023, person("Mona", "Berg", "m.berg@web.de", { birthday: "1990-03-02" })),
+        order(92, 2025, person("Mona", "Berg", "mb90@gmail.com", { birthday: "1990-03-02" }))
+      ]
+    };
+    await persist(withoutPhone);
+    const customers = await writer(
+      async (client) =>
+        (
+          await client.query<{ customer_no: string; row_id: string }>(
+            `SELECT c.customer_no::text, c.row_id
+               FROM openbeatz_link.ob_customer_source_link l
+               JOIN openbeatz.ob_customer c ON c.row_id = l.customer_row_id
+               JOIN openbeatz_link.ob_source_record r ON r.row_id = l.source_record_row_id
+              WHERE l.link_status = 'active' AND r.source_record_hmac = ANY($1::text[])
+              ORDER BY c.customer_no`,
+            [
+              orderIds.map((id) =>
+                dependencies().pseudonyms.hmac("source:ticketpay:shop_orders", id)
+              )
+            ]
+          )
+        ).rows
+    );
+    expect(customers).toHaveLength(2);
+    const [survivor, restricted] = customers as [
+      (typeof customers)[number],
+      (typeof customers)[number]
+    ];
+    // Restrict the customer that will be merged away (the higher number).
+    const requestRowId = await asRole("openbeatz_privacy_officer", RUN_TENANT, async (client) => {
+      const inserted = await client.query<{ row_id: string }>(
+        `INSERT INTO openbeatz.ob_privacy_request
+           (tenant_key, customer_row_id, request_kind, received_at, due_at, case_reference, restriction_reason)
+         VALUES ($1, $2, 'restriction', now(), current_date + 30, 'CASE-SYNTHETIC-IR', 'dispute')
+         RETURNING row_id`,
+        [RUN_TENANT, restricted.row_id]
+      );
+      const rowId = inserted.rows[0]?.row_id as string;
+      await client.query("SELECT openbeatz.execute_privacy_request($1)", [rowId]);
+      return rowId;
+    });
+    expect(requestRowId).toBeTruthy();
+    const phone = { phone: "0171 5550199" };
+    const withPhone: Partial<IdentityInput> = {
+      ...population,
+      orders: [
+        ...(population.orders ?? []),
+        order(
+          91,
+          2023,
+          person("Mona", "Berg", "m.berg@web.de", { birthday: "1990-03-02", ...phone })
+        ),
+        order(
+          92,
+          2025,
+          person("Mona", "Berg", "mb90@gmail.com", { birthday: "1990-03-02", ...phone })
+        )
+      ]
+    };
+    const merged = await persist(withPhone);
+    expect(merged.summary.customersMerged).toBe(1);
+    const state = await writer(
+      async (client) =>
+        (
+          await client.query<{
+            row_id: string;
+            status: string;
+            merged_into_row_id: string | null;
+            restricted_at: Date | null;
+          }>(
+            "SELECT row_id, status, merged_into_row_id, restricted_at FROM openbeatz.ob_customer WHERE row_id = ANY($1::uuid[])",
+            [[survivor.row_id, restricted.row_id]]
+          )
+        ).rows
+    );
+    expect(state.find((row) => row.row_id === survivor.row_id)?.status).toBe("restricted");
+    expect(state.find((row) => row.row_id === restricted.row_id)).toMatchObject({
+      status: "merged",
+      merged_into_row_id: survivor.row_id
+    });
+    expect(state.find((row) => row.row_id === restricted.row_id)?.restricted_at).not.toBeNull();
+  });
+
   it("T23: rejects invalid identity rows and hides everything without a tenant", async () => {
     const member = await writer(
       async (client) =>

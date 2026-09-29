@@ -6,7 +6,7 @@ import type { Edge, Observation } from "./model.js";
 export interface PriorCustomer {
   readonly id: string;
   readonly customerNo: number;
-  readonly status: "active" | "inactive" | "archived" | "merged";
+  readonly status: "active" | "inactive" | "archived" | "merged" | "restricted" | "erased";
   readonly mergedInto: string | null;
   readonly hasSso: boolean;
 }

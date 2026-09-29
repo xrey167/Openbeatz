@@ -1034,17 +1034,13 @@ export const persistRun = async (
   const customersCreated = newCustomers.length;
   const resolveCustomer = (id: string): string => customerId.get(id) ?? id;
   if (merged.size > 0)
-    await client.query(
-      `UPDATE openbeatz.ob_customer c SET status = 'merged', merged_into_row_id = x.survivor
-         FROM jsonb_to_recordset($2::jsonb) AS x(other uuid, survivor uuid)
-        WHERE c.tenant_key = $1 AND c.row_id = x.other`,
-      [
-        tenantKey,
-        JSON.stringify(
-          [...merged].map(([other, survivor]) => ({ other, survivor: resolveCustomer(survivor) }))
-        )
-      ]
-    );
+    // The database function carries restriction and objections over to the survivor; a plain UPDATE of a
+    // restricted customer is rejected by the privacy guard and would drop its protection.
+    await client.query("SELECT openbeatz_identity.merge_customers($1::jsonb)", [
+      JSON.stringify(
+        [...merged].map(([other, survivor]) => ({ other, survivor: resolveCustomer(survivor) }))
+      )
+    ]);
 
   // ── clusters and members ─────────────────────────────────────────────────
   const storedByMembers = new Map<string, StoredCluster>();

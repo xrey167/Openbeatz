@@ -1440,6 +1440,8 @@ Die Funktion ist SECURITY DEFINER und nur für `openbeatz_privacy_officer` ausf�
 - Die Jobs überspringen den Debitor; seine Snapshots bleiben eingefroren.
 - Er ist aus allen Segmenten und Exporten ausgeschlossen (`privacy_blocked`).
 - Bei Aufhebung geht der Status zurück auf `active`. `restricted_at` bleibt als Historie stehen; der CHECK verlangt nur die Richtung restricted ⇒ gesetzt.
+- Zusammenführung: `openbeatz.merge_customers` (SECURITY DEFINER, für den Schreiber der Identitätsauflösung freigegeben) überträgt Einschränkung und Widersprüche des zusammengeführten Debitors auf den Überlebenden, sodass eine Zusammenführung den Schutz nie aufhebt und den IR-Lauf nicht abbricht.
+- Nach einer Löschung wird die Odoo-Verknüpfung tombstoned (Partner 0, `erased:<row_id>`); Einwilligungs- und Engagement-Zeilen eines gelöschten Debitors können nicht mehr angelegt werden.
 
 **Art. 21 Abs. 1 (Widerspruch gegen Profiling):** `profiling_objection_at`. Folge: `profiling_blocked`.
 

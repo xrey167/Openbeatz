@@ -475,6 +475,12 @@ BEGIN
       OR NEW.profiling_objection_at IS DISTINCT FROM OLD.profiling_objection_at
       OR NEW.erased_at IS DISTINCT FROM OLD.erased_at;
   END IF;
+  -- merge_customers moves the privacy state onto the survivor and runs as the table owner with this flag set;
+  -- the flag alone gives no other role a way around the guard.
+  IF protected_change AND current_setting('openbeatz.customer_merge', true) = 'on'
+     AND current_user = (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = TG_RELID) THEN
+    RETURN NEW;
+  END IF;
   IF protected_change AND NOT openbeatz.privacy_request_active() THEN
     RAISE EXCEPTION 'Privacy fields of a customer change only through an active privacy request'
       USING ERRCODE = '42501';
@@ -616,7 +622,10 @@ CREATE UNIQUE INDEX ob_customer_attribute_entry_run_natural_unique
 -- ─── 50069 Odoo link ─────────────────────────────────────────────────────────
 ALTER TABLE openbeatz_link.ob_customer_odoo_link
   ADD CONSTRAINT ob_customer_odoo_link_database_valid CHECK (odoo_database ~ '^[a-z0-9_.-]{1,63}$'),
-  ADD CONSTRAINT ob_customer_odoo_link_partner_valid CHECK (odoo_partner_id > 0),
+  -- An erased link keeps no partner reference: partner 0 and the neutral external id mark the tombstone.
+  ADD CONSTRAINT ob_customer_odoo_link_partner_valid CHECK (
+    odoo_partner_id > 0
+    OR (odoo_partner_id = 0 AND status <> 'active' AND external_id ~ '^erased:' AND evidence_reference ~ '^erased:')),
   ADD CONSTRAINT ob_customer_odoo_link_external_valid CHECK (external_id ~ '^[A-Za-z0-9_.:-]{1,80}$'),
   ADD CONSTRAINT ob_customer_odoo_link_method_valid
     CHECK (link_method IN ('external_id', 'matched_key', 'manual', 'odoo_export')),
@@ -639,12 +648,19 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'ob_customer_odoo_link rows are never deleted' USING ERRCODE = '55000';
   END IF;
-  IF (NEW.row_id, NEW.tenant_key, NEW.customer_row_id, NEW.odoo_database, NEW.odoo_partner_id, NEW.external_id,
-      NEW.link_method, NEW.linked_at, NEW.evidence_reference)
+  IF (NEW.row_id, NEW.tenant_key, NEW.customer_row_id, NEW.odoo_database, NEW.link_method, NEW.linked_at)
      IS DISTINCT FROM
-     (OLD.row_id, OLD.tenant_key, OLD.customer_row_id, OLD.odoo_database, OLD.odoo_partner_id, OLD.external_id,
-      OLD.link_method, OLD.linked_at, OLD.evidence_reference) THEN
+     (OLD.row_id, OLD.tenant_key, OLD.customer_row_id, OLD.odoo_database, OLD.link_method, OLD.linked_at) THEN
     RAISE EXCEPTION 'ob_customer_odoo_link rows only change status and superseded_at' USING ERRCODE = '55000';
+  END IF;
+  IF (NEW.odoo_partner_id, NEW.external_id, NEW.evidence_reference)
+     IS DISTINCT FROM (OLD.odoo_partner_id, OLD.external_id, OLD.evidence_reference) THEN
+    -- Only an erasure replaces the partner reference, and only by the neutral tombstone.
+    IF NOT (current_setting('openbeatz.privacy_erase', true) = 'on' AND openbeatz.privacy_request_active()
+            AND NEW.odoo_partner_id = 0 AND NEW.external_id = 'erased:' || OLD.row_id
+            AND NEW.evidence_reference = 'erased:' || OLD.row_id) THEN
+      RAISE EXCEPTION 'ob_customer_odoo_link rows only change status and superseded_at' USING ERRCODE = '55000';
+    END IF;
   END IF;
   IF OLD.status <> 'active' AND NEW.status IS DISTINCT FROM OLD.status THEN
     RAISE EXCEPTION 'A superseded or revoked Odoo link cannot change again' USING ERRCODE = '55000';
@@ -897,6 +913,90 @@ $$;
 CREATE TRIGGER ob_customer_attribute_entry_validate
   BEFORE INSERT ON openbeatz.ob_customer_attribute_entry
   FOR EACH ROW EXECUTE FUNCTION openbeatz.validate_customer_attribute_entry();
+--> statement-breakpoint
+
+-- Consent records and engagement of an erased customer are never written again: the erasure removed them
+-- and a late projection run must not bring them back.
+CREATE FUNCTION openbeatz.reject_erased_customer_ledger_insert()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  customer_status TEXT;
+BEGIN
+  SELECT status INTO customer_status FROM openbeatz.ob_customer
+   WHERE tenant_key = NEW.tenant_key AND row_id = NEW.customer_row_id;
+  IF customer_status = 'erased' THEN
+    RAISE EXCEPTION 'No % rows for an erased customer', TG_TABLE_NAME USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER ob_customer_consent_projection_erased_guard
+  BEFORE INSERT ON openbeatz.ob_customer_consent_projection
+  FOR EACH ROW EXECUTE FUNCTION openbeatz.reject_erased_customer_ledger_insert();
+CREATE TRIGGER ob_customer_engagement_entry_erased_guard
+  BEFORE INSERT ON openbeatz.ob_customer_engagement_entry
+  FOR EACH ROW EXECUTE FUNCTION openbeatz.reject_erased_customer_ledger_insert();
+--> statement-breakpoint
+
+-- Marks customers as merged into their survivors (`[{"other": uuid, "survivor": uuid}]`, current tenant).
+-- Restriction and objections never get lost by a merge: the survivor takes over the strictest privacy state
+-- of every customer merged into it, while the merged customer keeps its own history.
+CREATE FUNCTION openbeatz_identity.merge_customers(p_pairs JSONB)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  tenant TEXT := current_setting('app.tenant_key', true);
+  pair RECORD;
+  other_customer openbeatz.ob_customer%ROWTYPE;
+  survivor_customer openbeatz.ob_customer%ROWTYPE;
+  merged_count INTEGER := 0;
+  scope_rank TEXT[] := ARRAY['', 'marketing', 'profiling', 'all'];
+  previous_flag TEXT := COALESCE(current_setting('openbeatz.customer_merge', true), '');
+BEGIN
+  IF tenant IS NULL OR tenant = '' THEN
+    RAISE EXCEPTION 'app.tenant_key must be set to merge customers';
+  END IF;
+  PERFORM set_config('openbeatz.customer_merge', 'on', true);
+  FOR pair IN SELECT * FROM jsonb_to_recordset(p_pairs) AS merge_pair(other UUID, survivor UUID)
+  LOOP
+    SELECT * INTO other_customer FROM openbeatz.ob_customer
+     WHERE tenant_key = tenant AND row_id = pair.other FOR UPDATE;
+    SELECT * INTO survivor_customer FROM openbeatz.ob_customer
+     WHERE tenant_key = tenant AND row_id = pair.survivor FOR UPDATE;
+    IF other_customer.row_id IS NULL OR survivor_customer.row_id IS NULL OR pair.other = pair.survivor THEN
+      RAISE EXCEPTION 'Customers % and % cannot be merged for tenant', pair.other, pair.survivor;
+    END IF;
+    IF other_customer.status = 'erased' OR survivor_customer.status = 'erased' THEN
+      RAISE EXCEPTION 'An erased customer cannot take part in a merge' USING ERRCODE = '23514';
+    END IF;
+    UPDATE openbeatz.ob_customer
+       SET status = CASE WHEN survivor_customer.status = 'restricted' OR other_customer.status = 'restricted'
+                         THEN 'restricted' ELSE status END,
+           restricted_at = CASE WHEN survivor_customer.status <> 'restricted' AND other_customer.status = 'restricted'
+                                THEN other_customer.restricted_at ELSE restricted_at END,
+           restriction_reason = CASE WHEN survivor_customer.status <> 'restricted' AND other_customer.status = 'restricted'
+                                     THEN other_customer.restriction_reason ELSE restriction_reason END,
+           blocked_scope = scope_rank[GREATEST(array_position(scope_rank, blocked_scope),
+                                               array_position(scope_rank, other_customer.blocked_scope))],
+           marketing_objection_at = LEAST(marketing_objection_at, other_customer.marketing_objection_at),
+           profiling_objection_at = LEAST(profiling_objection_at, other_customer.profiling_objection_at)
+     WHERE tenant_key = tenant AND row_id = pair.survivor;
+    UPDATE openbeatz.ob_customer SET status = 'merged', merged_into_row_id = pair.survivor
+     WHERE tenant_key = tenant AND row_id = pair.other;
+    merged_count := merged_count + 1;
+  END LOOP;
+  PERFORM set_config('openbeatz.customer_merge', previous_flag, true);
+  RETURN merged_count;
+END;
+$$;
+REVOKE ALL ON FUNCTION openbeatz_identity.merge_customers(JSONB) FROM PUBLIC;
 --> statement-breakpoint
 
 -- ─── Row-level security ──────────────────────────────────────────────────────
@@ -1192,9 +1292,12 @@ BEGIN
      WHERE tenant_key = tenant AND customer_row_id = ANY(family) AND odoo_reference !~ '^erased:';
     GET DIAGNOSTICS affected = ROW_COUNT;
     counts := counts || jsonb_build_object('consent_records_neutralized', affected);
+    -- Every link of the family loses its partner reference, whatever its status; active links are revoked.
     UPDATE openbeatz_link.ob_customer_odoo_link
-       SET status = 'revoked', superseded_at = clock_timestamp()
-     WHERE tenant_key = tenant AND customer_row_id = ANY(family) AND status = 'active';
+       SET status = CASE WHEN status = 'active' THEN 'revoked' ELSE status END,
+           superseded_at = COALESCE(superseded_at, clock_timestamp()),
+           odoo_partner_id = 0, external_id = 'erased:' || row_id, evidence_reference = 'erased:' || row_id
+     WHERE tenant_key = tenant AND customer_row_id = ANY(family) AND odoo_partner_id <> 0;
     GET DIAGNOSTICS affected = ROW_COUNT;
     counts := counts || jsonb_build_object('odoo_links_revoked', affected);
     UPDATE openbeatz.ob_customer
@@ -1210,25 +1313,31 @@ BEGIN
     UPDATE openbeatz.ob_customer
        SET status = 'restricted', restricted_at = clock_timestamp(), restriction_reason = request.restriction_reason
      WHERE tenant_key = tenant AND row_id = survivor_row_id;
-    counts := jsonb_build_object('customers_restricted', 1);
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    counts := jsonb_build_object('customers_restricted', affected);
   ELSIF request.request_kind = 'lift_restriction' THEN
     IF survivor_status <> 'restricted' THEN
       RAISE EXCEPTION 'Customer of request % is not restricted', p_request_row_id;
     END IF;
     UPDATE openbeatz.ob_customer
-       SET status = 'active', restricted_at = NULL, restriction_reason = NULL
+       SET status = 'active'
      WHERE tenant_key = tenant AND row_id = survivor_row_id;
-    counts := jsonb_build_object('restrictions_lifted', 1);
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    counts := jsonb_build_object('restrictions_lifted', affected);
   ELSIF request.request_kind = 'objection_profiling' THEN
     UPDATE openbeatz.ob_customer
        SET profiling_objection_at = COALESCE(profiling_objection_at, clock_timestamp())
-     WHERE tenant_key = tenant AND row_id = survivor_row_id AND status <> 'erased';
-    counts := jsonb_build_object('profiling_objections_recorded', 1);
+     WHERE tenant_key = tenant AND row_id = survivor_row_id AND status <> 'erased'
+       AND profiling_objection_at IS NULL;
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    counts := jsonb_build_object('profiling_objections_recorded', affected);
   ELSIF request.request_kind = 'objection_marketing' THEN
     UPDATE openbeatz.ob_customer
        SET marketing_objection_at = COALESCE(marketing_objection_at, clock_timestamp())
-     WHERE tenant_key = tenant AND row_id = survivor_row_id AND status <> 'erased';
-    counts := jsonb_build_object('marketing_objections_recorded', 1);
+     WHERE tenant_key = tenant AND row_id = survivor_row_id AND status <> 'erased'
+       AND marketing_objection_at IS NULL;
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    counts := jsonb_build_object('marketing_objections_recorded', affected);
   END IF;
 
   UPDATE openbeatz.ob_privacy_request
@@ -1448,7 +1557,7 @@ WITH base AS (
   JOIN openbeatz_analytics.v_openbeatz_customer_resolved AS resolved
     ON resolved.tenant_key = projection.tenant_key AND resolved.customer_row_id = projection.customer_row_id
   WHERE projection.tenant_key = current_setting('app.tenant_key', true)
-    AND projection.record_kind NOT LIKE 'erased:%'),
+    AND projection.odoo_reference !~ '^erased:'),
 consent AS (
   SELECT DISTINCT ON (customer_row_id, channel, odoo_purpose) * FROM base
   WHERE record_kind = 'consent'

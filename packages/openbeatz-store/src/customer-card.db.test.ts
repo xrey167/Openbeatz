@@ -27,6 +27,7 @@ type Role =
   | "openbeatz_profile_writer"
   | "openbeatz_analytics_job"
   | "openbeatz_marketing_reader"
+  | "openbeatz_consent_projector"
   | "openbeatz_privacy_officer";
 
 const hex64 = () => randomBytes(32).toString("hex");
@@ -530,6 +531,230 @@ describe.skipIf(databaseUrl === undefined)("OpenBeatz Store customer card (Postg
         [scenario.customerRowId]
       );
       expect(customer.status).toBe("active");
+    });
+  });
+  /** Files one privacy request for the customer and executes it as the privacy officer. */
+  const runRequest = async (customerRowId: string, kind: string, tenant = TENANT) => {
+    const requestRowId = await officer(
+      (client) =>
+        one<{ row_id: string }>(
+          client,
+          `INSERT INTO openbeatz.ob_privacy_request
+               (tenant_key, customer_row_id, request_kind, received_at, due_at, case_reference, restriction_reason)
+             VALUES (current_setting('app.tenant_key'), $1, $2, now(), current_date + 30, 'CASE-SYNTHETIC-9',
+                     CASE WHEN $2 = 'restriction' THEN 'dispute' END)
+             RETURNING row_id`,
+          [customerRowId, kind]
+        ).then((row) => row.row_id),
+      tenant
+    );
+    return officer(
+      (client) =>
+        one<{ counts: Record<string, number> }>(
+          client,
+          "SELECT openbeatz.execute_privacy_request($1) AS counts",
+          [requestRowId]
+        ).then((row) => row.counts),
+      tenant
+    );
+  };
+
+  const customerState = (customerRowId: string) =>
+    officer((client) =>
+      one<{
+        status: string;
+        restricted_at: Date | null;
+        restriction_reason: string | null;
+        marketing_objection_at: Date | null;
+        merged_into_row_id: string | null;
+      }>(
+        client,
+        `SELECT status, restricted_at, restriction_reason, marketing_objection_at, merged_into_row_id
+           FROM openbeatz.ob_customer WHERE row_id = $1`,
+        [customerRowId]
+      )
+    );
+
+  it("keeps the restriction history when lifting and counts what a request really changed", async () => {
+    const scenario = await buildScenario(TENANT, "Kunde 4");
+    expect(await runRequest(scenario.customerRowId, "restriction")).toEqual({
+      customers_restricted: 1
+    });
+    const restricted = await customerState(scenario.customerRowId);
+    expect(await runRequest(scenario.customerRowId, "lift_restriction")).toEqual({
+      restrictions_lifted: 1
+    });
+    const lifted = await customerState(scenario.customerRowId);
+    expect(lifted.status).toBe("active");
+    expect(lifted.restricted_at).toEqual(restricted.restricted_at);
+    expect(lifted.restriction_reason).toBe("dispute");
+    expect(await runRequest(scenario.customerRowId, "objection_marketing")).toEqual({
+      marketing_objections_recorded: 1
+    });
+    expect(await runRequest(scenario.customerRowId, "objection_marketing")).toEqual({
+      marketing_objections_recorded: 0
+    });
+    expect(await runRequest(scenario.customerRowId, "objection_profiling")).toEqual({
+      profiling_objections_recorded: 1
+    });
+  });
+
+  it("carries restriction and objection onto the survivor when a restricted customer is merged", async () => {
+    const survivor = await buildScenario(TENANT, "Kunde 5");
+    const other = await buildScenario(TENANT, "Kunde 6");
+    await runRequest(other.customerRowId, "objection_marketing");
+    await runRequest(other.customerRowId, "restriction");
+
+    // A plain update of a restricted customer stays rejected, also with a forged merge flag.
+    await writer(async (client) => {
+      const plain = await rejection(
+        client,
+        "UPDATE openbeatz.ob_customer SET status = 'merged', merged_into_row_id = $2 WHERE row_id = $1",
+        [other.customerRowId, survivor.customerRowId]
+      );
+      expect(plain?.code).toBe("42501");
+      await client.query("SELECT set_config('openbeatz.customer_merge', 'on', true)");
+      const forged = await rejection(
+        client,
+        "UPDATE openbeatz.ob_customer SET status = 'active' WHERE row_id = $1",
+        [other.customerRowId]
+      );
+      expect(forged?.code).toBe("42501");
+    });
+
+    const merged = await writer((client) =>
+      one<{ merged: number }>(
+        client,
+        "SELECT openbeatz_identity.merge_customers($1::jsonb) AS merged",
+        [JSON.stringify([{ other: other.customerRowId, survivor: survivor.customerRowId }])]
+      ).then((row) => row.merged)
+    );
+    expect(merged).toBe(1);
+    const survivorState = await customerState(survivor.customerRowId);
+    expect(survivorState.status).toBe("restricted");
+    expect(survivorState.restriction_reason).toBe("dispute");
+    expect(survivorState.restricted_at).not.toBeNull();
+    expect(survivorState.marketing_objection_at).not.toBeNull();
+    const otherState = await customerState(other.customerRowId);
+    expect(otherState.status).toBe("merged");
+    expect(otherState.merged_into_row_id).toBe(survivor.customerRowId);
+    expect(otherState.restricted_at).not.toBeNull();
+
+    // The merged customer is not resolved on its own any more, so lifting acts on the survivor.
+    expect(await runRequest(other.customerRowId, "lift_restriction")).toEqual({
+      restrictions_lifted: 1
+    });
+    expect((await customerState(survivor.customerRowId)).status).toBe("active");
+  });
+
+  it("neutralizes Odoo links, hides tombstones and refuses new rows after an erasure", async () => {
+    const scenario = await buildScenario(TENANT, "Kunde 7");
+    const importRunRowId = await writer((client) =>
+      one<{ row_id: string }>(
+        client,
+        `INSERT INTO openbeatz_sync.ob_import_run
+             (tenant_key, source_system, source_scope_hash, fence, status, started_at)
+           VALUES (current_setting('app.tenant_key'), 'ticketpay', $1, 1, 'running', now()) RETURNING row_id`,
+        [hex64()]
+      ).then((row) => row.row_id)
+    );
+    // The link and consent rows arrive through the consent projector; the links come from the store owner.
+    const linkRowIds: string[] = [];
+    const owner = await pool.connect();
+    try {
+      await owner.query("BEGIN");
+      await owner.query("SELECT set_config('app.tenant_key', $1, true)", [TENANT]);
+      for (const [partnerId, status] of [
+        [880001, "superseded"],
+        [880002, "active"]
+      ] as const) {
+        const link = await one<{ row_id: string }>(
+          owner,
+          `INSERT INTO openbeatz_link.ob_customer_odoo_link
+               (tenant_key, customer_row_id, odoo_database, odoo_partner_id, external_id, link_method, status,
+                linked_at, superseded_at, evidence_reference)
+             VALUES ($1, $2, 'synthetic_db', $3, $4, 'external_id', $5, now(),
+                     CASE WHEN $5 = 'active' THEN NULL ELSE now() END, 'evidence-synthetic')
+             RETURNING row_id`,
+          [TENANT, scenario.customerRowId, partnerId, `ext-synthetic-${partnerId}`, status]
+        );
+        linkRowIds.push(link.row_id);
+      }
+      await owner.query("COMMIT");
+    } finally {
+      owner.release();
+    }
+    const insertConsent = (client: Client, reference: string) =>
+      client.query(
+        `INSERT INTO openbeatz.ob_customer_consent_projection
+             (tenant_key, customer_row_id, odoo_link_row_id, record_kind, channel, odoo_purpose, status,
+              evidence_status, legal_basis, odoo_occurred_at, odoo_reference, import_run_row_id)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'consent', 'email', 'MKT_NEWSLETTER', 'granted',
+                   'verified', 'a', now(), $3, $4)`,
+        [scenario.customerRowId, linkRowIds[1], reference, importRunRowId]
+      );
+    await as("openbeatz_consent_projector", TENANT, (client) =>
+      insertConsent(client, "consent-synthetic-1")
+    );
+    const before = await marketing((client) =>
+      client.query(
+        "SELECT * FROM openbeatz_analytics.v_customer_consent_current WHERE customer_row_id = $1",
+        [scenario.customerRowId]
+      )
+    );
+    expect(before.rows).toHaveLength(1);
+
+    const counts = await runRequest(scenario.customerRowId, "erasure");
+    expect(counts.odoo_links_revoked).toBe(2);
+    expect(counts.consent_records_neutralized).toBe(1);
+
+    const links = await as("openbeatz_consent_projector", TENANT, (client) =>
+      client.query<{
+        odoo_partner_id: number;
+        external_id: string;
+        evidence_reference: string;
+        status: string;
+      }>(
+        `SELECT odoo_partner_id, external_id, evidence_reference, status
+           FROM openbeatz_link.ob_customer_odoo_link WHERE customer_row_id = $1 ORDER BY status`,
+        [scenario.customerRowId]
+      )
+    );
+    expect(links.rows.map((row) => row.status)).toEqual(["revoked", "superseded"]);
+    for (const row of links.rows) {
+      expect(row.odoo_partner_id).toBe(0);
+      expect(row.external_id).toMatch(/^erased:/);
+      expect(row.evidence_reference).toMatch(/^erased:/);
+    }
+
+    const after = await marketing((client) =>
+      client.query(
+        "SELECT * FROM openbeatz_analytics.v_customer_consent_current WHERE customer_row_id = $1",
+        [scenario.customerRowId]
+      )
+    );
+    expect(after.rows).toHaveLength(0);
+
+    await as("openbeatz_consent_projector", TENANT, async (client) => {
+      const late = await rejection(
+        client,
+        `INSERT INTO openbeatz.ob_customer_consent_projection
+             (tenant_key, customer_row_id, odoo_link_row_id, record_kind, channel, odoo_purpose, status,
+              evidence_status, legal_basis, odoo_occurred_at, odoo_reference, import_run_row_id)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'consent', 'email', 'MKT_NEWSLETTER', 'granted',
+                   'verified', 'a', now(), 'consent-synthetic-2', $3)`,
+        [scenario.customerRowId, linkRowIds[1], importRunRowId]
+      );
+      expect(late?.code).toBe("23514");
+      const engagement = await rejection(
+        client,
+        `INSERT INTO openbeatz.ob_customer_engagement_entry
+             (tenant_key, customer_row_id, odoo_link_row_id, channel, event_type, odoo_reference, occurred_at,
+              import_run_row_id)
+           VALUES (current_setting('app.tenant_key'), $1, $2, 'email', 'open', 'engagement-synthetic-1', now(), $3)`,
+        [scenario.customerRowId, linkRowIds[1], importRunRowId]
+      );
+      expect(engagement?.code).toBe("23514");
     });
   });
 });

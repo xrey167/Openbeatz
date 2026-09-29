@@ -237,6 +237,7 @@ REVOKE UPDATE ON openbeatz_identity.ob_observation_attribute,
 REVOKE EXECUTE ON FUNCTION openbeatz_identity.erase_observation(UUID),
   openbeatz_identity.erase_customer(UUID)
   FROM openbeatz_store_writer;
+GRANT EXECUTE ON FUNCTION openbeatz_identity.merge_customers(JSONB) TO openbeatz_store_writer;
 
 GRANT USAGE ON SCHEMA openbeatz, openbeatz_link, openbeatz_sync, openbeatz_analytics, openbeatz_identity
   TO openbeatz_profile_writer;

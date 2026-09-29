@@ -444,7 +444,7 @@ describe.skipIf(databaseUrl === undefined)(
       );
       await expect(publish(wrongCount.runRowId, wrongCount.fence)).rejects.toMatchObject({
         code: "23514",
-        message: expect.stringContaining("records 5 rows")
+        message: expect.stringContaining("records 5 rows") as string
       });
     });
 
@@ -493,7 +493,7 @@ describe.skipIf(databaseUrl === undefined)(
       const missing = await prepare("gate-missing");
       await expect(tryPublish(missing)).rejects.toMatchObject({
         code: "23514",
-        message: expect.stringContaining("Q-01, Q-09")
+        message: expect.stringContaining("Q-01, Q-09") as string
       });
 
       const unmeasured = await prepare("gate-unmeasured");
@@ -503,7 +503,7 @@ describe.skipIf(databaseUrl === undefined)(
       }, GATE_TENANT);
       await expect(tryPublish(unmeasured)).rejects.toMatchObject({
         code: "23514",
-        message: expect.stringContaining("Q-09")
+        message: expect.stringContaining("Q-09") as string
       });
 
       const otherEdition = await prepare("gate-other-edition");
